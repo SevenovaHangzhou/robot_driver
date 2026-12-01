@@ -63,6 +63,60 @@ both ordinary angular velocity and acceleration bounds permit it. Emergency
 stops retain priority. This replaces the initial PR336 policy that immediately
 cleared outward angular acceleration, which did not match the published predictor.
 
+## Offline coordinated-reference core
+
+`coordinated_reference.hpp`, `coordinated_reference.cpp` and `coordinated_stop.cpp`
+provide shared generation/stopping math. `coordinated_trajectory` admits and evaluates
+up to 16 transmitted quintic segments without changing their coefficients or timing.
+This is a centered-wheel kinematic baseline, not a contact-offset, traction or
+hardware stopping-distance model.
+
+- `generate_common_reference` constructs a fixed-duration quintic body-twist
+  transition from a coherent `Seed`, including explicit steering rate/acceleration
+  at zero wheel speed. A constant-target geometric tail reserves stopping coverage,
+  so the target is reachable at `track_end_s`, before the geometry expires.
+- Wheel angles stay on one continuous physical branch. Signed wheel speed handles
+  collinear reversal and stationary ICR wheels. Incompatible zero-speed departures,
+  unresolved interior zeros or a zero-speed endpoint with nonzero steering derivatives
+  reject the candidate; they never introduce an epsilon speed or a branch jump.
+- Worker-side, outward-rounded polynomial interval bounds cover the complete
+  transition and tail. Effective steering bounds include the caller's margin;
+  every dynamic limit is explicitly finite and positive. No device values are supplied.
+- `begin_stop` uses the cached full-domain envelope and remaining geometry to solve
+  fixed-size sufficient inequalities. `evaluate_stop` applies a two-part analytic
+  phase-jerk law; `sample_stop` uses the same reference and chain-rule evaluation.
+  Steering continues during braking, then wheel speed and steering rate/acceleration
+  reach zero together. Rest may cancel a nonzero jerk without initiating motion.
+- Treat a generated `Reference` as immutable. `track_end_s` is a geometric TRACK
+  boundary, not permission to extend a command deadline or to resume after stopping.
+
+Optimization belongs to Navigation, before its final collision check. The driver
+does not contain an optimizer. `command_mode=trajectory` selects the typed public
+trajectory input instead of `cmd_vel` and terminal-rotation intent; default `velocity`
+is unchanged. The motor interface remains steering CSP / drive CSV, not FJT.
+
+The non-real-time worker validates one candidate into an inactive fixed-capacity
+slot. The real-time executor checks the same activation/epoch, reference continuity,
+physical rest for a HOLDING departure and original handoff time before switching.
+STOP invalidates old epochs without waiting for interval validation. Tracking stops
+one maximum update period before geometry/authorization exhaustion, using the same
+shared path and cached bounds. Feedback faults retain the existing protection chain.
+
+Trajectory mode requires finite dynamic limits and explicit
+`trajectory_handoff_lead_s`, `trajectory_clock_error_bound_s`,
+`trajectory_clock_jump_tolerance_s`, `trajectory_stopped_steering_rate` and
+`trajectory_clock_synchronized`. Unconfirmed synchronization forbids REPLACE, not STOP.
+Effective immutable geometry and limits are published with the typed execution state.
+The old 91-field predictor output is marked not ready in this mode; do not interpret
+it as a compatible trajectory snapshot.
+
+The new IDL is owned by the isolated `robot_interfaces` trajectory-contract worktree.
+Build against that local interface overlay for offline integration; do not deploy or
+invent a dependency SHA before the contract is reviewed and published. The supplied
+FollowMPPI handoff is a historical reference subset, not the current complete planner.
+No production Navigation optimizer or collision-check integration is claimed here.
+Hardware timing, tracking envelopes and physical braking still require qualification.
+
 ## Hardware Interface Contract
 
 | Component | Commands claimed | States consumed |

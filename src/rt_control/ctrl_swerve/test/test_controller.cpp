@@ -655,3 +655,74 @@ TEST_F(SwerveControllerTest, EncoderReceiveAgeControlsObservedVelocityAcrossLife
   });
   EXPECT_DOUBLE_EQ(joints->velocity[0], 0.0);
 }
+
+TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldCommands)
+{
+  using Command = robot_navigation_interfaces::msg::SwerveTrajectoryCommand;
+  using State = robot_rt_control_interfaces::msg::SwerveTrajectoryState;
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  controller.get_node()->set_parameters({
+    {"command_mode", "trajectory"}, {"max_steering_acceleration", 10.0},
+    {"max_steering_jerk", 10.0}, {"max_linear_acceleration", 1.0},
+    {"max_angular_acceleration", 1.0}, {"max_body_jerk", 4.0},
+    {"trajectory_clock_synchronized", true}, {"trajectory_clock_error_bound_s", 0.001},
+    {"trajectory_handoff_lead_s", 0.02}, {"trajectory_clock_jump_tolerance_s", 0.1},
+    {"trajectory_stopped_steering_rate", 0.1}});
+  ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  State::SharedPtr latest;
+  auto subscription = client->create_subscription<State>(
+    "/rt/base/trajectory/state", robot_interfaces_qos::rolling_state(),
+    [&](State::SharedPtr message) { latest = message; });
+  auto sender = client->create_publisher<Command>(
+    "/rt/base/trajectory/command", robot_interfaces_qos::control());
+  unsigned ticks = 0;
+  auto tick = [&]() {
+    ++ticks;
+    for (std::size_t i = 0; i < 4; ++i) {
+      states[9 * i + 8] = (ticks % 2 == 0) ? 1.0 : 0.0;
+    }
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+  };
+  spin_until([&]() {
+    tick();
+    return latest && latest->command_ready && sender->get_subscription_count() == 1;
+  });
+  Command request;
+  request.operation = Command::REPLACE;
+  request.activation_session = latest->activation_session;
+  request.epoch = latest->epoch;
+  request.sequence = 1;
+  request.replace_from = controller.get_node()->now() + rclcpp::Duration::from_seconds(0.2);
+  request.valid_until = rclcpp::Time(request.replace_from) + rclcpp::Duration::from_seconds(2.0);
+  request.track_end_s = 2.0;
+  request.segments.resize(2);
+  request.segments[0].duration_s = 1.0;
+  request.segments[0].vx = {0, 0, 0, 0.5, -0.75, 0.3};
+  request.segments[1].duration_s = 3.0;
+  request.segments[1].vx[0] = 0.05;
+  sender->publish(request);
+  spin_until([&]() {
+    tick();
+    return latest && latest->staged_sequence == 1;
+  });
+  EXPECT_EQ(latest->staged_replace_from, request.replace_from);
+  EXPECT_EQ(latest->staged_valid_until, request.valid_until);
+  spin_until([&]() { tick(); return latest && latest->active_sequence == 1 && commands[1] > 0.0; });
+  EXPECT_EQ(latest->active_replace_from, request.replace_from);
+  Command stop;
+  stop.operation = Command::STOP;
+  stop.activation_session = request.activation_session;
+  stop.epoch = request.epoch;
+  stop.sequence = 2;
+  sender->publish(stop);
+  spin_until([&]() { tick(); return latest && latest->epoch != request.epoch; });
+  EXPECT_EQ(latest->last_sequence, 2U);
+  EXPECT_EQ(latest->last_result, State::RESULT_STOP_ACCEPTED);
+  sender->publish(request);
+  spin_until([&]() { tick(); return latest && latest->reason == State::REASON_EPOCH; });
+  spin_until([&]() { tick(); return latest && latest->phase == State::HOLDING; });
+  for (std::size_t i = 0; i < 4; ++i) { EXPECT_DOUBLE_EQ(commands[2 * i + 1], 0.0); }
+}

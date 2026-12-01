@@ -20,6 +20,7 @@
 #include "ctrl_swerve/odometry_covariance.hpp"
 #include "ctrl_swerve/navigation_feedback.hpp"
 #include "ctrl_swerve/steering_velocity_observer.hpp"
+#include "ctrl_swerve/trajectory_transport.hpp"
 
 namespace ctrl_swerve
 {
@@ -37,6 +38,9 @@ public:
   controller_interface::return_type update(const rclcpp::Time &, const rclcpp::Duration &) override;
 
 private:
+  void declare_trajectory_parameters();
+  void configure_trajectory_transport(bool configure);
+  void activate_velocity_subscriptions();
   struct Command
   {
     ChassisSpeeds speeds{};
@@ -74,6 +78,8 @@ private:
   std::array<double, 4> last_steering_commands_{};
   CoreConfig config_;
   std::unique_ptr<ControlCore> core_;
+  std::unique_ptr<TrajectoryTransport> trajectory_transport_;
+  bool trajectory_mode_{false};
   std::vector<std::string> command_names_, state_names_;
   std::vector<hardware_interface::LoanedCommandInterface *> commands_;
   std::vector<hardware_interface::LoanedStateInterface *> states_;

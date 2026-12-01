@@ -6,9 +6,10 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 
 find_package(ament_cmake REQUIRED)
 find_package(ruckig REQUIRED)
+find_package(Threads REQUIRED)
 set(dependencies controller_interface hardware_interface diagnostic_msgs diagnostic_updater geometry_msgs
   nav_msgs sensor_msgs std_msgs pluginlib rclcpp realtime_tools robot_interfaces_qos
-  hw_semantic_components)
+  hw_semantic_components robot_navigation_interfaces robot_rt_control_interfaces)
 foreach(dependency IN LISTS dependencies)
   find_package(${dependency} REQUIRED)
 endforeach()
@@ -16,10 +17,12 @@ endforeach()
 option(SWERVE_ENABLE_COVERAGE "Instrument swerve targets for GCC coverage" OFF)
 add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
-  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp)
-target_link_libraries(swerve_math PUBLIC ruckig::ruckig)
+  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
+  src/coordinated_reference.cpp src/coordinated_stop.cpp src/coordinated_trajectory.cpp
+  src/trajectory_executor.cpp)
+target_link_libraries(swerve_math PUBLIC ruckig::ruckig Threads::Threads)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/navigation_feedback.cpp
-  src/steering_velocity_observer.cpp)
+  src/steering_velocity_observer.cpp src/trajectory_transport.cpp src/trajectory_controller_setup.cpp)
 target_link_libraries(swerve_controller PUBLIC swerve_math)
 ament_target_dependencies(swerve_controller PUBLIC ${dependencies})
 
@@ -47,7 +50,8 @@ ament_export_dependencies(${dependencies} ruckig)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(controller_manager REQUIRED)
-  foreach(test kinematics odometry odometry_covariance control_core)
+  foreach(test kinematics odometry odometry_covariance control_core coordinated_reference
+      coordinated_trajectory trajectory_executor)
     ament_add_gtest(test_${test} test/test_${test}.cpp)
     target_link_libraries(test_${test} swerve_math)
   endforeach()

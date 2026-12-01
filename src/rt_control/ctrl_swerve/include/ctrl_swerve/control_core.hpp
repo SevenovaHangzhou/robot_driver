@@ -6,6 +6,7 @@
 #include <optional>
 #include "ctrl_swerve/body_velocity_shaper.hpp"
 #include "ctrl_swerve/swerve_odometry.hpp"
+#include "ctrl_swerve/coordinated_reference.hpp"
 
 namespace ctrl_swerve
 {
@@ -115,6 +116,10 @@ public:
   ControlOutput update(
     const ModuleFeedbackArray & feedback, ChassisSpeeds command, bool command_fresh, double dt,
     std::optional<YawSample> imu = std::nullopt, bool rotation_requested = false);
+  // An admitted trajectory bypasses shaping/branch selection, never feedback protection.
+  ControlOutput update_reference(
+    const ModuleFeedbackArray & feedback, const coordinated::Sample & reference, double dt,
+    bool permitted, std::optional<YawSample> imu = std::nullopt);
   const ExecutionSnapshot & execution_snapshot() const noexcept { return snapshot_; }
 
 private:

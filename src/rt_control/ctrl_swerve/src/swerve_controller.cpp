@@ -68,6 +68,7 @@ CallbackReturn SwerveController::on_init()
 {
   last_steering_commands_.fill(std::numeric_limits<double>::quiet_NaN());
   auto_declare<bool>("calibration_verified", false);
+  declare_trajectory_parameters();
   auto_declare<std::vector<double>>("steering_to_yaw_sign", {1.0, 1.0, 1.0, 1.0});
   auto_declare<double>("max_steering_acceleration", std::numeric_limits<double>::infinity());
   auto_declare<double>("fault_stop_speed", 0.01);
@@ -280,6 +281,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
       throw std::invalid_argument("feedback_timeout must be positive");
     }
     auto candidate = std::make_unique<ControlCore>(config_);
+    configure_trajectory_transport(true);
     RCLCPP_INFO(
       get_node()->get_logger(),
       "body velocity shaping: acceleration %.3f m/s^2, yaw acceleration %.3f rad/s^2, jerk %.3f "
@@ -503,21 +505,12 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     return CallbackReturn::ERROR;
   }
   try {
+    configure_trajectory_transport(false);
     ++generation_;
     // Fresh subscriptions plus generation tags exclude queued callbacks from old activations.
-    command_subscription_ = get_node()->create_subscription<geometry_msgs::msg::Twist>(
-      "/rt/base/cmd_vel", robot_interfaces_qos::control(),
-      [this, generation = generation_](geometry_msgs::msg::Twist::ConstSharedPtr message) {
-        accept_command(*message, generation);
-      });
-    rotation_subscription_ = get_node()->create_subscription<std_msgs::msg::Bool>(
-      "/rt/base/terminal_rotation_request", robot_interfaces_qos::control(),
-      [this, generation = generation_](std_msgs::msg::Bool::ConstSharedPtr message) {
-        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-        if (active_.load() && generation == generation_) {
-          rotation_buffer_.writeFromNonRT({steady_now(), generation, message->data});
-        }
-      });
+    if (!trajectory_mode_) {
+      activate_velocity_subscriptions();
+    }
     if (imu_enabled_) {
       imu_subscription_ = get_node()->create_subscription<sensor_msgs::msg::Imu>(
         "~/imu", robot_interfaces_qos::fast_state(),
@@ -534,6 +527,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     if (!write_output(last_output_)) {
       throw std::runtime_error{"Swerve activation produced an unsafe output"};
     }
+    if (trajectory_transport_) { trajectory_transport_->activate(core_->hold_positions()); }
     status_.store(last_output_.status);
     slipping_mask_.store(0U);
     fault_latched_.store(false);
@@ -542,6 +536,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     active_.store(true);
   } catch (const std::exception & error) {
     stop_outputs();
+    if (trajectory_transport_) { trajectory_transport_->deactivate(); }
     core_->deactivate();
     std::fill(commands_.begin(), commands_.end(), nullptr);
     std::fill(states_.begin(), states_.end(), nullptr);
@@ -640,6 +635,7 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
   rotation_buffer_.writeFromNonRT(RotationRequest{});
   reset_steering_observations();
   stop_outputs();
+  if (trajectory_transport_) { trajectory_transport_->deactivate(); }
   if (core_) {
     core_->deactivate();
     if (navigation_feedback_) {
@@ -671,6 +667,7 @@ CallbackReturn SwerveController::on_cleanup(const rclcpp_lifecycle::State & stat
   realtime_odometry_.reset();
   odometry_publisher_.reset();
   core_.reset();
+  trajectory_transport_.reset();
   return CallbackReturn::SUCCESS;
 }
 CallbackReturn SwerveController::on_error(const rclcpp_lifecycle::State & state)
@@ -751,8 +748,16 @@ controller_interface::return_type SwerveController::update(
   const bool request_fresh = request.requested && request.generation == generation_ &&
                              request.received_ns > block_before_ns_ &&
                              fresh(request.received_ns, now, 0.3) && !fault_latched_.load();
+  observe_steering(feedback, time, now, ready && !fault_latched_.load());
   try {
-    last_output_ = core_->update(feedback, command.speeds, command_fresh, dt, yaw, request_fresh);
+    if (trajectory_transport_) {
+      const auto & execution = trajectory_transport_->step(
+        now, time.nanoseconds(), ready && !fault_latched_.load(), feedback, observed_steering_rates_);
+      last_output_ = core_->update_reference(feedback, execution.reference, dt,
+        execution.reference_valid && execution.phase != coordinated::ExecutionPhase::fault, yaw);
+    } else {
+      last_output_ = core_->update(feedback, command.speeds, command_fresh, dt, yaw, request_fresh);
+    }
   } catch (const std::exception &) {
     ready_.store(false);
     block_before_ns_ = now;
@@ -794,10 +799,14 @@ controller_interface::return_type SwerveController::update(
     ready_.store(false);
     block_before_ns_ = now;
   }
-  observe_steering(feedback, time, now, ready_.load() && !fault_latched_.load());
   navigation_feedback_->publish(
-    core_->execution_snapshot(), time, dt, true, ready_.load() && !fault_latched_.load(),
+    core_->execution_snapshot(), time, dt, true,
+    ready_.load() && !fault_latched_.load() && !trajectory_mode_,
     request_fresh && !fault_latched_.load(), last_output_.status, observed_steering_rates_);
+  if (trajectory_transport_) {
+    trajectory_transport_->publish(
+      time, dt, feedback, observed_steering_rates_, ready_.load() && !fault_latched_.load());
+  }
   unsigned int slipping_mask{0U};
   for (size_t i = 0; i < last_output_.slipping_modules.size(); ++i) {
     if (last_output_.slipping_modules[i]) {

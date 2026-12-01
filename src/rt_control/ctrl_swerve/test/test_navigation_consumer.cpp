@@ -156,6 +156,16 @@ TEST_F(NavigationConsumerTest, PublishedWireIsDecodedByUnmodifiedNavigation)
     nav::decodeExecutionState(duplicate, state->data[W::Stamp], ids, limits, decoded, reason));
 }
 
+TEST_F(NavigationConsumerTest, NewTrajectoryModeCannotAdvertiseLegacyPredictorReadiness)
+{
+  deliver(observe(0.0, 0.5, 10.0), true, false);
+  ASSERT_FALSE(HasFatalFailure());
+  nav::DriverPredictionFeedback decoded;
+  std::string reason;
+  EXPECT_FALSE(nav::decodeExecutionState(
+    state->data, node->now().seconds(), ids, limits, decoded, reason));
+}
+
 TEST_F(NavigationConsumerTest, RealStoppedCheckRequiresTwoFreshEncoderObservations)
 {
   std::string reason;
