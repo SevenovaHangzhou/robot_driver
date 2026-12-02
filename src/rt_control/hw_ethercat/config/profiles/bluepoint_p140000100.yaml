@@ -26,8 +26,9 @@ driver_config:
     runtime_pdo_readback_required: true
     status_code_semantics: reserved
     sample_counter_unit_ms: 1
-    force_raw_per_newton: 100000
-    torque_raw_per_newton_metre: 100000
+    # User 2026-12-02 (ELECTRI-259): field value 10000 raw/N (was 100000); authority still pending.
+    force_raw_per_newton: 10000
+    torque_raw_per_newton_metre: 10000
     temperature_semantics: reserved_full_scale_when_pt1000_not_connected
     temperature_raw_per_degree_celsius: TBD
     tare_control_exposed: false
@@ -134,8 +135,8 @@ unit_codes:
 - 7
 - 7
 - 7
-force_raw_per_newton: 100000
-torque_raw_per_newton_metre: 100000
+force_raw_per_newton: 10000
+torque_raw_per_newton_metre: 10000
 decimals:
 - 5
 - 5

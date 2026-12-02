@@ -3,7 +3,7 @@ metadata:
   commercial_brand: Blue Point
   device_name: P140000100-3.6.1.0-ECXML
   esi_vendor_name: ACTI
-  force_raw_per_newton: 100000
+  force_raw_per_newton: 10000
   frame_ids: TBD
   identity_source: live_preop_scan_2026_10_07
   observed_bench_responder_count: 6
@@ -34,7 +34,7 @@ metadata:
   tare_control_exposed: false
   temperature_raw_per_degree_celsius: TBD
   temperature_semantics: reserved_full_scale_when_pt1000_not_connected
-  torque_raw_per_newton_metre: 100000
+  torque_raw_per_newton_metre: 10000
   verified: false
 product_id: 32897
 rpdo:
