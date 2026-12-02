@@ -24,7 +24,12 @@ def run(answers, deadline_s=60.0):
 
 
 def test_success_after_the_controller_becomes_active():
-    answers = [None, (False, "controller_inactive"), (False, "operation_in_progress"), (True, "success")]
+    answers = [
+        None,
+        (False, "controller_inactive"),
+        (False, "operation_in_progress"),
+        (True, "success"),
+    ]
     assert run(answers) == (True, "success", 4)
 
 
