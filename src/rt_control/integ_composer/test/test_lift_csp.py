@@ -19,7 +19,7 @@ sys.path.insert(0, str(RT / "hw_ethercat"))
 from hw_ethercat import rt_control_renderer as OWNER
 
 COUNTS_PER_METRE = 65535 / 0.005
-ZERO = 8887150
+ZERO = -74112
 
 
 def request(tmp_path, mock):
@@ -86,7 +86,8 @@ def test_real_lift_runs_the_cia402_drive_in_csp(render):
     assert rpdo[0x607A]["factor"] == pytest.approx(COUNTS_PER_METRE)
     assert rpdo[0x607A]["offset"] == ZERO
     assert tpdo[0x6064]["state_interface"] == "position"
-    assert tpdo[0x6064]["factor"] * (-12503) + tpdo[0x6064]["offset"] == pytest.approx(-0.679)
+    # 2026-11-30 reference: carriage at the +0.017 m software upper bound read 0x6064 = 148707.
+    assert tpdo[0x6064]["factor"] * 148707 + tpdo[0x6064]["offset"] == pytest.approx(0.017, abs=1e-6)
     assert rpdo[0x6040]["command_interface"] == "control_word"
     # The drive's own speed limit is the module maximum, 0.1666 m/s = 19992 x 0.1 r/min.
     assert rpdo[0x607F]["default"] == 19992
