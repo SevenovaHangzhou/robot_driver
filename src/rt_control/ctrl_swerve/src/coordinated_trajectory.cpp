@@ -15,12 +15,14 @@ bool same(double a, double b) noexcept
          std::abs(a - b) <= tolerance * std::max({1.0, std::abs(a), std::abs(b)});
 }
 
+// Body velocity and acceleration must be continuous at a seam; body jerk may step (a
+// jerk-limited S-curve is piecewise constant jerk). Steering angle, rate and acceleration are
+// checked on their own, so the steering motors never see an acceleration step.
 bool continuous(const ReferenceJet & left, const ReferenceJet & right) noexcept
 {
   for (std::size_t axis = 0; axis < 3U; ++axis) {
     if (!same(left.velocity[axis], right.velocity[axis]) ||
-      !same(left.velocity_d1[axis], right.velocity_d1[axis]) ||
-      !same(left.velocity_d2[axis], right.velocity_d2[axis]))
+      !same(left.velocity_d1[axis], right.velocity_d1[axis]))
     {
       return false;
     }

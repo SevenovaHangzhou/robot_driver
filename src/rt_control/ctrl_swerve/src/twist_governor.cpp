@@ -334,14 +334,141 @@ bool stationary(const Sample & s) noexcept
   return true;
 }
 
+// The steering S-curve as STEER segments: one cubic-in-u polynomial per non-empty phase and
+// module, theta_i = from_i + ratio_i * p(t). This is exactly what the trajectory interface
+// carries, so the driver admits the same geometry the governor samples.
+std::size_t steering_segments(const SteeringShape & shape,
+  const std::array<double, kSwerveModuleCount> & from,
+  const std::array<double, kSwerveModuleCount> & ratio,
+  std::array<PolynomialSegment, 7> & output) noexcept
+{
+  std::size_t count = 0U;
+  for (std::size_t k = 0; k < 7U; ++k) {
+    const double t = shape.duration_s[k];
+    if (!(t > 0.0)) {continue;}
+    PolynomialSegment segment{};
+    segment.kind = PolynomialSegment::Kind::steer;
+    segment.duration_s = t;
+    const double p = shape.start_position[k];
+    const double v = shape.start_velocity[k];
+    const double a = shape.start_acceleration[k];
+    const double j = shape.jerk[k];
+    for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+      const double r = ratio[i];
+      segment.steering_coefficients[i] = {
+        from[i] + r * p, r * v * t, 0.5 * r * a * t * t, r * j * t * t * t / 6.0, 0.0, 0.0};
+      segment.steering_angle[i] = from[i] + r * p;
+      segment.steering_rate[i] = r * v;
+      segment.steering_acceleration[i] = r * a;
+    }
+    output[count++] = segment;
+  }
+  return count;
+}
+
+// One steering candidate: every STEER segment must pass driver admission and the stop law
+// over the steering envelope must fit maximum_stop_s (a stop during steering slows the
+// common steering phase to rest; the wheels never roll).
+bool admitted_steering(const Geometry & geometry, const Limits & limits,
+  const GovernorOptions & options, double distance, double speed, double acceleration,
+  double jerk, const std::array<double, kSwerveModuleCount> & from,
+  const std::array<double, kSwerveModuleCount> & ratio, SteeringShape & output) noexcept
+{
+  SteeringShape shape;
+  if (!build_steering_shape(distance, speed, acceleration, jerk, shape)) {return false;}
+  std::array<PolynomialSegment, 7> polynomials{};
+  const std::size_t count = steering_segments(shape, from, ratio, polynomials);
+  Segments segments{};
+  for (std::size_t k = 0; k < count; ++k) {
+    if (admit_polynomial_reference(geometry, polynomials[k], limits, segments[k]) !=
+      BuildStatus::ready)
+    {
+      return false;
+    }
+  }
+  Trajectory steering;
+  if (count == 0U || !assemble_trajectory(segments.data(), count, 0.0, steering)) {return false;}
+  const auto stopping = conservative_stop_duration(steering.envelope, limits);
+  if (!stopping || *stopping > options.maximum_stop_s) {return false;}
+  output = shape;
+  return true;
+}
+
+// Synchronized steering at the largest fraction of the steering acceleration and jerk that
+// leaves the stop law headroom (same ladder-plus-bisection as A2).
+bool certified_steering(const Geometry & geometry, const Limits & limits,
+  const GovernorOptions & options, double distance,
+  const std::array<double, kSwerveModuleCount> & from,
+  const std::array<double, kSwerveModuleCount> & ratio, SteeringShape & output) noexcept
+{
+  double speed = 0.0, acceleration = 0.0, jerk = 0.0;
+  if (!common_steering_limits(limits, speed, acceleration, jerk)) {return false;}
+  // The steering S-curve's exact envelope is known in closed form (peak rate, the scaled
+  // acceleration and jerk, times each module's ratio), so the stop-law fit is searched on it
+  // without interval arithmetic. Interval certification then runs once on the result and
+  // only steps down if its enclosure is slightly wider than the closed form.
+  const auto fits = [&](double scale) {
+    SteeringShape shape;
+    if (!build_steering_shape(distance, speed, scale * acceleration, scale * jerk, shape)) {
+      return false;
+    }
+    double peak = 0.0;
+    for (double v : shape.start_velocity) {peak = std::max(peak, std::abs(v));}
+    ReferenceBounds envelope{};
+    for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+      const double r = std::abs(ratio[i]);
+      const double to = from[i] + ratio[i] * distance;
+      envelope.modules[i].minimum_angle = std::min(from[i], to);
+      envelope.modules[i].maximum_angle = std::max(from[i], to);
+      envelope.modules[i].steering_derivatives = {r * peak, r * scale * acceleration,
+        r * scale * jerk};
+    }
+    const auto stopping = conservative_stop_duration(envelope, limits);
+    return stopping && *stopping <= options.maximum_stop_s;
+  };
+  double admitted = 0.0;
+  double rejected = 0.0;
+  for (std::size_t rung = 0; rung < options.ladder_rungs; ++rung) {
+    const double scale = std::pow(options.minimum_limit_scale,
+      static_cast<double>(rung) / static_cast<double>(options.ladder_rungs - 1U));
+    if (fits(scale)) {
+      admitted = scale;
+      break;
+    }
+    rejected = scale;
+  }
+  if (!(admitted > 0.0)) {return false;}
+  if (rejected > 0.0) {
+    for (int step = 0; step < 30; ++step) {
+      const double middle = 0.5 * (rejected + admitted);
+      (fits(middle) ? admitted : rejected) = middle;
+    }
+  }
+  for (int attempt = 0; attempt < 8; ++attempt) {
+    const double scale = admitted * std::pow(0.97, attempt);
+    if (admitted_steering(geometry, limits, options, distance, speed, scale * acceleration,
+      scale * jerk, from, ratio, output))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Steering and restart from known rest angles. Shared by plan_from_rest and stop-steer-restart.
 TransitionStatus steer_and_restart(const Geometry & geometry, const Limits & limits,
   const std::array<double, kSwerveModuleCount> & angles, const BodyVector & target,
   const GovernorOptions & options, TransitionPlan & plan) noexcept
 {
-  double speed = 0.0, acceleration = 0.0, jerk = 0.0;
-  if (!common_steering_limits(limits, speed, acceleration, jerk)) {
-    return TransitionStatus::invalid_input;
+  plan.steer_from = angles;
+  plan.steer_ratio = {};
+  plan.steer = {};
+  plan.has_steer = false;
+  plan.has_motion = !zero_body(target);
+  if (!plan.has_motion) {
+    // Rest target: holding the current angles is the complete plan.
+    plan.time_to_target_s = 0.0;
+    return TransitionStatus::ready;
   }
   std::array<double, kSwerveModuleCount> goal{};
   double longest = 0.0;
@@ -356,26 +483,16 @@ TransitionStatus steer_and_restart(const Geometry & geometry, const Limits & lim
     }
     longest = std::max(longest, std::abs(goal[i] - angles[i]));
   }
-  plan.steer_from = angles;
-  plan.steer_ratio = {};
   plan.has_steer = longest > 0.0;
   if (plan.has_steer) {
-    if (!build_steering_shape(longest, speed, acceleration, jerk, plan.steer)) {
-      return TransitionStatus::infeasible;
-    }
     for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
       plan.steer_ratio[i] = (goal[i] - angles[i]) / longest;
     }
-  } else {
-    plan.steer = {};
-  }
-  plan.has_motion = !zero_body(target);
-  if (!plan.has_motion) {
-    // Rest target: holding the current angles is the complete plan.
-    plan.has_steer = false;
-    plan.steer = {};
-    plan.time_to_target_s = 0.0;
-    return TransitionStatus::ready;
+    if (!certified_steering(geometry, limits, options, longest, angles, plan.steer_ratio,
+      plan.steer))
+    {
+      return TransitionStatus::infeasible;
+    }
   }
   if (!shortest_motion(geometry, rest_seed(goal), target, limits, options, plan.motion,
     plan.search))
@@ -702,6 +819,65 @@ bool sample_plan(const TransitionPlan & plan, double elapsed_s, Sample & output)
     return sample_trajectory(plan.motion, Phase{std::min(t, plan.motion.track_end_s)}, output);
   }
   sample_rest(plan.steer_from, output);
+  return true;
+}
+
+bool export_request(const Geometry & geometry, const Limits & limits,
+  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output) noexcept
+{
+  if (plan.has_stop || !plan.has_motion || plan.motion.count == 0U ||
+    !std::isfinite(cruise_s) || cruise_s < 0.0)
+  {
+    return false;
+  }
+  TrajectoryRequest request{};
+  double track_end = 0.0;
+  if (plan.has_steer) {
+    std::array<PolynomialSegment, 7> steering{};
+    const std::size_t count = steering_segments(plan.steer, plan.steer_from, plan.steer_ratio,
+      steering);
+    for (std::size_t k = 0; k < count; ++k) {
+      request.segments[request.count++] = steering[k];
+      track_end += steering[k].duration_s;
+    }
+  }
+  if (request.count + plan.motion.count > kMaximumTrajectorySegments) {return false;}
+  for (std::size_t k = 0; k < plan.motion.count; ++k) {
+    const auto & reference = plan.motion.segments[k];
+    ReferenceJet initial{};
+    if (!evaluate_reference(reference, 0.0, initial)) {return false;}
+    auto & segment = request.segments[request.count++];
+    segment.duration_s = reference.duration_s;
+    segment.velocity_coefficients = reference.velocity_coefficients;
+    for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+      segment.steering_angle[i] = initial.modules[i].angle;
+      segment.steering_rate[i] = initial.modules[i].angle_d1;
+      segment.steering_acceleration[i] = initial.modules[i].angle_d2;
+    }
+  }
+  track_end += plan.motion.track_end_s + cruise_s;
+  request.track_end_s = track_end;
+  request.segments[request.count - 1U].duration_s += cruise_s;
+  // The driver admits against the whole request's envelope, steering included, so the hold
+  // must cover that stop law, not just the motion's own.
+  Segments admitted{};
+  for (std::size_t k = 0; k < request.count; ++k) {
+    if (admit_polynomial_reference(geometry, request.segments[k], limits, admitted[k]) !=
+      BuildStatus::ready)
+    {
+      return false;
+    }
+  }
+  Trajectory whole;
+  if (!assemble_trajectory(admitted.data(), request.count, track_end, whole)) {return false;}
+  const auto stopping = conservative_stop_duration(whole.envelope, limits);
+  if (!stopping || !std::isfinite(*stopping)) {return false;}
+  auto & hold = request.segments[request.count - 1U];
+  const double reserve = whole.duration_s - track_end;
+  if (*stopping * 0.5 > reserve) {
+    hold.duration_s += std::nextafter(*stopping * 0.5 - reserve, 1.0e300) * (1.0 + 1e-9);
+  }
+  output = request;
   return true;
 }
 }  // namespace ctrl_swerve::coordinated

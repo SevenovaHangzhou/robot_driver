@@ -104,11 +104,12 @@ void TrajectoryExecutor::release_staged() noexcept
   state_.staged_start_ns = state_.staged_deadline_ns = 0;
   state_.staged_start_ros_ns = state_.staged_deadline_ros_ns = 0;
 }
+// Same seam rule as admission: body jerk may step, steering acceleration may not.
 bool TrajectoryExecutor::continuous(const Sample & first, const Sample & next) const noexcept
 {
   for (std::size_t i = 0; i < 3; ++i) {
     if (!same(first.velocity[i], next.velocity[i]) ||
-      !same(first.acceleration[i], next.acceleration[i]) || !same(first.jerk[i], next.jerk[i]))
+      !same(first.acceleration[i], next.acceleration[i]))
     { return false; }
   }
   for (std::size_t i = 0; i < 4; ++i) {

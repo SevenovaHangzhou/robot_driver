@@ -1,6 +1,8 @@
 #ifndef CTRL_SWERVE__COORDINATED_TRAJECTORY_HPP_
 #define CTRL_SWERVE__COORDINATED_TRAJECTORY_HPP_
 
+#include <cstdint>
+
 #include "ctrl_swerve/coordinated_reference.hpp"
 
 namespace ctrl_swerve::coordinated
@@ -11,11 +13,17 @@ inline constexpr std::size_t kMaximumTrajectorySegments = 16U;
 // Arrays of steering values are in physical module1..4 order, never nearest-angle flipped.
 struct PolynomialSegment
 {
+  // motion: body twist polynomials, steering follows the centred-wheel model.
+  // steer: body twist identically zero (no wheel rolls); module i follows
+  // steering_coefficients[i] (rad, powers of u). Used for synchronized in-place steering.
+  enum class Kind : std::uint8_t { motion = 0, steer = 1 };
+  Kind kind{Kind::motion};
   double duration_s{0.0};
   std::array<Polynomial, 3> velocity_coefficients{};
   std::array<double, kSwerveModuleCount> steering_angle{};
   std::array<double, kSwerveModuleCount> steering_rate{};
   std::array<double, kSwerveModuleCount> steering_acceleration{};
+  std::array<Polynomial, kSwerveModuleCount> steering_coefficients{};
 };
 
 struct TrajectoryRequest

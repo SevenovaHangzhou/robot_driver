@@ -114,6 +114,9 @@ struct WheelChart
   unsigned int end_order{0U};
   double direction{1.0};
   double angle_center{0.0};
+  // In-place steering (STEER segments): zero wheel speed, angle = sum(angle[k] * u^k).
+  bool steering_only{false};
+  Polynomial angle{};
 };
 }  // namespace detail
 

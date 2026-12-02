@@ -409,6 +409,88 @@ TEST(TwistGovernor, AccelerationUsesTheStartBoundAndBrakingTheDecelerationBound)
   EXPECT_LE(stop.duration_s, GovernorOptions{}.maximum_stop_s);
 }
 
+// The exported REPLACE geometry is admitted by the driver and samples like the plan itself.
+void expect_exported_plan_matches(const TransitionPlan & plan)
+{
+  TrajectoryRequest request;
+  ASSERT_TRUE(export_request(geometry(), limits(), plan, 1.0, request));
+  EXPECT_NEAR(request.track_end_s, plan.time_to_target_s + 1.0, 1e-9);
+  Trajectory admitted;
+  ASSERT_EQ(admit_trajectory(geometry(), request, limits(), admitted), BuildStatus::ready);
+  for (int n = 0; n <= 1000; ++n) {
+    const double t = request.track_end_s * n / 1000.0;
+    Sample expected, actual;
+    ASSERT_TRUE(sample_plan(plan, t, expected));
+    ASSERT_TRUE(sample_trajectory(admitted, Phase{t}, actual));
+    for (std::size_t k = 0; k < 3; ++k) {
+      ASSERT_NEAR(actual.velocity[k], expected.velocity[k], 1e-9) << t;
+      ASSERT_NEAR(actual.acceleration[k], expected.acceleration[k], 1e-8) << t;
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+      ASSERT_NEAR(actual.steering_angle[i], expected.steering_angle[i], 1e-9) << t;
+      ASSERT_NEAR(actual.steering_rate[i], expected.steering_rate[i], 1e-8) << t;
+      ASSERT_NEAR(actual.wheel_speed[i], expected.wheel_speed[i], 1e-9) << t;
+    }
+  }
+  // The RT stop law is available from every tracked point of the admitted request.
+  for (int n = 0; n <= 50; ++n) {
+    const double t = request.track_end_s * n / 50.0;
+    EXPECT_TRUE(begin_trajectory_stop(admitted, t, limits()).stop) << t;
+  }
+}
+
+TEST(TwistGovernor, ExportedSteerAndRestartIsAdmittedAndSamplesIdentically)
+{
+  const auto crab = from_rest({}, {0.0, 0.5, 0.0});
+  ASSERT_TRUE(crab.has_steer);
+  expect_exported_plan_matches(crab);
+  TrajectoryRequest request;
+  ASSERT_TRUE(export_request(geometry(), limits(), crab, 1.0, request));
+  EXPECT_EQ(request.segments[0].kind, PolynomialSegment::Kind::steer);
+  for (const auto & p : request.segments[0].velocity_coefficients) {
+    for (double c : p) {EXPECT_EQ(c, 0.0);}  // no wheel rolls while steering
+  }
+}
+
+TEST(TwistGovernor, ExportedSCurveWithJerkStepsIsAdmitted)
+{
+  const auto start = from_rest({}, {1.2, 0.0, 0.0});
+  ASSERT_EQ(start.motion.count, 4U);
+  expect_exported_plan_matches(start);
+  // A moving branch (direct S-curve to a lower speed) exports from its own time zero.
+  TransitionPlan slower;
+  ASSERT_EQ(plan_from_motion(geometry(), limits(), start.motion, start.motion.track_end_s,
+    {0.6, 0.0, 0.0}, GovernorOptions{}, slower), TransitionStatus::ready);
+  expect_exported_plan_matches(slower);
+  // A plan that begins with a common-phase stop is sent as STOP, not as REPLACE geometry.
+  TransitionPlan crab;
+  ASSERT_EQ(plan_from_motion(geometry(), limits(), start.motion, start.motion.track_end_s,
+    {0.0, 0.5, 0.0}, GovernorOptions{}, crab), TransitionStatus::ready);
+  TrajectoryRequest request;
+  EXPECT_EQ(export_request(geometry(), limits(), crab, 1.0, request), !crab.has_stop);
+}
+
+TEST(TwistGovernor, SteerSegmentsCannotRollWheelsAndMotionSegmentsCannotSteerFreely)
+{
+  const auto crab = from_rest({}, {0.0, 0.5, 0.0});
+  TrajectoryRequest request;
+  ASSERT_TRUE(export_request(geometry(), limits(), crab, 1.0, request));
+  Reference reference;
+  auto rolling = request.segments[0];
+  rolling.velocity_coefficients[0][0] = 0.01;
+  EXPECT_EQ(admit_polynomial_reference(geometry(), rolling, limits(), reference),
+    BuildStatus::invalid_input);
+  auto motion = request.segments[request.count - 1U];
+  motion.steering_coefficients[0][1] = 0.01;
+  EXPECT_EQ(admit_polynomial_reference(geometry(), motion, limits(), reference),
+    BuildStatus::invalid_input);
+  // Steering beyond the commandable range is a steering-limit rejection, not a clamp.
+  auto beyond = request.segments[0];
+  beyond.steering_coefficients[0][1] = 5.0;
+  EXPECT_NE(admit_polynomial_reference(geometry(), beyond, limits(), reference),
+    BuildStatus::ready);
+}
+
 TEST(TwistGovernor, InvalidInputsLeaveOutputUnchanged)
 {
   TransitionPlan plan;

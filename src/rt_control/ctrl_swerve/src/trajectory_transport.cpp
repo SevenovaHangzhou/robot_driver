@@ -176,14 +176,25 @@ void TrajectoryTransport::accept(const Command & command)
   request.original_deadline_ros_ns = deadline;
   request.request.count = command.segments.size();
   request.request.track_end_s = command.track_end_s;
+  using Segment = robot_system_interfaces::msg::SwerveTrajectorySegment;
   for (std::size_t i = 0; i < command.segments.size(); ++i) {
     const auto & from = command.segments[i];
     auto & to = request.request.segments[i];
+    if (from.kind != Segment::MOTION && from.kind != Segment::STEER) {
+      reject(command, Reason::geometry); return;
+    }
+    to.kind = from.kind == Segment::STEER ? coordinated::PolynomialSegment::Kind::steer :
+      coordinated::PolynomialSegment::Kind::motion;
     to.duration_s = from.duration_s;
     to.velocity_coefficients = {from.vx, from.vy, from.omega};
     to.steering_angle = from.steering_angle;
     to.steering_rate = from.steering_rate;
     to.steering_acceleration = from.steering_acceleration;
+    for (std::size_t module = 0; module < 4; ++module) {
+      for (std::size_t k = 0; k < 6; ++k) {
+        to.steering_coefficients[module][k] = from.steering_coefficients[6 * module + k];
+      }
+    }
   }
   if (!executor_->submit(request)) { reject(command, Reason::busy); }
   else {

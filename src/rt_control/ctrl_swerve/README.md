@@ -110,6 +110,20 @@ Effective immutable geometry and limits are published with the typed execution s
 The old 91-field predictor output is marked not ready in this mode; do not interpret
 it as a compatible trajectory snapshot.
 
+Segments are `MOTION` (body-twist polynomials) or `STEER` (user 2026-12-03): all body
+coefficients zero and one angle polynomial per module, so synchronized in-place steering
+travels in the same request as the restart. STEER segments are bounded, stop-certified and
+sampled like any other segment: an emergency stop during steering slows the common steering
+phase to rest, and no wheel rolls. At seams body velocity and acceleration must match,
+while body jerk may step (a jerk-limited S-curve is piecewise constant jerk); steering
+angle, rate and acceleration continuity is still checked, at admission and at handoff.
+`twist_governor::export_request` turns a governor plan (without a leading stop) into this
+REPLACE geometry: STEER segments, the motion chain, and a hold that tracks the target for a
+caller-chosen cruise time and then covers the stop law of the whole request. Because every
+STEER segment must leave stop-law headroom, synchronized steering runs at the largest
+fraction of the steering acceleration and jerk that fits `governor_maximum_stop_s`
+(90° takes 2.22 s instead of 1.90 s with the 2026-12-02 profile).
+
 The new IDL is owned by the isolated `robot_interfaces` trajectory-contract worktree.
 Build against that local interface overlay for offline integration; do not deploy or
 invent a dependency SHA before the contract is reviewed and published. The supplied

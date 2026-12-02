@@ -306,7 +306,14 @@ double integer_power(double value, unsigned int exponent) noexcept
 bool module_jet(
   const detail::WheelChart & chart, double u, double duration, ModuleJet & result) noexcept
 {
-  if (chart.collinear) {
+  if (chart.steering_only) {
+    result.angle = polynomial(chart.angle, u);
+    result.angle_d1 = polynomial(chart.angle, u, 1U) / duration;
+    result.angle_d2 = polynomial(chart.angle, u, 2U) / (duration * duration);
+    result.angle_d3 = polynomial(chart.angle, u, 3U) / (duration * duration * duration);
+    result.speed = 0.0;
+    result.speed_d1 = 0.0;
+  } else if (chart.collinear) {
     result.angle = chart.fixed_angle;
     result.speed = polynomial(chart.signed_speed, u);
     result.speed_d1 = polynomial(chart.signed_speed, u, 1U) / duration;
@@ -357,6 +364,22 @@ bool module_bound(
   const detail::WheelChart & chart, double first, double last, double duration,
   ModuleBounds & result) noexcept
 {
+  if (chart.steering_only) {
+    Interval time_scale = point(1.0);
+    for (unsigned int order = 0; order < 4U; ++order) {
+      const Interval bound = polynomial_bound(chart.angle, first, last, order) / time_scale;
+      if (!finite(bound)) {return false;}
+      if (order == 0U) {
+        result.minimum_angle = bound.lo;
+        result.maximum_angle = bound.hi;
+      } else {
+        result.steering_derivatives[order - 1U] = magnitude(bound);
+      }
+      time_scale = time_scale * point(duration);
+    }
+    result.wheel_derivatives = {0.0, 0.0};
+    return true;
+  }
   if (chart.collinear) {
     result.minimum_angle = chart.fixed_angle;
     result.maximum_angle = chart.fixed_angle;
@@ -638,9 +661,17 @@ BuildStatus admit_polynomial_reference(
   reference.transition_s = segment.duration_s;
   reference.track_end_s = segment.duration_s;
   reference.velocity_coefficients = segment.velocity_coefficients;
+  const bool steer = segment.kind == PolynomialSegment::Kind::steer;
+  if (!steer && segment.kind != PolynomialSegment::Kind::motion) {
+    return BuildStatus::invalid_input;
+  }
   for (std::size_t axis = 0; axis < 3U; ++axis) {
     const auto & p = reference.velocity_coefficients[axis];
     if (!finite_polynomial(p)) {return BuildStatus::invalid_input;}
+    // A STEER segment never rolls a wheel; a MOTION segment carries no steering polynomial.
+    if (steer && std::any_of(p.begin(), p.end(), [](double c) {return c != 0.0;})) {
+      return BuildStatus::invalid_input;
+    }
     reference.terminal.velocity[axis] = polynomial(p, 1.0);
     reference.terminal.velocity_d1[axis] = polynomial(p, 1.0, 1U) / segment.duration_s;
     reference.terminal.velocity_d2[axis] =
@@ -651,9 +682,23 @@ BuildStatus admit_polynomial_reference(
     reference.rotation_radius_m = std::max(
       reference.rotation_radius_m, std::hypot(location.x, location.y));
     auto & chart = reference.wheel_charts[i];
-    const auto status = make_polynomial_chart(
-      reference.velocity_coefficients, location, segment.steering_angle[i], chart);
-    if (status != BuildStatus::ready) {return status;}
+    const auto & angle = segment.steering_coefficients[i];
+    if (!finite_polynomial(angle) ||
+      (!steer && std::any_of(angle.begin(), angle.end(), [](double c) {return c != 0.0;})))
+    {
+      return BuildStatus::invalid_input;
+    }
+    if (steer) {
+      chart = detail::WheelChart{};
+      chart.collinear = false;
+      chart.steering_only = true;
+      chart.angle = angle;
+      chart.fixed_angle = angle[0];
+    } else {
+      const auto status = make_polynomial_chart(
+        reference.velocity_coefficients, location, segment.steering_angle[i], chart);
+      if (status != BuildStatus::ready) {return status;}
+    }
     ModuleJet initial{};
     if (!module_jet(chart, 0.0, segment.duration_s, initial) ||
       !module_jet(chart, 1.0, segment.duration_s, reference.terminal.modules[i]))
