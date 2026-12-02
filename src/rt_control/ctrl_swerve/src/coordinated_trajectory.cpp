@@ -43,6 +43,7 @@ void merge_bounds(ReferenceBounds & total, const ReferenceBounds & part) noexcep
     total.angular[order] = std::max(total.angular[order], part.angular[order]);
     total.equivalent[order] = std::max(total.equivalent[order], part.equivalent[order]);
   }
+  total.centripetal = std::max(total.centripetal, part.centripetal);
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     auto & target = total.modules[i];
     const auto & source = part.modules[i];
@@ -59,28 +60,35 @@ void merge_bounds(ReferenceBounds & total, const ReferenceBounds & part) noexcep
   }
 }
 
-const Reference * locate(const Trajectory & trajectory, double phase_s, double & local_s) noexcept
+// At a seam the following segment owns the phase; the final endpoint belongs to the last.
+bool locate_index(const Trajectory & trajectory, double phase_s, std::size_t & index) noexcept
 {
   if (trajectory.count == 0U || trajectory.count > kMaximumTrajectorySegments ||
     !std::isfinite(trajectory.duration_s) || trajectory.duration_s <= 0.0 ||
     !std::isfinite(phase_s) || phase_s < 0.0 || phase_s > trajectory.duration_s)
   {
-    return nullptr;
+    return false;
   }
-  double start = 0.0;
   for (std::size_t i = 0; i < trajectory.count; ++i) {
-    const double end = trajectory.segment_end_s[i];
-    if (phase_s < end || i + 1U == trajectory.count) {
-      const auto & segment = trajectory.segments[i];
-      // Cumulative addition/subtraction can round by an ulp at a boundary. The
-      // transmitted local duration remains the polynomial's normalization time.
-      local_s = phase_s == end ? segment.duration_s :
-        std::min(phase_s - start, segment.duration_s);
-      return &segment;
+    if (phase_s < trajectory.segment_end_s[i] || i + 1U == trajectory.count) {
+      index = i;
+      return true;
     }
-    start = end;
   }
-  return nullptr;
+  return false;
+}
+
+const Reference * locate(const Trajectory & trajectory, double phase_s, double & local_s) noexcept
+{
+  std::size_t index = 0U;
+  if (!locate_index(trajectory, phase_s, index)) {return nullptr;}
+  const double start = index == 0U ? 0.0 : trajectory.segment_end_s[index - 1U];
+  const double end = trajectory.segment_end_s[index];
+  const auto & segment = trajectory.segments[index];
+  // Cumulative addition/subtraction can round by an ulp at a boundary. The
+  // transmitted local duration remains the polynomial's normalization time.
+  local_s = phase_s == end ? segment.duration_s : std::min(phase_s - start, segment.duration_s);
+  return &segment;
 }
 
 bool stationary(const ReferenceJet & jet) noexcept
@@ -99,6 +107,36 @@ bool stationary(const ReferenceJet & jet) noexcept
 }
 }  // namespace
 
+bool assemble_trajectory(
+  const Reference * segments, std::size_t count, double track_end_s,
+  Trajectory & output) noexcept
+{
+  if (segments == nullptr || count == 0U || count > kMaximumTrajectorySegments ||
+    !std::isfinite(track_end_s) || track_end_s < 0.0)
+  {
+    return false;
+  }
+  Trajectory result{};
+  result.count = count;
+  result.track_end_s = track_end_s;
+  for (std::size_t i = 0; i < count; ++i) {
+    result.segments[i] = segments[i];
+    const double end = result.duration_s + segments[i].duration_s;
+    if (!std::isfinite(end) || end <= result.duration_s) {return false;}
+    result.duration_s = end;
+    result.segment_end_s[i] = end;
+  }
+  if (track_end_s > result.duration_s) {return false;}
+  result.remaining[count - 1U] = segments[count - 1U].envelope;
+  for (std::size_t i = count - 1U; i > 0U; --i) {
+    result.remaining[i - 1U] = result.remaining[i];
+    merge_bounds(result.remaining[i - 1U], segments[i - 1U].envelope);
+  }
+  result.envelope = result.remaining[0];
+  output = result;
+  return true;
+}
+
 BuildStatus admit_trajectory(
   const Geometry & geometry, const TrajectoryRequest & request,
   const Limits & limits, Trajectory & output) noexcept
@@ -108,29 +146,22 @@ BuildStatus admit_trajectory(
   {
     return BuildStatus::invalid_input;
   }
-  Trajectory result{};
-  result.count = request.count;
-  result.track_end_s = request.track_end_s;
+  std::array<Reference, kMaximumTrajectorySegments> segments{};
   for (std::size_t i = 0; i < request.count; ++i) {
-    auto & segment = result.segments[i];
-    const auto status = admit_polynomial_reference(geometry, request.segments[i], limits, segment);
+    const auto status = admit_polynomial_reference(geometry, request.segments[i], limits, segments[i]);
     if (status != BuildStatus::ready) {return status;}
-    const double end = result.duration_s + segment.duration_s;
-    if (!std::isfinite(end) || end <= result.duration_s) {return BuildStatus::invalid_input;}
-    result.duration_s = end;
-    result.segment_end_s[i] = end;
-    if (i == 0U) {
-      result.envelope = segment.envelope;
-    } else {
+    if (i != 0U) {
       ReferenceJet initial{};
-      if (!evaluate_reference(segment, 0.0, initial)) {return BuildStatus::unresolved_bounds;}
-      if (!continuous(result.segments[i - 1U].terminal, initial)) {
+      if (!evaluate_reference(segments[i], 0.0, initial)) {return BuildStatus::unresolved_bounds;}
+      if (!continuous(segments[i - 1U].terminal, initial)) {
         return BuildStatus::needs_reorientation;
       }
-      merge_bounds(result.envelope, segment.envelope);
     }
   }
-  if (result.track_end_s > result.duration_s) {return BuildStatus::invalid_input;}
+  Trajectory result{};
+  if (!assemble_trajectory(segments.data(), request.count, request.track_end_s, result)) {
+    return BuildStatus::invalid_input;
+  }
   const auto stopping = conservative_stop_duration(result.envelope, limits);
   if (!stopping || static_cast<long double>(*stopping) / 2.0L >
     static_cast<long double>(result.duration_s) - result.track_end_s)
@@ -161,8 +192,14 @@ StopResult begin_trajectory_stop(
   const Trajectory & trajectory, double phase_s, const Limits & limits) noexcept
 {
   ReferenceJet jet{};
-  if (!evaluate_trajectory(trajectory, phase_s, jet)) {return {};}
-  const auto stopping = conservative_stop_duration(trajectory.envelope, limits);
+  std::size_t index = 0U;
+  if (!evaluate_trajectory(trajectory, phase_s, jet) ||
+    !locate_index(trajectory, phase_s, index))
+  {
+    return {};
+  }
+  // Only the domain from the current segment onward can still be reached while stopping.
+  const auto stopping = conservative_stop_duration(trajectory.remaining[index], limits);
   if (!stopping) {return {StopStatus::outside_stop_domain, std::nullopt};}
   if (stationary(jet)) {return {StopStatus::already_stopped, PhaseStop{phase_s, 0.0}};}
   if (*stopping == 0.0 || static_cast<long double>(*stopping) / 2.0L >

@@ -117,6 +117,79 @@ FollowMPPI handoff is a historical reference subset, not the current complete pl
 No production Navigation optimizer or collision-check integration is claimed here.
 Hardware timing, tracking envelopes and physical braking still require qualification.
 
+## Governed Twist mode
+
+`command_mode=governed` keeps the `/rt/base/cmd_vel` input but executes it through
+`twist_governor` instead of the velocity S-curve. Every target change becomes one
+coordinated plan for all four wheels: either a direct common transition, or a
+common-phase stop, a synchronized steering S-curve with no wheel rolling, and a common
+restart, whichever reaches the target first (A1). Restart headings take the shortest θ+kπ
+branch inside the steering limits, preferring limit clearance within the hysteresis window
+(A3). The terminal-rotation authorization of velocity mode does not exist here (user
+2026-12-02): pure spins use the same angular limits as everything else. Equal inputs produce
+equal plans, so a predictor can call the same functions.
+
+- The motion is a chain of polynomial segments plus a constant-target hold that carries the
+  stopping reserve. When every wheel keeps its heading and the start has no acceleration (a
+  start after synchronized steering, a speed change or stop on the same instantaneous
+  centre), the transition is a three-phase jerk-limited S-curve along the straight velocity
+  line. Otherwise (heading changes, replans during acceleration) it is one quintic, which
+  keeps steering acceleration continuous. A2 is a bounded ladder-plus-bisection search: over
+  the duration for quintics, over a fraction of the limit-derived acceleration and jerk for
+  S-curves (jerk alone, or both; the faster admitted result wins).
+
+- A non-RT worker in `twist_executor` plans from the executing plan at
+  `latest RT time + governor_handoff_lead_s`. Stop and steering segments always finish
+  first; a motion segment can be replanned at any time. The RT step only samples plans,
+  checks continuity and switches at the handoff time. It never plans.
+- When the newest Twist is older than `governor_command_timeout_s` (default 0.5 s), the
+  RT step brakes the moving plan by itself: a motion segment follows its certified
+  common-phase stop law, and a steering segment finishes (no wheel rolls while steering).
+  A non-finite Twist is treated as a zero target. After a feedback block, the controller
+  resumes from the held angles and ignores Twists received before the block.
+- Each admitted transition must leave an emergency stop no longer than
+  `governor_maximum_stop_s` (default 5 s). Without that cap the shortest transition
+  saturates a limit and its conservative stop law becomes unbounded (hours). Stops use
+  `max_linear_deceleration` and `max_braking_jerk`; the braking jerk above the transition
+  jerk is the headroom that lets S-curves run at their full limits. A stop only bounds the
+  remaining segments (`Trajectory::remaining`), so a stop from the hold is much shorter than
+  the cap.
+- Requested twists are scaled uniformly (direction and path curvature kept) into the speed,
+  yaw-rate, wheel-speed and centripetal bounds by `feasible_target`, 1e-4 inside each bound
+  so the interval enclosure can certify the result. Navigation is never refused for asking
+  too much; it gets the slower twist on the same path.
+- Ground-frame acceleration has two parts. The body-frame derivative U' is bounded by
+  `max_linear_acceleration`, or by `max_linear_deceleration` for a transition that lowers
+  the planar speed and for every stop. The centripetal part |ω|·|v| is bounded by
+  `max_centripetal_acceleration` over every bounding piece, so a slowing turn is not charged
+  its peak speed times its peak yaw rate. Trajectory mode uses the same stop rule; its
+  transmitted segments are still admitted against `max_linear_acceleration`.
+- There is no per-wheel jerk bound in the envelope. Configuration proves it instead:
+  √2·max(`max_body_jerk`, `max_braking_jerk`) + (max(acceleration, deceleration) +
+  R·`max_angular_acceleration`)·`max_steering_slew` must not exceed `max_wheel_jerk`, or
+  governed mode is rejected.
+- `governor_handoff_lead_s` has no default. It must exceed the worst planning time on
+  the target machine. Diagnostics report `governor_last_plan_ms`/`governor_max_plan_ms`.
+- `config/governed.draft.yaml` holds the 2026-12-02 profile: 1.2 m/s, 1.0 rad/s, wheels
+  1.2 m/s / 2 m/s² / 8 m/s³, 0.5 m/s² acceleration, 1.0 m/s² deceleration, 1.0 rad/s²,
+  0.5 m/s² centripetal, 1.0 m/s³ jerk, 2.0 m/s³ braking jerk, steering 90°/s, 180°/s²,
+  450°/s³. Measured with it on an Intel Core Ultra 9 275HX (transition time; worst stop
+  inside the transition; stop from the hold; one plan):
+
+  | Case | Transition | Worst stop | Hold stop | Plan |
+  |---|---|---|---|---|
+  | rest → 0.5 m/s | 1.50 s | 3.56 s | 1.00 s | 2 ms |
+  | rest → 1.2 m/s | 2.90 s | 4.80 s | 2.40 s | 2 ms |
+  | rest → crab 0.5 m/s (with 90° steering) | 3.40 s | 3.56 s | 1.00 s | 2 ms |
+  | rest → spin 1.0 rad/s | 3.57 s | 4.99 s | 2.00 s | 22 ms |
+  | 1.2 → 0.6 m/s | 2.15 s | 4.99 s | 1.20 s | 21 ms |
+  | 1.2 m/s → curve (quintic) | 1.07 s | 4.01 s | 2.17 s | 5 ms |
+  | 1.2 m/s → crab 0.5 m/s (quintic) | 4.71 s | 4.97 s | 1.00 s | 42 ms |
+
+  The IPC has not been measured.
+- Tracking still uses `update_reference`, which latches a hold fault when the measured
+  steering angle differs from the reference by more than `max_encoder_difference`.
+
 ## Hardware Interface Contract
 
 | Component | Commands claimed | States consumed |

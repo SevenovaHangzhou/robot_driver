@@ -13,25 +13,6 @@ bool positive(double value) noexcept
   return std::isfinite(value) && value > 0.0;
 }
 
-bool valid_limits(const Limits & limits) noexcept
-{
-  if (!positive(limits.linear_speed) || !positive(limits.angular_speed) ||
-    !positive(limits.linear_acceleration) || !positive(limits.angular_acceleration) ||
-    !positive(limits.equivalent_jerk))
-  {
-    return false;
-  }
-  for (const auto & module : limits.modules) {
-    if (!positive(module.steering_speed) || !positive(module.steering_acceleration) ||
-      !positive(module.steering_jerk) || !positive(module.wheel_speed) ||
-      !positive(module.wheel_acceleration))
-    {
-      return false;
-    }
-  }
-  return true;
-}
-
 template<std::size_t N>
 bool valid_absolute_bounds(const std::array<double, N> & values) noexcept
 {
@@ -47,10 +28,12 @@ bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexc
 {
   if (!valid_limits(limits) || !valid_absolute_bounds(bounds.planar) ||
     !valid_absolute_bounds(bounds.angular) || !valid_absolute_bounds(bounds.equivalent) ||
+    !std::isfinite(bounds.centripetal) || bounds.centripetal < 0.0 ||
     bounds.planar[0] > limits.linear_speed || bounds.angular[0] > limits.angular_speed ||
     bounds.planar[1] > limits.linear_acceleration ||
     bounds.angular[1] > limits.angular_acceleration ||
-    bounds.equivalent[2] > limits.equivalent_jerk)
+    bounds.equivalent[2] > limits.equivalent_jerk ||
+    bounds.centripetal > limits.centripetal_acceleration)
   {
     return false;
   }
@@ -147,9 +130,38 @@ bool angles_admitted(const ReferenceBounds & bounds, const Geometry & geometry) 
 }
 }  // namespace
 
-std::optional<double> conservative_stop_duration(
-  const ReferenceBounds & bounds, const Limits & limits) noexcept
+bool valid_limits(const Limits & limits) noexcept
 {
+  if (!positive(limits.linear_speed) || !positive(limits.angular_speed) ||
+    !positive(limits.linear_acceleration) || !positive(limits.angular_acceleration) ||
+    !positive(limits.equivalent_jerk) || !positive(limits.linear_deceleration) ||
+    !positive(limits.braking_jerk) || !positive(limits.centripetal_acceleration))
+  {
+    return false;
+  }
+  for (const auto & module : limits.modules) {
+    if (!positive(module.steering_speed) || !positive(module.steering_acceleration) ||
+      !positive(module.steering_jerk) || !positive(module.wheel_speed) ||
+      !positive(module.wheel_acceleration))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+Limits braking_limits(const Limits & limits) noexcept
+{
+  Limits braking = limits;
+  braking.linear_acceleration = limits.linear_deceleration;
+  braking.equivalent_jerk = limits.braking_jerk;
+  return braking;
+}
+
+std::optional<double> conservative_stop_duration(
+  const ReferenceBounds & bounds, const Limits & track_limits) noexcept
+{
+  const Limits limits = braking_limits(track_limits);
   if (!track_admitted(bounds, limits)) {
     return std::nullopt;
   }
@@ -206,15 +218,21 @@ StopResult begin_stop(const Reference & reference, double phase_s, const Limits 
   if (!evaluate_reference(reference, phase_s, jet)) {
     return {};
   }
-  const auto & bounds = reference.envelope;
-  if (!track_admitted(bounds, limits) || !angles_admitted(bounds, reference.geometry)) {
+  // Only the remaining domain needs bounding: once on the constant-target hold of a generated
+  // reference, that is the exact tail, otherwise the worker-certified full-domain envelope.
+  const bool on_tail = reference.duration_s > reference.transition_s &&
+    phase_s >= reference.transition_s;
+  const auto & bounds = on_tail ? reference.tail_envelope : reference.envelope;
+  if (!track_admitted(bounds, braking_limits(limits)) ||
+    !angles_admitted(bounds, reference.geometry))
+  {
     return {StopStatus::outside_stop_domain, std::nullopt};
   }
   // Rest requires zero velocity/acceleration, not zero jerk: no snap constraint is imposed.
   if (stationary(jet)) {
     return {StopStatus::already_stopped, PhaseStop{phase_s, 0.0}};
   }
-  // The worker-certified full-domain envelope also bounds every remaining subinterval.
+  // The chosen envelope bounds every remaining subinterval.
   const auto duration = conservative_stop_duration(bounds, limits);
   if (!duration || *duration == 0.0 ||
     static_cast<long double>(*duration) / 2.0L >

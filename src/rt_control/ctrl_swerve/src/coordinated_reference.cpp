@@ -147,19 +147,14 @@ bool valid_inputs(
   double duration, const Limits & limits) noexcept
 {
   if (!std::isfinite(duration) || duration <= 0.0 || !finite_body(start.velocity) ||
-    !finite_body(start.acceleration) || !finite_body(start.jerk) || !finite_body(target))
+    !finite_body(start.acceleration) || !finite_body(start.jerk) || !finite_body(target) ||
+    !valid_limits(limits))
   {
     return false;
-  }
-  const std::array<double, 5> body_limits{limits.linear_speed, limits.angular_speed,
-    limits.linear_acceleration, limits.angular_acceleration, limits.equivalent_jerk};
-  for (double limit : body_limits) {
-    if (!std::isfinite(limit) || limit <= 0.0) {return false;}
   }
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto & location = geometry.locations[i];
     const auto & angle = geometry.steering[i];
-    const auto & module = limits.modules[i];
     const double soft_lower = angle.minimum_rad + angle.margin_rad;
     const double soft_upper = angle.maximum_rad - angle.margin_rad;
     if (!std::isfinite(location.x) || !std::isfinite(location.y) ||
@@ -170,12 +165,6 @@ bool valid_inputs(
       soft_lower > soft_upper)
     {
       return false;
-    }
-    const std::array<double, 5> module_limits{module.steering_speed,
-      module.steering_acceleration, module.steering_jerk,
-      module.wheel_speed, module.wheel_acceleration};
-    for (double limit : module_limits) {
-      if (!std::isfinite(limit) || limit <= 0.0) {return false;}
     }
   }
   return true;
@@ -465,6 +454,7 @@ bool terminal_bounds(const Reference & reference, ReferenceBounds & result) noex
     result.angular[order] = std::abs(body[order][2]);
     result.equivalent[order] = equivalent.hi;
   }
+  result.centripetal = up(result.angular[0] * result.planar[0]);
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto & jet = terminal.modules[i];
     auto & bound = result.modules[i];
@@ -476,14 +466,16 @@ bool terminal_bounds(const Reference & reference, ReferenceBounds & result) noex
   }
   return true;
 }
-}  // namespace
 
-BuildResult generate_common_reference(
+// Polynomial and wheel charts only; the envelope and stopping reserve are not certified yet.
+BuildStatus prepare_common_reference(
   const Geometry & geometry, const Seed & start, const BodyVector & target,
-  double transition_s, const Limits & limits) noexcept
+  double transition_s, const Limits & limits, Reference & reference) noexcept
 {
-  if (!valid_inputs(geometry, start, target, transition_s, limits)) {return {};}
-  Reference reference{};
+  if (!valid_inputs(geometry, start, target, transition_s, limits)) {
+    return BuildStatus::invalid_input;
+  }
+  reference = Reference{};
   reference.geometry = geometry;
   reference.duration_s = transition_s;
   reference.transition_s = transition_s;
@@ -492,7 +484,9 @@ BuildResult generate_common_reference(
     reference.velocity_coefficients[axis] = hermite(start.velocity[axis],
       start.acceleration[axis] * transition_s, start.jerk[axis] * transition_s * transition_s,
       target[axis]);
-    if (!finite_polynomial(reference.velocity_coefficients[axis])) {return {};}
+    if (!finite_polynomial(reference.velocity_coefficients[axis])) {
+      return BuildStatus::invalid_input;
+    }
   }
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto & location = geometry.locations[i];
@@ -501,7 +495,7 @@ BuildResult generate_common_reference(
     if (angle < steering.minimum_rad + steering.margin_rad ||
       angle > steering.maximum_rad - steering.margin_rad)
     {
-      return {BuildStatus::steering_limit, std::nullopt};
+      return BuildStatus::steering_limit;
     }
     reference.rotation_radius_m = std::max(reference.rotation_radius_m,
       std::hypot(location.x, location.y));
@@ -512,31 +506,99 @@ BuildResult generate_common_reference(
     data[2].x *= transition_s * transition_s;
     data[2].y *= transition_s * transition_s;
     const auto status = make_chart(data, angle, reference.wheel_charts[i]);
-    if (status != BuildStatus::ready) {return {status, std::nullopt};}
+    if (status != BuildStatus::ready) {return status;}
     const auto & chart = reference.wheel_charts[i];
     ModuleJet initial{};
     if (!module_jet(chart, 0.0, transition_s, initial)) {
-      return {BuildStatus::unresolved_bounds, std::nullopt};
+      return BuildStatus::unresolved_bounds;
     }
     if (!roundoff_equal(initial.angle_d1, start.steering_rate[i]) ||
       !roundoff_equal(initial.angle_d2, start.steering_acceleration[i]))
     {
-      return {BuildStatus::needs_reorientation, std::nullopt};
+      return BuildStatus::needs_reorientation;
     }
     // At a non-collinear terminal zero, body derivatives do not determine the
     // steering derivatives. A constant-twist hold cannot freeze that direction.
     if (!chart.collinear && data[3].x == 0.0 && data[3].y == 0.0) {
-      return {BuildStatus::needs_reorientation, std::nullopt};
+      return BuildStatus::needs_reorientation;
     }
     ModuleJet endpoint{};
     if (!module_jet(chart, 1.0, transition_s, endpoint)) {
-      return {BuildStatus::unresolved_bounds, std::nullopt};
+      return BuildStatus::unresolved_bounds;
     }
     auto & terminal = reference.terminal.modules[i];
     terminal.angle = endpoint.angle;
     terminal.speed = data[3].x * std::cos(terminal.angle) + data[3].y * std::sin(terminal.angle);
   }
-  if (!bound_reference(reference, 0.0, transition_s, reference.envelope)) {
+  return BuildStatus::ready;
+}
+
+// A sampled value clearly above a limit proves that the conservative envelope exceeds it too.
+bool clearly_above(double value, double limit) noexcept
+{
+  return !(std::abs(value) <= limit * (1.0 + 1e-9) + 1e-12);
+}
+}  // namespace
+
+bool sampled_admissible(
+  const Geometry & geometry, const Seed & start, const BodyVector & target,
+  double transition_s, const Limits & limits) noexcept
+{
+  Reference reference;
+  if (prepare_common_reference(geometry, start, target, transition_s, limits, reference) !=
+    BuildStatus::ready)
+  {
+    return false;
+  }
+  constexpr int kSamples = 32;
+  for (int k = 0; k <= kSamples; ++k) {
+    ReferenceJet jet;
+    if (!evaluate_reference(reference, transition_s * k / kSamples, jet)) {return false;}
+    const double equivalent_jerk = std::hypot(std::hypot(jet.velocity_d2[0], jet.velocity_d2[1]),
+      reference.rotation_radius_m * jet.velocity_d2[2]);
+    const double planar_speed = std::hypot(jet.velocity[0], jet.velocity[1]);
+    if (clearly_above(planar_speed, limits.linear_speed) ||
+      clearly_above(jet.velocity[2], limits.angular_speed) ||
+      clearly_above(std::hypot(jet.velocity_d1[0], jet.velocity_d1[1]),
+      limits.linear_acceleration) ||
+      clearly_above(jet.velocity_d1[2], limits.angular_acceleration) ||
+      clearly_above(equivalent_jerk, limits.equivalent_jerk) ||
+      clearly_above(planar_speed * jet.velocity[2], limits.centripetal_acceleration))
+    {
+      return false;
+    }
+    for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+      const auto & m = jet.modules[i];
+      const auto & cap = limits.modules[i];
+      const auto & angle = geometry.steering[i];
+      if (clearly_above(m.angle_d1, cap.steering_speed) ||
+        clearly_above(m.angle_d2, cap.steering_acceleration) ||
+        clearly_above(m.angle_d3, cap.steering_jerk) ||
+        clearly_above(m.speed, cap.wheel_speed) ||
+        clearly_above(m.speed_d1, cap.wheel_acceleration) ||
+        m.angle < angle.minimum_rad + angle.margin_rad - 1e-12 ||
+        m.angle > angle.maximum_rad - angle.margin_rad + 1e-12)
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+BuildResult generate_common_reference(
+  const Geometry & geometry, const Seed & start, const BodyVector & target,
+  double transition_s, const Limits & limits) noexcept
+{
+  Reference reference;
+  const auto prepared =
+    prepare_common_reference(geometry, start, target, transition_s, limits, reference);
+  if (prepared != BuildStatus::ready) {
+    return {prepared, std::nullopt};
+  }
+  if (!bound_reference(reference, 0.0, transition_s, reference.envelope) ||
+    !terminal_bounds(reference, reference.tail_envelope))
+  {
     return {BuildStatus::unresolved_bounds, std::nullopt};
   }
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
@@ -710,6 +772,10 @@ bool bound_reference(
       result.planar[order] = std::max(result.planar[order], planar.hi);
       result.angular[order] = std::max(result.angular[order], magnitude(body[2]));
       result.equivalent[order] = std::max(result.equivalent[order], equivalent.hi);
+      if (order == 0U) {
+        // Per piece, so a slowing turn is not charged its peak speed times its peak yaw rate.
+        result.centripetal = std::max(result.centripetal, up(magnitude(body[2]) * planar.hi));
+      }
       time_scale = time_scale * point(reference.transition_s);
     }
     for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {

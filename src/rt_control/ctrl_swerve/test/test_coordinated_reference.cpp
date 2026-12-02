@@ -34,6 +34,9 @@ Limits limits()
   result.linear_acceleration = 1.0;
   result.angular_acceleration = 0.4;
   result.equivalent_jerk = 4.0;
+  result.linear_deceleration = 1.0;  // symmetric: this file tests the generator, not braking
+  result.braking_jerk = 4.0;
+  result.centripetal_acceleration = 10.0;
   return result;
 }
 

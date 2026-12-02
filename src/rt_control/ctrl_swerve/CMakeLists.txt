@@ -19,7 +19,7 @@ add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
   src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
   src/coordinated_reference.cpp src/coordinated_stop.cpp src/coordinated_trajectory.cpp
-  src/trajectory_executor.cpp)
+  src/trajectory_executor.cpp src/twist_governor.cpp src/twist_executor.cpp)
 target_link_libraries(swerve_math PUBLIC ruckig::ruckig Threads::Threads)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/navigation_feedback.cpp
   src/steering_velocity_observer.cpp src/trajectory_transport.cpp src/trajectory_controller_setup.cpp)
@@ -51,7 +51,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(controller_manager REQUIRED)
   foreach(test kinematics odometry odometry_covariance control_core coordinated_reference
-      coordinated_trajectory trajectory_executor)
+      coordinated_trajectory trajectory_executor twist_governor twist_executor)
     ament_add_gtest(test_${test} test/test_${test}.cpp)
     target_link_libraries(test_${test} swerve_math)
   endforeach()

@@ -48,7 +48,19 @@ struct Limits
   double linear_acceleration{0.0};
   double angular_acceleration{0.0};
   double equivalent_jerk{0.0};
+  // Planar acceleration bound of a braking transition and of every stop.
+  double linear_deceleration{0.0};
+  // Equivalent-norm jerk bound of every stop. A stop starts while the transition still uses
+  // up to equivalent_jerk, so the stop law needs this headroom above it.
+  double braking_jerk{0.0};
+  // |omega| * |(vx, vy)|: the centripetal part of the ground-frame acceleration, which the
+  // body-frame derivative U' does not contain. Bounds tipping in steady turns.
+  double centripetal_acceleration{0.0};
 };
+
+[[nodiscard]] bool valid_limits(const Limits & limits) noexcept;
+// The stop limits: linear_deceleration and braking_jerk replace the transition bounds.
+[[nodiscard]] Limits braking_limits(const Limits & limits) noexcept;
 
 struct ModuleJet
 {
@@ -83,6 +95,8 @@ struct ReferenceBounds
   std::array<double, 3> planar{};
   std::array<double, 3> angular{};
   std::array<double, 3> equivalent{};
+  // Bound on |omega| * |U| (centripetal acceleration).
+  double centripetal{0.0};
 };
 
 namespace detail
@@ -113,6 +127,9 @@ struct Reference
   std::array<Polynomial, 3> velocity_coefficients{};
   std::array<detail::WheelChart, kSwerveModuleCount> wheel_charts{};
   ReferenceBounds envelope{};
+  // Exact bounds of the constant-target hold after transition_s (generated references only).
+  // A stop that starts there only has to cover this remaining domain, not the transition.
+  ReferenceBounds tail_envelope{};
   ReferenceJet terminal{};
   // A conservative TRACK endpoint; the remaining geometry is available to online stopping.
   double track_end_s{0.0};
@@ -136,6 +153,13 @@ struct BuildResult
 
 // Worker-side quintic transition plus constant-twist stopping reserve. No implicit branch flips.
 [[nodiscard]] BuildResult generate_common_reference(
+  const Geometry & geometry, const Seed & start, const BodyVector & target,
+  double transition_s, const Limits & limits) noexcept;
+
+// Cheap necessary condition for generate_common_reference(...).status == ready: the same
+// transition sampled at fixed points against every track limit. false proves rejection;
+// true proves nothing. Used to skip interval certification of clearly infeasible durations.
+[[nodiscard]] bool sampled_admissible(
   const Geometry & geometry, const Seed & start, const BodyVector & target,
   double transition_s, const Limits & limits) noexcept;
 
@@ -171,7 +195,9 @@ struct Sample
 [[nodiscard]] bool sample_reference(
   const Reference & reference, const Phase & phase, Sample & output) noexcept;
 
-// Applies the P0 sufficient inequalities at TRACK phase rate=1 and phase acceleration=0.
+// Applies the P0 sufficient inequalities at TRACK phase rate=1 and phase acceleration=0,
+// always with braking_limits(limits). The phase rate never exceeds one while stopping, so
+// the centripetal bound (proportional to rate squared) only decreases.
 // Zero means the complete bounded interval is stationary; nullopt means no admitted stop law.
 [[nodiscard]] std::optional<double> conservative_stop_duration(
   const ReferenceBounds & bounds, const Limits & limits) noexcept;

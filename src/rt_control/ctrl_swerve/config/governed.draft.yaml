@@ -1,0 +1,28 @@
+# Overlay for command_mode=governed, loaded after controller.draft.yaml. Not deployed.
+# User 2026-12-02: body limits from comparable ~1 m centre-of-gravity swerve products and a
+# tipping estimate (g * 0.305 m / 1.0 m ~ 3.0 m/s^2, roughly 4-6x margin); drive motor
+# SMC80S-0075 (2 m/s^2, 8 m/s^3 at the wheel); steering 90 deg/s, 180 deg/s^2, 450 deg/s^3.
+# Linear speed 1.2 m/s until 1.5 m/s (3936 motor rpm, 31% above rated) is bench-verified.
+# Navigation must publish/check the same values (limits_mismatch) before this is enabled.
+swerve_controller:
+  ros__parameters:
+    command_mode: governed
+    max_linear_speed: 1.2
+    max_angular_speed: 1.0
+    max_wheel_speed: 1.2
+    max_wheel_acceleration: 2.0
+    max_wheel_jerk: 8.0
+    max_linear_acceleration: 0.5
+    max_linear_deceleration: 1.0
+    max_angular_acceleration: 1.0
+    max_centripetal_acceleration: 0.5
+    max_body_jerk: 1.0
+    # Stops only (emergency, stale Twist, planned common-phase stop): reaches 1.0 m/s^2 of
+    # deceleration in 0.5 s. Transitions keep 1.0 m/s^3, which leaves the stop law headroom.
+    max_braking_jerk: 2.0
+    max_steering_slew: 1.5707963267948966
+    max_steering_acceleration: 3.141592653589793
+    max_steering_jerk: 7.853981633974483  # 450 deg/s^3
+    governor_handoff_lead_s: 0.1  # PLACEHOLDER: set from governor_max_plan_ms on the IPC
+    governor_command_timeout_s: 0.5
+    governor_maximum_stop_s: 5.0

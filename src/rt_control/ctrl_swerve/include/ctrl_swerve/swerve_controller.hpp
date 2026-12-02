@@ -21,6 +21,7 @@
 #include "ctrl_swerve/navigation_feedback.hpp"
 #include "ctrl_swerve/steering_velocity_observer.hpp"
 #include "ctrl_swerve/trajectory_transport.hpp"
+#include "ctrl_swerve/twist_executor.hpp"
 
 namespace ctrl_swerve
 {
@@ -79,7 +80,8 @@ private:
   CoreConfig config_;
   std::unique_ptr<ControlCore> core_;
   std::unique_ptr<TrajectoryTransport> trajectory_transport_;
-  bool trajectory_mode_{false};
+  std::unique_ptr<coordinated::TwistExecutor> twist_executor_;
+  bool trajectory_mode_{false}, governed_mode_{false};
   std::vector<std::string> command_names_, state_names_;
   std::vector<hardware_interface::LoanedCommandInterface *> commands_;
   std::vector<hardware_interface::LoanedStateInterface *> states_;

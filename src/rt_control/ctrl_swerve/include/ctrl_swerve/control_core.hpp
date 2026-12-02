@@ -30,6 +30,11 @@ struct CoreConfig
   double max_linear_acceleration{std::numeric_limits<double>::infinity()};
   double max_angular_acceleration{std::numeric_limits<double>::infinity()};
   double max_body_jerk{std::numeric_limits<double>::infinity()};
+  // Coordinated paths only (trajectory, governed): braking planar acceleration, stop jerk and
+  // the |omega| * |v| centripetal bound. The velocity S-curve path does not read them.
+  double max_linear_deceleration{std::numeric_limits<double>::infinity()};
+  double max_braking_jerk{std::numeric_limits<double>::infinity()};
+  double max_centripetal_acceleration{std::numeric_limits<double>::infinity()};
   double max_rotation_speed{1.5}, max_rotation_acceleration{1.5};
   double rotation_stop_speed{0.01}, rotation_stop_hold{0.05};
   SwerveSetpointParameters setpoint{};
@@ -159,5 +164,10 @@ private:
   double yaw_{0.0}, last_imu_yaw_{0.0};
   bool active_{false}, imu_fallback_{true}, hold_fault_latched_{false};
 };
+
+// The coordinated planners' view of the configured chassis: geometry with steering limits,
+// and the body plus per-module motion limits. Shared by every coordinated command path.
+coordinated::Geometry coordinated_geometry(const CoreConfig & config);
+coordinated::Limits coordinated_limits(const CoreConfig & config);
 }  // namespace ctrl_swerve
 #endif  // CTRL_SWERVE__CONTROL_CORE_HPP_

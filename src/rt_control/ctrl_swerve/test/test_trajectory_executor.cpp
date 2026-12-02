@@ -20,6 +20,9 @@ Limits caps()
   value.linear_speed = value.angular_speed = 1.0;
   value.linear_acceleration = value.angular_acceleration = 2.0;
   value.equivalent_jerk = 10.0;
+  value.linear_deceleration = 2.0;
+  value.braking_jerk = 10.0;
+  value.centripetal_acceleration = 10.0;
   for (auto & module : value.modules) { module = {2.0, 4.0, 10.0, 2.0, 4.0}; }
   return value;
 }

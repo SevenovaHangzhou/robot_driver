@@ -85,6 +85,9 @@ CallbackReturn SwerveController::on_init()
   auto_declare<double>("max_angular_acceleration", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_body_jerk", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_rotation_speed", 1.5);
+  auto_declare<double>("max_linear_deceleration", std::numeric_limits<double>::infinity());
+  auto_declare<double>("max_braking_jerk", std::numeric_limits<double>::infinity());
+  auto_declare<double>("max_centripetal_acceleration", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_rotation_acceleration", 1.5);
   auto_declare<double>("rotation_stop_speed", 0.01);
   auto_declare<double>("rotation_stop_hold", 0.05);
@@ -231,6 +234,9 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     config_.encoder_fault_window = number("encoder_fault_window");
     config_.max_linear_acceleration = number("max_linear_acceleration");
     config_.max_angular_acceleration = number("max_angular_acceleration");
+    config_.max_linear_deceleration = number("max_linear_deceleration");
+    config_.max_braking_jerk = number("max_braking_jerk");
+    config_.max_centripetal_acceleration = number("max_centripetal_acceleration");
     config_.max_rotation_speed = number("max_rotation_speed");
     config_.max_rotation_acceleration = number("max_rotation_acceleration");
     config_.rotation_stop_speed = number("rotation_stop_speed");
@@ -528,6 +534,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
       throw std::runtime_error{"Swerve activation produced an unsafe output"};
     }
     if (trajectory_transport_) { trajectory_transport_->activate(core_->hold_positions()); }
+    if (twist_executor_) { twist_executor_->activate(core_->hold_positions()); }
     status_.store(last_output_.status);
     slipping_mask_.store(0U);
     fault_latched_.store(false);
@@ -537,6 +544,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
   } catch (const std::exception & error) {
     stop_outputs();
     if (trajectory_transport_) { trajectory_transport_->deactivate(); }
+    if (twist_executor_) { twist_executor_->deactivate(); }
     core_->deactivate();
     std::fill(commands_.begin(), commands_.end(), nullptr);
     std::fill(states_.begin(), states_.end(), nullptr);
@@ -636,6 +644,7 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
   reset_steering_observations();
   stop_outputs();
   if (trajectory_transport_) { trajectory_transport_->deactivate(); }
+  if (twist_executor_) { twist_executor_->deactivate(); }
   if (core_) {
     core_->deactivate();
     if (navigation_feedback_) {
@@ -668,6 +677,7 @@ CallbackReturn SwerveController::on_cleanup(const rclcpp_lifecycle::State & stat
   odometry_publisher_.reset();
   core_.reset();
   trajectory_transport_.reset();
+  twist_executor_.reset();
   return CallbackReturn::SUCCESS;
 }
 CallbackReturn SwerveController::on_error(const rclcpp_lifecycle::State & state)
@@ -690,6 +700,12 @@ void SwerveController::accept_command(
       std::isfinite(message.angular.z) && message.linear.z == 0.0 && message.angular.x == 0.0 &&
       message.angular.y == 0.0};
   command_buffer_.writeFromNonRT(command);
+  if (twist_executor_) {
+    // A malformed Twist is an explicit stop request, not a missing one.
+    twist_executor_->set_target(command.valid ?
+      coordinated::BodyVector{command.speeds.vx_mps, command.speeds.vy_mps,
+        command.speeds.omega_radps} : coordinated::BodyVector{}, command.received_ns);
+  }
 }
 
 void SwerveController::accept_imu(const sensor_msgs::msg::Imu & message, uint64_t generation)
@@ -755,6 +771,11 @@ controller_interface::return_type SwerveController::update(
         now, time.nanoseconds(), ready && !fault_latched_.load(), feedback, observed_steering_rates_);
       last_output_ = core_->update_reference(feedback, execution.reference, dt,
         execution.reference_valid && execution.phase != coordinated::ExecutionPhase::fault, yaw);
+    } else if (twist_executor_) {
+      const auto & governed = twist_executor_->step(
+        now, ready && !fault_latched_.load(), core_->hold_positions());
+      last_output_ = core_->update_reference(
+        feedback, governed.reference, dt, governed.reference_valid, yaw);
     } else {
       last_output_ = core_->update(feedback, command.speeds, command_fresh, dt, yaw, request_fresh);
     }
@@ -982,6 +1003,14 @@ void SwerveController::publish_diagnostics()
     }
   }
   item.add("slipping_modules", slipping.empty() ? std::string("none") : slipping);
+  if (twist_executor_) {
+    // Worker planning time decides the safe governor_handoff_lead_s on this machine.
+    const auto stats = twist_executor_->statistics();
+    item.add("governor_plans", std::to_string(stats.plans));
+    item.add("governor_infeasible", std::to_string(stats.infeasible));
+    item.add("governor_last_plan_ms", std::to_string(stats.last_plan_s * 1e3));
+    item.add("governor_max_plan_ms", std::to_string(stats.max_plan_s * 1e3));
+  }
   message.status.push_back(std::move(item));
   diagnostic_publisher_->publish(message);
 }

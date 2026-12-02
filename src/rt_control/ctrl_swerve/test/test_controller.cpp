@@ -666,6 +666,8 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
     {"command_mode", "trajectory"}, {"max_steering_acceleration", 10.0},
     {"max_steering_jerk", 10.0}, {"max_linear_acceleration", 1.0},
     {"max_angular_acceleration", 1.0}, {"max_body_jerk", 4.0},
+    {"max_linear_deceleration", 1.0}, {"max_centripetal_acceleration", 10.0},
+    {"max_braking_jerk", 4.0},
     {"trajectory_clock_synchronized", true}, {"trajectory_clock_error_bound_s", 0.001},
     {"trajectory_handoff_lead_s", 0.02}, {"trajectory_clock_jump_tolerance_s", 0.1},
     {"trajectory_stopped_steering_rate", 0.1}});
@@ -725,4 +727,73 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
   spin_until([&]() { tick(); return latest && latest->reason == State::REASON_EPOCH; });
   spin_until([&]() { tick(); return latest && latest->phase == State::HOLDING; });
   for (std::size_t i = 0; i < 4; ++i) { EXPECT_DOUBLE_EQ(commands[2 * i + 1], 0.0); }
+}
+
+TEST_F(SwerveControllerTest, GovernedTwistSteersAllWheelsBeforeRollingAndStopsWhenStale)
+{
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  for (const auto & result : controller.get_node()->set_parameters(
+      {{"command_mode", "governed"}, {"max_steering_acceleration", 10.0},
+        {"max_steering_jerk", 10.0}, {"max_linear_acceleration", 1.0},
+        {"max_angular_acceleration", 1.0}, {"max_body_jerk", 4.0},
+        {"max_linear_deceleration", 1.0}, {"max_centripetal_acceleration", 1.0},
+        {"max_braking_jerk", 4.0},
+        {"governor_handoff_lead_s", 0.3}, {"governor_command_timeout_s", 0.3},
+        {"max_wheel_jerk", 5.0}}))
+  {
+    ASSERT_TRUE(result.successful) << result.reason;
+  }
+  // These body limits allow about 13.9 m/s^3 of wheel jerk (R = 0.64 m, 5 rad/s steering).
+  EXPECT_NE(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  ASSERT_TRUE(controller.get_node()->set_parameter({"max_wheel_jerk", 20.0}).successful);
+  ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  spin_until([&]() { return publisher->get_subscription_count() == 1; });
+  std::array<double, 4> wheel_position{};
+  // The simulated modules follow their commands exactly, one 4 ms cycle late.
+  auto cycle = [&]() {
+    for (size_t i = 0; i < 4; ++i) {
+      wheel_position[i] += commands[2 * i + 1] * 0.004;
+      state("s" + std::to_string(i) + "/position", commands[2 * i]);
+      state("e" + std::to_string(i) + "/position", commands[2 * i]);
+      state("d" + std::to_string(i) + "/velocity", commands[2 * i + 1]);
+      state("d" + std::to_string(i) + "/position", wheel_position[i]);
+    }
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+    executor.spin_some();
+  };
+  geometry_msgs::msg::Twist crab;
+  crab.linear.y = 0.3;
+  bool rolled_while_steering = false;
+  bool reached = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  while (!reached && std::chrono::steady_clock::now() < deadline) {
+    publisher->publish(crab);
+    for (int k = 0; k < 10; ++k) {
+      cycle();
+      const bool aligned = std::abs(std::abs(commands[0]) - ctrl_swerve::kPi / 2.0) < 1e-9;
+      for (size_t i = 0; i < 4; ++i) {
+        // Synchronized steering: no wheel rolls before all four reach the crab heading.
+        rolled_while_steering = rolled_while_steering || (!aligned && commands[2 * i + 1] != 0.0);
+      }
+      reached = aligned && std::abs(commands[1]) * 0.1 > 0.29;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+  }
+  ASSERT_TRUE(reached);
+  EXPECT_FALSE(rolled_while_steering);
+  for (size_t i = 1; i < 4; ++i) {EXPECT_DOUBLE_EQ(commands[2 * i], commands[0]);}
+  // The Twist stream stops: the controller brakes on its own and holds the crab heading.
+  const auto stop_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  bool stopped = false;
+  while (!stopped && std::chrono::steady_clock::now() < stop_deadline) {
+    cycle();
+    stopped = commands[1] == 0.0 && commands[3] == 0.0 && commands[5] == 0.0 &&
+      commands[7] == 0.0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+  }
+  EXPECT_TRUE(stopped);
+  EXPECT_NEAR(std::abs(commands[0]), ctrl_swerve::kPi / 2.0, 1e-9);
 }

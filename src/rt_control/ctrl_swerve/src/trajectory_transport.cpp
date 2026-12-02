@@ -33,25 +33,12 @@ TrajectoryTransport::TrajectoryTransport(
     timing.clock_error_bound_s < 0.0 || timing.minimum_lead_s <= timing.clock_error_bound_s ||
     !positive(timing.clock_jump_tolerance_s) || !positive(timing.stopped_steering_rate) ||
     !positive(timing.stopped_wheel_speed) || !positive(timing.feedback_max_age_s) ||
-    !positive(config.max_linear_acceleration) || !positive(config.max_angular_acceleration) ||
-    !positive(config.max_body_jerk) || !positive(config.setpoint.maximum_steering_slew_radps) ||
-    !positive(config.setpoint.maximum_steering_acceleration_radps2) ||
-    !positive(config.setpoint.maximum_steering_jerk_radps3))
+    !coordinated::valid_limits(coordinated_limits(config)))
   { throw std::invalid_argument("Trajectory timing, stopping observations and finite limits required"); }
-  geometry_.locations = config.locations;
-  limits_.linear_speed = config.max_linear_speed;
-  limits_.angular_speed = config.max_angular_speed;
-  limits_.linear_acceleration = config.max_linear_acceleration;
-  limits_.angular_acceleration = config.max_angular_acceleration;
-  limits_.equivalent_jerk = config.max_body_jerk;
+  geometry_ = coordinated_geometry(config);
+  limits_ = coordinated_limits(config);
   auto & capability = base_state_.configuration;
   for (std::size_t i = 0; i < 4; ++i) {
-    geometry_.steering[i] = {config.steering_min[i], config.steering_max[i],
-      config.steering_limit_margin[i], config.steering_limit_tolerance[i]};
-    limits_.modules[i] = {config.setpoint.maximum_steering_slew_radps,
-      config.setpoint.maximum_steering_acceleration_radps2,
-      config.setpoint.maximum_steering_jerk_radps3, config.max_wheel_speed,
-      config.max_wheel_acceleration};
     capability.module_x[i] = config.locations[i].x;
     capability.module_y[i] = config.locations[i].y;
     capability.wheel_radius[i] = config.wheel_radius[i];

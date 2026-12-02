@@ -35,6 +35,9 @@ struct Trajectory
   double duration_s{0.0};
   double track_end_s{0.0};
   ReferenceBounds envelope{};
+  // remaining[i] bounds segments i..count-1: a stop that starts in segment i only has to
+  // cover that remaining domain (a constant hold after a transition is exact and tight).
+  std::array<ReferenceBounds, kMaximumTrajectorySegments> remaining{};
 };
 
 // Worker only: fixed-budget interval admission. Every failure leaves output unchanged.
@@ -45,6 +48,11 @@ struct Trajectory
 [[nodiscard]] BuildStatus admit_trajectory(
   const Geometry & geometry, const TrajectoryRequest & request,
   const Limits & limits, Trajectory & output) noexcept;
+// Worker only: chains already admitted segments (continuity is the caller's proof), fills
+// timing, the full envelope and the remaining-domain envelopes. No stop-domain check.
+[[nodiscard]] bool assemble_trajectory(
+  const Reference * segments, std::size_t count, double track_end_s,
+  Trajectory & output) noexcept;
 
 // RT: at a seam the following segment owns the sample; the final endpoint uses its true jet.
 [[nodiscard]] bool evaluate_trajectory(

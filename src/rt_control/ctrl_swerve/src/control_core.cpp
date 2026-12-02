@@ -667,4 +667,35 @@ ControlOutput ControlCore::update_command(
                      : ControlStatus::running;
   return output_;
 }
+
+coordinated::Geometry coordinated_geometry(const CoreConfig & config)
+{
+  coordinated::Geometry geometry;
+  geometry.locations = config.locations;
+  for (std::size_t i = 0; i < 4; ++i) {
+    geometry.steering[i] = {config.steering_min[i], config.steering_max[i],
+      config.steering_limit_margin[i], config.steering_limit_tolerance[i]};
+  }
+  return geometry;
+}
+
+coordinated::Limits coordinated_limits(const CoreConfig & config)
+{
+  coordinated::Limits limits;
+  limits.linear_speed = config.max_linear_speed;
+  limits.angular_speed = config.max_angular_speed;
+  limits.linear_acceleration = config.max_linear_acceleration;
+  limits.angular_acceleration = config.max_angular_acceleration;
+  limits.equivalent_jerk = config.max_body_jerk;
+  limits.linear_deceleration = config.max_linear_deceleration;
+  limits.braking_jerk = config.max_braking_jerk;
+  limits.centripetal_acceleration = config.max_centripetal_acceleration;
+  for (auto & module : limits.modules) {
+    module = {config.setpoint.maximum_steering_slew_radps,
+      config.setpoint.maximum_steering_acceleration_radps2,
+      config.setpoint.maximum_steering_jerk_radps3, config.max_wheel_speed,
+      config.max_wheel_acceleration};
+  }
+  return limits;
+}
 }  // namespace ctrl_swerve
