@@ -5,7 +5,7 @@ scope: motion_controlled_joints
 units:
   revolute: rad
   prismatic: m
-model_revision: chassis-head-default-20261125
+model_revision: visual352-inertia353-20261130
 decision:
   date: '2026-11-22'
   source: User-selected empty navigation stow pose from the offline 15-axis editor

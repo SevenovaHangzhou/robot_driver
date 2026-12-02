@@ -5,9 +5,12 @@ import json,hashlib
 import xml.etree.ElementTree as ET
 import numpy as np
 from model_geometry import rotation, set_origin, transform
+from inertial_353 import apply as apply_inertial_353
+from visual_352 import apply as apply_visual_352
 import yaml
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'preview/chassis_head_20261124'
+TOOL0_Z_M = 0.2087  # link7 to tool0, metres
 
 def build(root=ROOT):
     source=root/'preview/chassis_head_20261124'
@@ -22,6 +25,15 @@ def build(root=ROOT):
         for item in link:
             if item.tag in ('visual', 'collision', 'inertial'):
                 set_origin(item, old_T_hub.T @ transform(item.find('origin')))
+    for side in ('left', 'right'):
+        path = f'mesh/tools/dual_10cup/{side}_tool_link.stl'
+        tcp = model.find(f"joint[@name='{side}_tool0_fixed']/origin")
+        tcp.set('xyz', f'0 0 {TOOL0_Z_M}')
+        link = model.find(f"link[@name='{side}_tool_link']")
+        for kind in ('visual', 'collision'):
+            link.find(f'{kind}/geometry/mesh').set('filename', 'package://robot_description/' + path)
+    visuals = apply_visual_352(model, root)
+    inertials = apply_inertial_353(model, root)
     for variant in ['canonical','visual','collision']:
         m=deepcopy(model)
         for link in m.findall('link'):
@@ -31,7 +43,7 @@ def build(root=ROOT):
         ET.indent(m,space='  ');ET.ElementTree(m).write(path,encoding='utf-8',xml_declaration=True)
     for src,dst in [('fixed_body_boxes.yaml','fixed_body_boxes.yaml'),('collision_spheres.preview.yaml','collision_spheres.yaml')]:
         (root/'config/curobo'/dst).write_bytes((source/'config/curobo'/src).read_bytes())
-    rev='chassis-head-default-20261125'
+    rev='visual352-inertia353-20261130'
     for name,field in [('config/model_variants.yaml','revision'),('config/motion_scope.yaml','model_revision'),('config/poses/home.yaml','model_revision'),('config/poses/stow.yaml','model_revision')]:
         p=root/name;d=yaml.safe_load(p.read_text());d[field]=rev;p.write_text(yaml.safe_dump(d,sort_keys=False,allow_unicode=True))
     p=root/'config/alfav3_mobile_manifest.json';d=json.loads(p.read_text());d.update(revision=rev,link_count=len(model.findall('link')),movable_joint_count=sum(j.get('type')!='fixed' for j in model.findall('joint')),fixed_box_count=3)
@@ -44,6 +56,18 @@ def build(root=ROOT):
     d['candidate_head_collision_fit']={'source':'preview/chassis_head_20261124/config/curobo/collision_spheres.preview.yaml','method':'vertex clusters plus 1mm; candidate, not full collision validation'}
     for i in range(1,5):
         d['joint_overrides'][f'steer{i}_joint']='Approved preview mount and orientation, without additional +90deg correction'
+    d['composition']['tool_link_geometry_inertia_and_ft_sensors'] = (
+        'robot_v3.5.2 dual-circuit ten-cup visual and collision meshes; '
+        'tool inertia included in link7 per robot_v3.5.3; FT sensor transforms retained')
+    for side in ('left', 'right'):
+        tcp = d['composition']['tcp'][side]
+        tcp['xyz_m'] = [0, 0, TOOL0_Z_M]
+        tcp['j6_axis_distance_m'] = TOOL0_Z_M
+    d['composition']['rigid_body_inertias'] = inertials
+    d['composition']['body_visuals'] = 'robot_v3.5.2 base, carriage and 14 arm STL; original body collision elements retained'
+    d['composition']['arm_joint1_to_7_and_geometry'] = 'github_description joint and collision geometry; visual meshes from robot_v3.5.2'
+    for part in visuals.values():
+        d['mesh_sources'][part['mesh']] = dict(package='robot_v3.5.2', path=part['source_path'], sha256=part['sha256'])
     for a in d['artifacts'].values():a['sha256']=hashlib.sha256((root/a['path']).read_bytes()).hexdigest()
     p.write_text(json.dumps(d,indent=2,ensure_ascii=False)+'\n')
     paths=sorted({m.get('filename').removeprefix('package://robot_description/') for m in model.findall('.//mesh')})

@@ -52,7 +52,7 @@ def test_upper_body_relative_kinematics_and_wheel_mount_alignment():
     robot=model()
     for q in ({},{'left_joint1':.3,'right_joint4':-.5}):
         a,b=frames(source,q),frames(robot,q)
-        for link in [f'{side}_link{i}' for side in ('left','right') for i in range(1,8)]+['left_tool0','right_tool0']:
+        for link in [f'{side}_link{i}' for side in ('left','right') for i in range(1,8)]+['left_tool_link','right_tool_link']:
             np.testing.assert_allclose(np.linalg.inv(a['arm_carriage'])@a[link],np.linalg.inv(b['arm_carriage'])@b[link],atol=1e-12)
 
 

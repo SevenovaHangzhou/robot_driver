@@ -1,0 +1,231 @@
+{
+  "source_package": "robot_v3.5.2",
+  "source_urdf_sha256": "23a994041f5d4b164729fe13a192c7ec2bd76649b35b7c33289b62dac82db5a7",
+  "parts": {
+    "base_link": {
+      "source_link": "base_link",
+      "source_path": "meshes/base_link.stl",
+      "mesh": "mesh/visual_352/base_link.stl",
+      "sha256": "f0dd7d9c62d77a683f47bb47db122aca4789fd6049211b22b7234d7992d2143b",
+      "origin": {},
+      "scale": "1 1 1",
+      "material": "base_link_color",
+      "rgba": "0.6 0.64 0.7 1"
+    },
+    "arm_carriage": {
+      "source_link": "updown_link",
+      "source_path": "meshes/updown_link.stl",
+      "mesh": "mesh/visual_352/updown_link.stl",
+      "sha256": "a06b87336309aedd4ed71ad93e852d02c958372fd5c64bda40d1b462596a7736",
+      "origin": {
+        "xyz": "-0.0029999709266799999 -5.1430331207230998e-06 0.41290099999823998",
+        "rpy": "-3.1415923071796001 -0 0"
+      },
+      "scale": "1 1 1",
+      "material": "updown_link_color",
+      "rgba": "0.44 0.61 0.72 1"
+    },
+    "left_link1": {
+      "source_link": "left_link1",
+      "source_path": "meshes/left_link1.stl",
+      "mesh": "mesh/visual_352/left_link1.stl",
+      "sha256": "6ecdc976b9bad3cb23fd5e047e200456d70aad58a9935bb78facebdf4fc5847d",
+      "origin": {
+        "xyz": "2.9073319973705e-08 -1.5782061426606e-06 6.8723460565634e-06",
+        "rpy": "0 -3.0610039996048e-06 1.5707963267949"
+      },
+      "scale": "1 1 1",
+      "material": "left_link1_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link2": {
+      "source_link": "left_link2",
+      "source_path": "meshes/left_link2.stl",
+      "mesh": "mesh/visual_352/left_link2.stl",
+      "sha256": "b530da39fac0011e75a7a379405c79b8da0f38ca70940310c5af7c8b7c6717b6",
+      "origin": {
+        "xyz": "2.9082632524435e-08 6.229716847217e-06 3.3031050470367e-06",
+        "rpy": "0 1.5707963267946 0"
+      },
+      "scale": "1 1 1",
+      "material": "left_link2_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link3": {
+      "source_link": "left_link3",
+      "source_path": "meshes/left_link3.stl",
+      "mesh": "mesh/visual_352/left_link3.stl",
+      "sha256": "9a75e145dcd0b5e08815c416a952ebc597881040ff199cad69ab32c697092035",
+      "origin": {
+        "xyz": "2.9082632524435e-08 -3.3031277770768e-06 6.2297497142039e-06",
+        "rpy": "3.1415889803851 0 -3.1415926535897"
+      },
+      "scale": "1 1 1",
+      "material": "left_link3_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link4": {
+      "source_link": "left_link4",
+      "source_path": "meshes/left_link4.stl",
+      "mesh": "mesh/visual_352/left_link4.stl",
+      "sha256": "fb5c5a551a26908e531714987d06b48e0e46582e44d5f532b1df187f164bc80c",
+      "origin": {
+        "xyz": "2.9082632524435e-08 6.229748634734e-06 3.3031298130037e-06",
+        "rpy": "-3.9999994896345e-06 0 3.1415926535898"
+      },
+      "scale": "1 1 1",
+      "material": "left_link4_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link5": {
+      "source_link": "left_link5",
+      "source_path": "meshes/left_link5.stl",
+      "mesh": "mesh/visual_352/left_link5.stl",
+      "sha256": "4cee27df4413efc3d0823f0d37fff230e085c06254bd1ac023719d47ba49e690",
+      "origin": {
+        "xyz": "-2.9084790575951e-08 5.1991275351604e-06 6.2297465315275e-06",
+        "rpy": "3.6732044896848e-06 3.4640999979629e-07 3.1415926535898"
+      },
+      "scale": "1 1 1",
+      "material": "left_link5_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link6": {
+      "source_link": "left_link6",
+      "source_path": "meshes/left_link6.stl",
+      "mesh": "mesh/visual_352/left_link6.stl",
+      "sha256": "1eb95f30af3da1e5481940ac9bbed5f26eb463cd3c674f388deec09ea1c89763",
+      "origin": {
+        "xyz": "-2.9084790575951e-08 6.2297482306128e-06 -5.1991254992334e-06",
+        "rpy": "3.1415893071801 0 3.4641000001834e-07"
+      },
+      "scale": "1 1 1",
+      "material": "left_link6_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "left_link7": {
+      "source_link": "left_link7",
+      "source_path": "meshes/left_link7.stl",
+      "mesh": "mesh/visual_352/left_link7.stl",
+      "sha256": "927c6f5698cc8279d07de0681800ca9cfd06329916645d17aeff9f5bc62f0f0f",
+      "origin": {
+        "xyz": "-2.9084790575951e-08 5.1991275351604e-06 6.2297465315275e-06",
+        "rpy": "-3.6732044895943e-06 -3.4640999957425e-07 0"
+      },
+      "scale": "1 1 1",
+      "material": "left_link7_color",
+      "rgba": "0.4 0.55 0.66 1"
+    },
+    "right_link1": {
+      "source_link": "right_link1",
+      "source_path": "meshes/right_link1.stl",
+      "mesh": "mesh/visual_352/right_link1.stl",
+      "sha256": "dc0335a67ed0a7fc2ab9390576f569da47a56dbf923930d637f84ac206c96a92",
+      "origin": {
+        "xyz": "2.9073319973705e-08 3.1382265608393e-07 -5.0324737449481e-06",
+        "rpy": "0 -6.3181641296595e-07 1.5707963267949"
+      },
+      "scale": "1 1 1",
+      "material": "right_link1_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link2": {
+      "source_link": "right_link2",
+      "source_path": "meshes/right_link2.stl",
+      "mesh": "mesh/visual_352/right_link2.stl",
+      "sha256": "4e741a543b186b3da2255cc68985f679503c034c4228cce44c60b9627fc81b75",
+      "origin": {
+        "xyz": "-9.9936871489348e-07 4.9422200210092e-06 -2.9084137709301e-08",
+        "rpy": "3.141592411376 -3.1565991021054e-07 -1.0196154232034e-06"
+      },
+      "scale": "1 1 1",
+      "material": "right_link2_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link3": {
+      "source_link": "right_link3",
+      "source_path": "meshes/right_link3.stl",
+      "mesh": "mesh/visual_352/right_link3.stl",
+      "sha256": "23dffc4781992ba56ed04eb62a98e660bec59afe88f66347d0a2a5097d7c09c2",
+      "origin": {
+        "xyz": "-9.3477633245076e-08 -1.5152925425532e-06 -4.9421757635226e-06",
+        "rpy": "3.1415913071795 -8.4580724646344e-08 -3.1415923379301"
+      },
+      "scale": "1 1 1",
+      "material": "right_link3_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link4": {
+      "source_link": "right_link4",
+      "source_path": "meshes/right_link4.stl",
+      "mesh": "mesh/visual_352/right_link4.stl",
+      "sha256": "b7c6e82604a32c5bb5a3d670af5fc293dfec8a676a240e80ceab2cb2fea8750a",
+      "origin": {
+        "xyz": "-9.3477633300587e-08 4.9421752682521e-06 -1.5152941579277e-06",
+        "rpy": "3.1415916339745 3.1565965996627e-07 -3.141592569009"
+      },
+      "scale": "1 1 1",
+      "material": "right_link4_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link5": {
+      "source_link": "right_link5",
+      "source_path": "meshes/right_link5.stl",
+      "mesh": "mesh/visual_352/right_link5.stl",
+      "sha256": "302dbc812bf0435d464e0e3d9dff2f807d90368ca3603b26d70b092f7d090293",
+      "origin": {
+        "xyz": "-5.3386168319403e-08 -1.9985901913433e-06 -4.9421761696422e-06",
+        "rpy": "-1.3464101127347e-06 -8.4580724646344e-08 -3.1415923379301"
+      },
+      "scale": "1 1 1",
+      "material": "right_link5_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link6": {
+      "source_link": "right_link6",
+      "source_path": "meshes/right_link6.stl",
+      "mesh": "mesh/visual_352/right_link6.stl",
+      "sha256": "9ba610431c29c6a8087e8854fa9d9a24473a8ac341bb0c33a6d1f24143af7071",
+      "origin": {
+        "xyz": "-5.3386168319403e-08 4.942175516609e-06 -1.9985918067178e-06",
+        "rpy": "1.0196150859023e-06 -3.156598666898e-07 8.4580827878714e-08"
+      },
+      "scale": "1 1 1",
+      "material": "right_link6_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "right_link7": {
+      "source_link": "right_link7",
+      "source_path": "meshes/right_link7.stl",
+      "mesh": "mesh/visual_352/right_link7.stl",
+      "sha256": "ab23cb8ec79120a4c9c74e63ea4383716c9ac095ad8178826a0e013489dbc02d",
+      "origin": {
+        "xyz": "-5.3386168319403e-08 -1.9985901913433e-06 -4.9421761696422e-06",
+        "rpy": "1.3464101127728e-06 8.4580724646344e-08 3.1565989444564e-07"
+      },
+      "scale": "1 1 1",
+      "material": "right_link7_color",
+      "rgba": "0.31 0.47 0.59 1"
+    },
+    "left_tool_link": {
+      "source_link": "left_tool_link",
+      "source_path": "meshes/left_tool_link.stl",
+      "mesh": "mesh/tools/dual_10cup/left_tool_link.stl",
+      "sha256": "7d5d7a96f75800c5c81c292be7a65054168b86ee53c20b51e73a78508367d324",
+      "origin": {},
+      "scale": "1 1 1",
+      "material": "suction_tool",
+      "rgba": "0.28 0.34 0.40 1"
+    },
+    "right_tool_link": {
+      "source_link": "right_tool_link",
+      "source_path": "meshes/right_tool_link.stl",
+      "mesh": "mesh/tools/dual_10cup/right_tool_link.stl",
+      "sha256": "dc8687b9fa9bd664f04cd19ff769f4a17f44c5809e9d65d8689e8cfd0ed9721b",
+      "origin": {},
+      "scale": "1 1 1",
+      "material": "suction_tool",
+      "rgba": "0.28 0.34 0.40 1"
+    }
+  }
+}
