@@ -65,7 +65,8 @@ def setup(context):
         _HELD_LOCKS.extend(acquire_bus_locks(build.lifecycle["bus_locks"]))
     generated_dir = LaunchConfiguration("generated_dir").perform(context)
     try:
-        write_self_check(scope, generated_dir, preflight(build))
+        entries = preflight(build)
+        write_self_check(scope, generated_dir, entries)
     except SelfCheckFailed as failure:
         write_self_check(scope, generated_dir, failure.entries)
         raise
@@ -110,6 +111,17 @@ def setup(context):
     # exit (including a missing plugin) is not watched, so it can never stop the scope.
     recorder_names = build.lifecycle.get("recorder_controllers", [])
     after_lifecycle = [capabilities]
+    # ELECTRI-254: a declared startup code the machine marks for automatic reset (drive
+    # wheels 0x7122) is cleared once through /rt/reset_fault after the controllers are active.
+    # The helper only reports; its exit is not watched, so it can never stop the scope.
+    if any(entry.get("auto_reset") for entry in entries):
+        after_lifecycle.append(
+            Node(
+                package="integ_bringup",
+                executable="scope_startup_reset",
+                output="both",
+            )
+        )
     if recorder_names:
         after_lifecycle.append(
             Node(

@@ -58,6 +58,7 @@ install(
     scripts/scope_hardware_start
     scripts/scope_shutdown
     scripts/scope_capabilities
+    scripts/scope_startup_reset
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -70,6 +71,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_ultrasonic_launch test/test_ultrasonic_launch.py)
   ament_add_pytest_test(test_scope_lifecycle test/test_scope_lifecycle.py)
+  ament_add_pytest_test(test_startup_reset test/test_startup_reset.py)
 endif()
 
 ament_package()

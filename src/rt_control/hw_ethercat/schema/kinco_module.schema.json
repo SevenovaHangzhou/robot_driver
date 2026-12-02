@@ -86,6 +86,15 @@
           "mode_switching": {
             "description": "Runtime CSP/CSV switching: the enable manager writes this drive's mode with the controller set; mode_of_operation stays the startup mode.",
             "type": "boolean"
+          },
+          "startup_reset_codes": {
+            "description": "0x603F codes (hex, e.g. 0x7122) admitted by the startup preflight and cleared once by an automatic enable_manager fault reset after the stack is active (ELECTRI-254).",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^0x[0-9A-F]{4}$"
+            },
+            "uniqueItems": true
           }
         },
         "required": [

@@ -68,6 +68,8 @@ spec:
     mock_joint_name: steer4_joint
   - module_position: module_1
     role: drive
+    # User 2026-12-02 (ELECTRI-254): excitation fault admitted at startup and reset once automatically.
+    startup_reset_codes: ['0x7122']
     robot_model_joint: wheel1_joint
     ring_position: 2
     device: devices/kinco_smc80s_0075_fd134s.yaml
@@ -81,6 +83,8 @@ spec:
     mock_joint_name: wheel1_joint
   - module_position: module_2
     role: drive
+    # User 2026-12-02 (ELECTRI-254): excitation fault admitted at startup and reset once automatically.
+    startup_reset_codes: ['0x7122']
     robot_model_joint: wheel2_joint
     ring_position: 4
     device: devices/kinco_smc80s_0075_fd134s.yaml
@@ -94,6 +98,8 @@ spec:
     mock_joint_name: wheel2_joint
   - module_position: module_3
     role: drive
+    # User 2026-12-02 (ELECTRI-254): excitation fault admitted at startup and reset once automatically.
+    startup_reset_codes: ['0x7122']
     robot_model_joint: wheel3_joint
     ring_position: 6
     device: devices/kinco_smc80s_0075_fd134s.yaml
@@ -105,6 +111,8 @@ spec:
     mock_joint_name: wheel3_joint
   - module_position: module_4
     role: drive
+    # User 2026-12-02 (ELECTRI-254): excitation fault admitted at startup and reset once automatically.
+    startup_reset_codes: ['0x7122']
     robot_model_joint: wheel4_joint
     ring_position: 8
     device: devices/kinco_smc80s_0075_fd134s.yaml

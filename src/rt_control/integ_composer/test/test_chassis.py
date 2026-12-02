@@ -96,6 +96,11 @@ def test_advantech_unit_composes_real_chassis_with_owner_preflight_plan(shares, 
         0x26020010,
     ]
     assert [window["ring_position"] for window in ecat["position_windows"]] == [3, 5, 7, 9]
+    # ELECTRI-254: only the drive wheels admit 0x7122 at startup, marked for the automatic reset.
+    axes = {axis["ring_position"]: axis for axis in ecat["axes"]}
+    for ring in range(2, 10):
+        codes = [0x7122] if ring % 2 == 0 else []
+        assert (axes[ring]["allowed_errors"], axes[ring]["auto_reset_errors"]) == (codes, codes)
     can = systems["canopen_swerve_encoders"]
     bundle = "/var/lib/rt-control/canopen/Alfa_V3-Advantech-01"
     assert can["hardware_params"]["bus_config"] == bundle + "/bus.yml"

@@ -299,8 +299,17 @@ def render(request, share, validate_module, validate_unit, validate_device):
         if not mock:
             ring = axis["ring_position"]
             # Read-only admission: disabled and unfaulted, saved PDOs match, steering in range.
+            # startup_reset_codes (ELECTRI-254): declared 0x603F codes the preflight admits and the
+            # launcher clears once with the enable_manager fault reset after the stack is active.
+            codes = sorted(int(code, 16) for code in axis.get("startup_reset_codes", []))
             preflight_axes.append(
-                {"ring_position": ring, "allowed_errors": [], "allow_shutdown_ready": True}
+                {
+                    "ring_position": ring,
+                    # Separate lists: a shared object would be dumped as a forbidden YAML alias.
+                    "allowed_errors": list(codes),
+                    "auto_reset_errors": list(codes),
+                    "allow_shutdown_ready": True,
+                }
             )
             pdo_checks.append(
                 {"ring_position": ring, "objects": pdo_objects(profile["driver_config"])}
