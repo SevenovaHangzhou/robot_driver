@@ -1,0 +1,16 @@
+/**:
+  ros__parameters:
+    transport: socketcan
+    can_interface: can0
+    can_bitrate: 250000
+    protocol: golden_phoenix_v1_1
+    primary_bms_address: 1
+    secondary_bms_address: 2
+    host_address: 64
+    multi_byte_order: auto
+    request_period_s: 0.2
+    receive_timeout_s: 0.5
+    reconnect_period_s: 2.0
+    publish_period_s: 1.0
+    frame_timeout_s: 3.0
+    automatic_discharge_control: false
