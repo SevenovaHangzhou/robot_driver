@@ -49,3 +49,10 @@ optional_peripherals:
   scopes:
   - chassis_only
   - advantech_full
+# Vacuum pump/valves and pressure (ELECTRI-257); the field stack has run it since 2026-11-27.
+- name: plc_io_modbus
+  package: periph_plc_io
+  executable: plc_io_modbus
+  config_file: plc_io_advantech.yaml
+  scopes:
+  - advantech_full

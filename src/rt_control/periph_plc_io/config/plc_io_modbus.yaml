@@ -50,8 +50,10 @@ plc_io_modbus:
           valid_raw_min: 800
           valid_raw_max: 5200
 
-    # Set true only after both pressure channels and all three outputs are confirmed.
+    # Digital pump/valve outputs; pressure acquisition is configured independently.
     vacuum_system:
+      configured: false
+    pressure_system:
       configured: false
 
     poll_period: 0.2
