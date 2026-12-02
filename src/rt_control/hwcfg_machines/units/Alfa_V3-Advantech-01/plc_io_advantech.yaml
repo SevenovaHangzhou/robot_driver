@@ -2,9 +2,10 @@
 # analog module 192.168.1.13 (AI0 left, AI1 right pressure).
 # Pressure calibration (user 2026-12-02, TEMPORARY): span from the LEFT 12/01 two-point fit
 # (0.0 and -52.0 kPa on the sensor display: 1841.75 / 5897.39 -> 4055.64 counts per -101 kPa);
-# zeros re-taken 12/02 at atmosphere (display 0.1 kPa): left 1558.8, right 1538.3 (8 s means).
+# zeros re-taken 12/02 19:41 at atmosphere (display 0.1 kPa, pump/valves off): left 1903.2, right 1876.8
+# (10 s means; 17:00 values were 1558.8 / 1538.3).
 # RIGHT span is assumed equal to the left (not measured). The analog zero drifted ~0.17 V between
-# days; readings are indicative only until the 4-20 mA sensors replace these.
+# days and ~0.21 V within 2.5 h on 12/02; readings are indicative only until 4-20 mA sensors replace these.
 plc_io_modbus:
   ros__parameters:
     digital:
@@ -37,16 +38,16 @@ plc_io_modbus:
         left_vacuum_sensor:
           sensor_id: TBD
           register: 0
-          raw_at_zero_kpa: 1558.8
-          raw_at_full_scale: 5614.44
+          raw_at_zero_kpa: 1903.2
+          raw_at_full_scale: 5958.84
           full_scale_kpa: -101.0
           valid_raw_min: 1300
           valid_raw_max: 8300
         right_vacuum_sensor:
           sensor_id: TBD
           register: 1
-          raw_at_zero_kpa: 1538.3
-          raw_at_full_scale: 5593.94
+          raw_at_zero_kpa: 1876.8
+          raw_at_full_scale: 5932.44
           full_scale_kpa: -101.0
           valid_raw_min: 1300
           valid_raw_max: 8300
