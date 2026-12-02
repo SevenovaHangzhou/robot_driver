@@ -1,7 +1,7 @@
 ---
 id: control-20261202-01
 area: control
-title: 研华底盘运动限值：舵角 jerk 450 °/s³、加速度减半、编码器监视窗 0.2 s
+title: 研华底盘运动限值：舵角 45 °/s、90 °/s²、jerk 200 °/s³，加速度下调，编码器监视窗 0.2 s
 date: 2026-12-02
 type: decision
 trigger: ELECTRI-256；用户 2026-12-02（jerk 试验、17:50 wheel2 急刹后励磁故障）
@@ -25,7 +25,8 @@ wheel2 制动电流持续 32 A（峰值 35.5 A）约 0.36 s 后报励磁故障 0
 ## 改动
 
 `ctrl_swerve/config/controller.draft.yaml`：
-- `max_steering_jerk` 1.745 → 7.854 rad/s³（100 → 450 °/s³）；
+- `max_steering_jerk` 100 → 200 °/s³（12-02 试过 450，20:12 摆 90°、87 °/s 后 wheel2 报 0x7122，用户改为 200）；
+- `max_steering_slew` 90 → 45 °/s，`max_steering_acceleration` 180 → 90 °/s²（`*_limit` 上限 90/180 不变）；
 - `max_linear_acceleration` 1.0 → 0.5 m/s²；`max_wheel_acceleration` 2.0 → 1.0（导航 base_wheel_jtc 轮加速度限随之减半）；
 - `max_rotation_acceleration` 1.5 → 1.0 rad/s²；
 - 新增 `encoder_fault_window: 0.2`（代码默认 0.05 s）。
@@ -41,10 +42,10 @@ wheel2 制动电流持续 32 A（峰值 35.5 A）约 0.36 s 后报励磁故障 0
 
 ## 结论与冻结事实
 
-- F1: 研华底盘舵角 jerk 450 °/s³，线加速度 0.5 m/s²，轮加速度 1.0 m/s²，原地旋转角加速度 1.0 rad/s²。
+- F1: 研华底盘舵角 45 °/s、90 °/s²、jerk 200 °/s³，线加速度 0.5 m/s²，轮加速度 1.0 m/s²，原地旋转角加速度 1.0 rad/s²。
 - F2: 编码器-电机舵角差需持续 0.2 s 才触发故障。
 
 ## 遗留
 
 - 急刹电流复测；导航（NMPC/FollowMPPI）预测参数同步。
-- jerk 450 下编码器差 >1° 持续时间统计。
+- 舵角 45 °/s 下原地摆角保持电流与励磁故障复测。
