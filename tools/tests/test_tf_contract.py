@@ -29,6 +29,15 @@ class TfContractTest(unittest.TestCase):
         self.assertEqual(base_joint.find("origin").attrib["xyz"], "0.07478297093 0 0.37")
         self.assertEqual(base_joint.find("origin").attrib["rpy"], "0 0 0")
 
+    def test_ten_cup_tcp_depth_and_orientation(self):
+        robot = ET.parse(MOBILE_URDF).getroot()
+        for side in ("left", "right"):
+            joint = robot.find(f"joint[@name='{side}_tool0_fixed']")
+            self.assertEqual(joint.find("parent").get("link"), f"{side}_link7")
+            self.assertEqual(joint.find("child").get("link"), f"{side}_tool0")
+            self.assertEqual(joint.find("origin").get("xyz"), "0 0 0.2087")
+            self.assertEqual(joint.find("origin").get("rpy"), "0 0 -1.5707963267948966")
+
     def test_v3_control_joint_names_are_present_in_the_model_sources(self):
         robot = ET.parse(MOBILE_URDF).getroot()
         joints = {joint.attrib["name"]: joint for joint in robot.findall("joint")}

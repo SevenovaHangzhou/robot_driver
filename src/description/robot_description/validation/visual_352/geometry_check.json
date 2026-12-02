@@ -1,0 +1,23 @@
+{
+  "visual_parts": 43,
+  "poses": 3,
+  "source_meshes_and_colors_match": true,
+  "max_frame_difference_mm": 0.0009871056384082183,
+  "max_rotation_difference_deg": 8.932187888290725e-05,
+  "carriage_width_mm": {
+    "new": 662.028968334147,
+    "reference": 662.028968334198
+  },
+  "non_visual_xml_identical_to": "e75ebf3",
+  "source_package": "robot_v3.5.2",
+  "length_unit": "mm",
+  "frame": "base_footprint",
+  "poses_description": [
+    "zero",
+    "Home",
+    "asymmetric arms with nonzero lift, head, steer and wheel joints"
+  ],
+  "comparison": "URDF visual origins, mesh scales, materials and original STL hashes; non-visual elements compared with the prior candidate. Not a hardware measurement.",
+  "non_visual_xml_verified_revision": "94a2e3ce0f2f743b06ca765f451798cf74fc8f66",
+  "subsequent_change": "Bilateral calibration: left_tool0_fixed/origin xyz Z now matches right, 0.2087 m. Visual geometry is unchanged."
+}

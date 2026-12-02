@@ -1,5 +1,7 @@
 # hw-config — 机型事实、标定与模型快照
 
+- [2026-12-02 十杯吸具与 3.5.3 惯性模型同步](records/2026-12-02-model-353.md)：TCP 208.7 mm；离线验证通过，部署与动力学验收待完成。
+
 **范围**：机型事实、标定与模型快照。本区对应一个同名职责agent。
 
 **Owner路径**：src/rt_control/hwcfg_machines/**（机型 manifest、单机 deployment/标定、策略文件、设备事实）；src/description/**快照同步。未写完整前缀的包位于`src/rt_control/`。

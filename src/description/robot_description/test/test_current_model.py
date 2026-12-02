@@ -84,6 +84,8 @@ def test_complete_github_inventory_and_local_joint_contract():
             for tag in ('limit', 'axis'):
                 assert structure(j.find(tag)) == structure(original.find(tag))
             continue
+        if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed'):
+            original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
         assert structure(j)==structure(original)
 
 
@@ -162,10 +164,24 @@ def test_tcp_distance_and_axes():
         for side in ('left','right'):
             axis=f[side+'_link6'][:3,:3]@np.fromstring(m.find(f"joint[@name='{side}_joint6']/axis").get('xyz'),sep=' ')
             delta=f[side+'_tool0'][:3,3]-f[side+'_link6'][:3,3]
-            assert np.isclose(np.linalg.norm(np.cross(axis,delta)),.2342,atol=1e-10)
+            depth = .2087
+            assert np.isclose(np.linalg.norm(np.cross(axis,delta)),depth,atol=1e-10)
             t=np.linalg.inv(f[side+'_link7'])@f[side+'_tool0']
-            assert np.allclose(t[:3,3],[0,0,.2342],atol=1e-12)
+            assert np.allclose(t[:3,3],[0,0,depth],atol=1e-12)
             assert np.allclose(t[:3,:3],rotation([0,0,-np.pi/2]),atol=1e-12)
+
+def test_new_cup_meshes_and_mass_ownership():
+    model = ET.parse(ENTRY).getroot()
+    for side, digest in [('left', '7d5d7a96f75800c5c81c292be7a65054168b86ee53c20b51e73a78508367d324'),
+                         ('right', 'dc8687b9fa9bd664f04cd19ff769f4a17f44c5809e9d65d8689e8cfd0ed9721b')]:
+        path = f"link[@name='{side}_tool_link']"
+        for kind in ('visual', 'collision'):
+            geom = model.find(f'{path}/{kind}/geometry/mesh')
+            assert hashlib.sha256(resolve_mesh(ROOT, geom.get('filename')).read_bytes()).hexdigest() == digest
+            np.testing.assert_allclose(transform(model.find(f'{path}/{kind}/origin')), np.eye(4))
+        assert model.find(path+'/inertial') is None
+        assert np.isclose(float(model.find(f"link[@name='{side}_link7']/inertial/mass").get('value')), 3.341930847917)
+
 
 def test_ft_sensor_parent_and_mount():
     m=ET.parse(ENTRY).getroot()
@@ -265,3 +281,18 @@ def test_fk_independent_parser():
         q={j.name:float(rng.uniform(-np.pi,np.pi) if j.type=='continuous' else rng.uniform(j.limit.lower,j.limit.upper)) for j in u.actuated_joints}
         u.update_cfg(q)
         for name,t in frames(m,q).items():assert np.allclose(t,u.get_transform(name),atol=1e-10),name
+
+
+def test_352_carriage_and_arms_use_separate_visual_and_collision_geometry():
+    model = ET.parse(ENTRY).getroot()
+    original = ET.parse(ROOT/'preview/chassis_head_20261124/urdf/preview_corrected.urdf').getroot()
+    assets = json.loads((ROOT/'config/visual_352.json').read_text())['parts']
+    for name in ['base_link', 'arm_carriage']+[f'{s}_link{i}' for s in ('left','right') for i in range(1,8)]:
+        path = f"link[@name='{name}']"
+        mesh = model.find(path+'/visual/geometry/mesh')
+        assert mesh.get('filename') == 'package://robot_description/'+assets[name]['mesh']
+        assert structure(model.find(path+'/collision')) == structure(original.find(path+'/collision'))
+    # The CAD carriage STL uses the updown_link datum, not arm_carriage.
+    carriage = model.find("link[@name='arm_carriage']/visual/origin")
+    np.testing.assert_allclose(transform(carriage)[:3,3], [-.00299997,-.00000514,.412901], atol=1e-7)
+    np.testing.assert_allclose(transform(carriage)[:3,:3], rotation([-np.pi,0,0]), atol=1e-6)

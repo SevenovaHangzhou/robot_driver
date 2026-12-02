@@ -1,8 +1,8 @@
 # ALFA Robot Description
 
-当前默认模型：**chassis-head-default-20261125**。
+当前默认模型：**visual352-inertia353-20261130**。
 
-用户已确认的底盘／头部模型现已替换默认入口 `urdf/robot_alfav3_mobile.urdf`。无需再选择preview路径；visual与collision变体、cuRobo球和固定盒配置同步更新。
+默认入口是 `urdf/robot_alfav3_mobile.urdf`。底盘、升降架和双臂 14 段的 visual 已换为 robot_v3.5.2 的原始网格、安装位姿和颜色。升降架视觉件通过新源的固定变换挂在 arm_carriage；原 URDF 碰撞网格及其安装不随外观更新。左右工具的外观和 URDF 碰撞均采用 robot_v3.5.2 的双路十杯 STL；各刚体采用 3.5.3 已给出的质量、质心和惯量；工具安装法兰不变。
 
 ## 入口
 
@@ -22,24 +22,33 @@
 - footprint→base_link为`[0.07478297093,0,0.370] m`，旋转0。
 - 行走关节的局部 Z 轴穿过轮毂。零舵角时四个车轮的正转轴均沿 `base_footprint` 的 +Y，正轮速对应 +X 行走。
 - 底盘轮组、雷达、IMU及超声波安装来自确认的v3.4.2映射版本；保留原轮号/通道物理对应。
-- 四轮安装朝向与用户确认的preview完全一致，按用户要求去除a41105c的额外+90°修正。默认入口与preview在相同关节值下显示一致。
-- 头部TF和网格取确认版。双臂/升降架/TCP保持此前约定，不导入v3.4.2的双臂MDH符号变化。
+- 轮子未转动时保持确认版的安装位置和外形。行走轮转动时遵循 GitHub 7653ef2 的轮毂轴定义。
+- 头部、升降架及双臂 J1–J7 的运动链保留确认版。左右 tool0 均固定于各自 link7 的局部 Z = 0.2087 m（从 234.2 mm 向内调 25.5 mm），两侧朝向不变。
 - 原48个link和关节保留，新增chest_camera_left及其固定关节；无up_and_down/point_arm_carriage辅助TF。
 - updown=0仍为确认的高位，Home/stow关节值不变；description硬件行程[-1.033,+0.017]，Motion必须另外限制工作范围[-1,0]。
 - 原右眼帧保留，但新源没有单独右眼模型/外参更新，需后续标定确认。
 
+## 质量与惯量
+
+3.5.3 共提供 28 组惯性数据，覆盖双臂 14 段、升降架、悬挂、底盘、云台、IMU 和超声波。每侧十杯吸盘已计入同侧 link7（3.341931 kg），tool_link 保留几何，不再重复计重。原 updown_link 的参数转到 arm_carriage；悬挂也按现用连杆坐标换算。六项惯量均关于质心。
+
+源包缺少八个转舵/行走轮及五个传感器的独立数据。本版保留八个轮组构件和头部 MID360 的原值（12.072919 kg）；另四个传感器仍未定义。源包已记录 270.598201 kg，本版已记录 282.671120 kg；均不是实车称重。base_link 的 82.916660 kg 在源包中仍注明是仿真沿用值。逐项见 `validation/inertial_353/link_comparison.json`。
+
 ## 碰撞与动力学边界
 
-当前Fast链路使用球+盒，不能只读URDF就得到完整规划碰撞模型。三个固定盒需要消费方显式接入sphere-box与box-box SAT。URDF碰撞网格仍可供其他消费者使用。
+新吸盘暂未重拟合 cuRobo 末端碰撞球；本次交付的十杯碰撞几何指 URDF 的 collision 网格。当前Fast链路使用球+盒，不能只读URDF就得到完整规划碰撞模型。三个固定盒需要消费方显式接入sphere-box与box-box SAT。URDF碰撞网格仍可供其他消费者使用。
 
 头部7球是新网格的候选拟合，胸口相机尚无球表达；部分新源缺失惯性暂沿用旧值。用户外观确认与本包坐标测试不代表完整碰撞、动力学、全流程规划或实机验收。算法仓库冻结资产和运行中工控机不会随description main自动更新。
+
+## Viser 整车对比
+在有 Git 历史的源码检出中运行 `tools/compare_axles_cups.py`，默认并排显示两台完整整车，使用同一 Home 姿态；可切换零位、外观/碰撞网格，或按相同腕部基准查看新旧 TCP；选择“四轮”可调整行走轮转角与舵角。整车视图默认显示每车全部 49 个 URDF 坐标系（含无网格参考帧），侧栏可切换名称、父子连线和车身透明度，选择单帧可查看父帧及相对平移。旧版基准为 Gitea d531c50。整车显示网格在本地缓存中轻量化（首次需 fast-simplification），URDF 使用原始 STL。
 
 ## 重建与验证
 
 新默认生成器是`tools/promote_chassis_head.py`；`compose_approved_carriage.py`现转入新默认生成器，防止恢复旧头部/四盒。旧历史生成器仍禁止覆盖当前版本。
 
 ```bash
-cd /mnt/mydisk/ALFA/worktrees/description-promote-chassis-head && \
+cd /mnt/mydisk/ALFA/worktrees/description-axles-cups && \
 /mnt/mydisk/ALFA/.venvs/curobo-v2-py310/bin/python tools/promote_chassis_head.py && \
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 /mnt/mydisk/ALFA/.venvs/curobo-v2-py310/bin/python -m pytest test -q
 ```

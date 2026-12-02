@@ -1,5 +1,5 @@
 {
-  "revision": "chassis-head-default-20261125",
+  "revision": "visual352-inertia353-20261130",
   "status": "review_candidate",
   "sources": {
     "github_description": {
@@ -14,7 +14,7 @@
     }
   },
   "composition": {
-    "arm_joint1_to_7_and_geometry": "github_description",
+    "arm_joint1_to_7_and_geometry": "github_description joint and collision geometry; visual meshes from robot_v3.5.2",
     "base_lift_carriage": "approved CAD carriage assembly; q=reference reading matches visual approval",
     "head_and_sensors": "approved v3.4.2 mapped TF/meshes from preview; original arm kinematics retained",
     "steering_wheels": "github_description joints/visuals/inertials; collision represented by chassis shell; modules 3, 4 turned 180 deg about the steering axis",
@@ -25,31 +25,31 @@
         "xyz_m": [
           0,
           0,
-          0.2342
+          0.2087
         ],
         "rpy_rad": [
           0,
           0,
           -1.5707963267948966
         ],
-        "j6_axis_distance_m": 0.2342
+        "j6_axis_distance_m": 0.2087
       },
       "right": {
         "parent": "right_link7",
         "xyz_m": [
           0,
           0,
-          0.2342
+          0.2087
         ],
         "rpy_rad": [
           0,
           0,
           -1.5707963267948966
         ],
-        "j6_axis_distance_m": 0.2342
+        "j6_axis_distance_m": 0.2087
       }
     },
-    "tool_link_geometry_inertia_and_ft_sensors": "github_description",
+    "tool_link_geometry_inertia_and_ft_sensors": "robot_v3.5.2 dual-circuit ten-cup visual and collision meshes; tool inertia included in link7 per robot_v3.5.3; FT sensor transforms retained",
     "radars": {
       "lidar_main": {
         "reference_frame": "base_footprint",
@@ -191,7 +191,47 @@
       ],
       "note": "rear axle moves as a whole; zero at the bottom"
     },
-    "carriage_collision": "30 original arm_carriage-local spheres, rigidly following approved mount"
+    "carriage_collision": "30 original arm_carriage-local spheres, rigidly following approved mount",
+    "body_visuals": "robot_v3.5.2 base, carriage and 14 arm STL; original body collision elements retained",
+    "rigid_body_inertias": {
+      "source": "config/inertial_353/source.urdf",
+      "sha256": "8963662b31939001095b82ad1653bf4796dba4a1fc2f57846d5fc57e8ba9227d",
+      "source_inertial_count": 28,
+      "source_recorded_mass_kg": 270.59820134709656,
+      "mapped": {
+        "updown_link": "arm_carriage"
+      },
+      "source_missing": [
+        "steer1",
+        "wheel1",
+        "steer2",
+        "wheel2",
+        "steer4",
+        "wheel4",
+        "steer3",
+        "wheel3",
+        "lidar_main",
+        "lidar_rear",
+        "chest_camera_left",
+        "Leye_link",
+        "mid360_Link"
+      ],
+      "retained_from_motion": [
+        "steer1",
+        "wheel1",
+        "steer2",
+        "wheel2",
+        "steer4",
+        "wheel4",
+        "steer3",
+        "wheel3",
+        "mid360_Link"
+      ],
+      "intentionally_merged": {
+        "left_tool_link": "left_link7",
+        "right_tool_link": "right_link7"
+      }
+    }
   },
   "link_count": 49,
   "movable_joint_count": 26,
@@ -3673,20 +3713,110 @@
       "commit": "7bdd71dbc3a81a876e92f1a2aa704e984cf55f1c",
       "source_path": "preview/carriage/meshes/up_and_down.STL",
       "method": "byte-identical copy from approved assembly source"
+    },
+    "mesh/tools/dual_10cup/left_tool_link.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_tool_link.stl",
+      "sha256": "7d5d7a96f75800c5c81c292be7a65054168b86ee53c20b51e73a78508367d324"
+    },
+    "mesh/tools/dual_10cup/right_tool_link.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_tool_link.stl",
+      "sha256": "dc8687b9fa9bd664f04cd19ff769f4a17f44c5809e9d65d8689e8cfd0ed9721b"
+    },
+    "mesh/visual_352/base_link.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/base_link.stl",
+      "sha256": "f0dd7d9c62d77a683f47bb47db122aca4789fd6049211b22b7234d7992d2143b"
+    },
+    "mesh/visual_352/updown_link.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/updown_link.stl",
+      "sha256": "a06b87336309aedd4ed71ad93e852d02c958372fd5c64bda40d1b462596a7736"
+    },
+    "mesh/visual_352/left_link1.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link1.stl",
+      "sha256": "6ecdc976b9bad3cb23fd5e047e200456d70aad58a9935bb78facebdf4fc5847d"
+    },
+    "mesh/visual_352/left_link2.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link2.stl",
+      "sha256": "b530da39fac0011e75a7a379405c79b8da0f38ca70940310c5af7c8b7c6717b6"
+    },
+    "mesh/visual_352/left_link3.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link3.stl",
+      "sha256": "9a75e145dcd0b5e08815c416a952ebc597881040ff199cad69ab32c697092035"
+    },
+    "mesh/visual_352/left_link4.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link4.stl",
+      "sha256": "fb5c5a551a26908e531714987d06b48e0e46582e44d5f532b1df187f164bc80c"
+    },
+    "mesh/visual_352/left_link5.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link5.stl",
+      "sha256": "4cee27df4413efc3d0823f0d37fff230e085c06254bd1ac023719d47ba49e690"
+    },
+    "mesh/visual_352/left_link6.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link6.stl",
+      "sha256": "1eb95f30af3da1e5481940ac9bbed5f26eb463cd3c674f388deec09ea1c89763"
+    },
+    "mesh/visual_352/left_link7.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/left_link7.stl",
+      "sha256": "927c6f5698cc8279d07de0681800ca9cfd06329916645d17aeff9f5bc62f0f0f"
+    },
+    "mesh/visual_352/right_link1.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link1.stl",
+      "sha256": "dc0335a67ed0a7fc2ab9390576f569da47a56dbf923930d637f84ac206c96a92"
+    },
+    "mesh/visual_352/right_link2.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link2.stl",
+      "sha256": "4e741a543b186b3da2255cc68985f679503c034c4228cce44c60b9627fc81b75"
+    },
+    "mesh/visual_352/right_link3.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link3.stl",
+      "sha256": "23dffc4781992ba56ed04eb62a98e660bec59afe88f66347d0a2a5097d7c09c2"
+    },
+    "mesh/visual_352/right_link4.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link4.stl",
+      "sha256": "b7c6e82604a32c5bb5a3d670af5fc293dfec8a676a240e80ceab2cb2fea8750a"
+    },
+    "mesh/visual_352/right_link5.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link5.stl",
+      "sha256": "302dbc812bf0435d464e0e3d9dff2f807d90368ca3603b26d70b092f7d090293"
+    },
+    "mesh/visual_352/right_link6.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link6.stl",
+      "sha256": "9ba610431c29c6a8087e8854fa9d9a24473a8ac341bb0c33a6d1f24143af7071"
+    },
+    "mesh/visual_352/right_link7.stl": {
+      "package": "robot_v3.5.2",
+      "path": "meshes/right_link7.stl",
+      "sha256": "ab23cb8ec79120a4c9c74e63ea4383716c9ac095ad8178826a0e013489dbc02d"
     }
   },
   "artifacts": {
     "canonical_urdf": {
       "path": "urdf/robot_alfav3_mobile.urdf",
-      "sha256": "7610af03e4c2ec5f3650bab4590a8c111b6ae1de9baba966a1d62e67855c8ddf"
+      "sha256": "51c9946cb3affa1cbba036a716d2fcb37f2b2677e5bac38d3dbaba4f20251713"
     },
     "visual_urdf": {
       "path": "urdf/variants/robot_visual.urdf",
-      "sha256": "54c3db7755e916328315be33cebdf1e1d9bf30fadeba6dadff425a9bd2d8f955"
+      "sha256": "b614f5f2d08ac3568a1e758ce084db90608e57025752d4a54402196fc302564d"
     },
     "collision_urdf": {
       "path": "urdf/variants/robot_collision.urdf",
-      "sha256": "2347ff3018672133ceb740c7d51a0c72003a639d44741b5b3542a772b36117a1"
+      "sha256": "393d4cad36ccacfb8f7a9a0dedb33dfab211ef0e679d06c10a67063a1b217929"
     },
     "curobo_config": {
       "path": "config/curobo/robot.yaml",

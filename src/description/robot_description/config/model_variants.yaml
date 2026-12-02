@@ -1,5 +1,5 @@
 schema_version: 1
-revision: chassis-head-default-20261125
+revision: visual352-inertia353-20261130
 canonical_urdf: urdf/robot_alfav3_mobile.urdf
 visual_urdf: urdf/variants/robot_visual.urdf
 collision_urdf: urdf/variants/robot_collision.urdf

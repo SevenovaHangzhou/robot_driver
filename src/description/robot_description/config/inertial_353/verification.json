@@ -1,0 +1,576 @@
+{
+  "version": "v5",
+  "created_at": "2026-11-30T20:55:06.745865+08:00",
+  "status": "passed",
+  "source_zip": "alfav3_mobile_1130_arm_inertia_v4.zip",
+  "source_zip_sha256": "68c57c4be7ce1690c097118073c32942a08f1045377b80d5ad34178da06c922c",
+  "source_urdf_sha256": "269a773d427c094238d864baa1b65dd44f559f3a5e6c81102431bd8726671508",
+  "output_urdf_sha256": "8963662b31939001095b82ad1653bf4796dba4a1fc2f57846d5fc57e8ba9227d",
+  "data_source": "ALFA_V3_URDF_新对话交接_20261130.md",
+  "data_source_sha256": "275e2baaf4c4c6d10e5023e0f1809e1d88c80e6b91566f4dbf186363b77183f3",
+  "units": "kg*m^2",
+  "frame": "existing v4 inertial origin, about its center of mass",
+  "method": "Apply previously reviewed values without further sign changes or frame transforms.",
+  "scope": "Exactly 13 existing inertia elements; mass, COM, inertial RPY, all joints and geometry unchanged.",
+  "links": 52,
+  "joints": 51,
+  "meshes": 43,
+  "inertial_definitions": 28,
+  "recorded_mass_kg": 270.59820134709656,
+  "changed_links": [
+    "H1_Link",
+    "H2_Link",
+    "imu_link",
+    "left_link1",
+    "left_link2",
+    "left_link3",
+    "left_link4",
+    "right_link1",
+    "right_link2",
+    "right_link3",
+    "right_link4",
+    "suspension_link",
+    "updown_link"
+  ],
+  "meshed_links_missing_inertia_inherited": [
+    "steer1",
+    "wheel1",
+    "steer2",
+    "wheel2",
+    "steer4",
+    "wheel4",
+    "steer3",
+    "wheel3",
+    "lidar_main",
+    "lidar_rear",
+    "chest_camera_left",
+    "Leye_link",
+    "mid360_Link"
+  ],
+  "fixed_tool_inertias_already_merged_into": {
+    "left_tool_link": "left_link7",
+    "right_tool_link": "right_link7"
+  },
+  "checks": {
+    "base_link": {
+      "principal_inertias_kg_m2": [
+        5.011310515963237,
+        6.509963424890152,
+        6.715940368364992
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 4.805333572488399,
+      "triangle_inequality_pass": true
+    },
+    "suspension_link": {
+      "principal_inertias_kg_m2": [
+        0.7942934098949351,
+        3.1622399064372178,
+        3.24261412106387
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.7139191952682826,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_2_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238428005e-07,
+        1.230909665535e-06,
+        1.4491709069960004e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823818e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_3_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238428003e-07,
+        1.230909665535e-06,
+        1.449170906996e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823818004e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_4_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238427997e-07,
+        1.230909665535e-06,
+        1.4491709069959997e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823817998e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_5_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238428e-07,
+        1.230909665535e-06,
+        1.449170906996e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823818e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_6_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238428e-07,
+        1.230909665535e-06,
+        1.449170906996e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823818e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_7_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238428001e-07,
+        1.230909665535e-06,
+        1.449170906996e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823818e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_8_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238427997e-07,
+        1.230909665535e-06,
+        1.4491709069959997e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823817998e-07,
+      "triangle_inequality_pass": true
+    },
+    "ultrasonic_channel_1_link": {
+      "principal_inertias_kg_m2": [
+        7.544422238427997e-07,
+        1.230909665535e-06,
+        1.4491709069960002e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 5.361809823817993e-07,
+      "triangle_inequality_pass": true
+    },
+    "imu_link": {
+      "principal_inertias_kg_m2": [
+        4.2436671268347155e-06,
+        6.352048292777882e-06,
+        8.836562393613316e-06
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 1.7591530259992814e-06,
+      "triangle_inequality_pass": true
+    },
+    "updown_link": {
+      "principal_inertias_kg_m2": [
+        0.4685369244617613,
+        1.615450973735223,
+        1.7241692308379086
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.35981866735907575,
+      "triangle_inequality_pass": true
+    },
+    "H1_Link": {
+      "principal_inertias_kg_m2": [
+        0.0007205168604173675,
+        0.0023892176062173982,
+        0.0024913760159115273
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.0006183584507232385,
+      "triangle_inequality_pass": true
+    },
+    "H2_Link": {
+      "principal_inertias_kg_m2": [
+        0.0002292311598129677,
+        0.0003859675283864486,
+        0.0004805948763337885
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.00013460381186562774,
+      "triangle_inequality_pass": true
+    },
+    "right_link1": {
+      "principal_inertias_kg_m2": [
+        0.03988947330985494,
+        0.05314242612725022,
+        0.053765726466213
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.03926617297089216,
+      "triangle_inequality_pass": true
+    },
+    "right_link2": {
+      "principal_inertias_kg_m2": [
+        0.0302830862260685,
+        0.03855722409717023,
+        0.04734749269013878
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.021492817633099952,
+      "triangle_inequality_pass": true
+    },
+    "right_link3": {
+      "principal_inertias_kg_m2": [
+        0.03883097655044623,
+        0.0826074070947826,
+        0.08734137471062292
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.03409700893460592,
+      "triangle_inequality_pass": true
+    },
+    "right_link4": {
+      "principal_inertias_kg_m2": [
+        0.016789992382012592,
+        0.03132239655264399,
+        0.03846404317827926
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.009648345756377318,
+      "triangle_inequality_pass": true
+    },
+    "right_link5": {
+      "principal_inertias_kg_m2": [
+        0.0169628847895347,
+        0.03719252937642505,
+        0.04473404699071025
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.009421367175249502,
+      "triangle_inequality_pass": true
+    },
+    "right_link6": {
+      "principal_inertias_kg_m2": [
+        0.0010046194796540474,
+        0.001635987291994644,
+        0.0016843166091053087
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.0009562901625433827,
+      "triangle_inequality_pass": true
+    },
+    "right_link7": {
+      "principal_inertias_kg_m2": [
+        0.014103519451190124,
+        0.027121911025510516,
+        0.03414000302930936
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.007085427447391275,
+      "triangle_inequality_pass": true
+    },
+    "left_link1": {
+      "principal_inertias_kg_m2": [
+        0.039889473309854984,
+        0.05314242612725024,
+        0.053765726466213
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.039266172970892216,
+      "triangle_inequality_pass": true
+    },
+    "left_link2": {
+      "principal_inertias_kg_m2": [
+        0.030283086226068515,
+        0.038557224097170245,
+        0.04734749269013878
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.02149281763309998,
+      "triangle_inequality_pass": true
+    },
+    "left_link3": {
+      "principal_inertias_kg_m2": [
+        0.03883097655044625,
+        0.0826074070947826,
+        0.08734137471062295
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.034097008934605905,
+      "triangle_inequality_pass": true
+    },
+    "left_link4": {
+      "principal_inertias_kg_m2": [
+        0.01678999238201261,
+        0.03132239655264399,
+        0.03846404317827927
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.009648345756377325,
+      "triangle_inequality_pass": true
+    },
+    "left_link5": {
+      "principal_inertias_kg_m2": [
+        0.016962884789532923,
+        0.037192529376424116,
+        0.04473404699071297
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.00942136717524407,
+      "triangle_inequality_pass": true
+    },
+    "left_link6": {
+      "principal_inertias_kg_m2": [
+        0.0010046194796543755,
+        0.001635987291994173,
+        0.0016843166091054516
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.0009562901625430967,
+      "triangle_inequality_pass": true
+    },
+    "left_link7": {
+      "principal_inertias_kg_m2": [
+        0.014103519451193359,
+        0.027121911025517708,
+        0.03414000302930893
+      ],
+      "positive_definite": true,
+      "triangle_margin_kg_m2": 0.0070854274474021345,
+      "triangle_inequality_pass": true
+    }
+  },
+  "changes": {
+    "left_link1": {
+      "before_kg_m2": {
+        "ixx": 0.05256190789318,
+        "ixy": 0.0006342744419892,
+        "ixz": 8.318747693823e-06,
+        "iyy": 0.05343151346443,
+        "iyz": -0.003359481392288,
+        "izz": 0.04080420454571
+      },
+      "after_kg_m2": {
+        "ixx": 0.05376570800332807,
+        "iyy": 0.05222771335427843,
+        "izz": 0.040804204545711716,
+        "ixy": -8.03133090182959e-07,
+        "ixz": -8.318747690678443e-06,
+        "iyz": 0.0033594813922878212
+      }
+    },
+    "right_link1": {
+      "before_kg_m2": {
+        "ixx": 0.05256190789318,
+        "ixy": 0.0006342744419891,
+        "ixz": 8.318747693776e-06,
+        "iyy": 0.05343151346443,
+        "iyz": -0.003359481392288,
+        "izz": 0.04080420454571
+      },
+      "after_kg_m2": {
+        "ixx": 0.05376570800332806,
+        "iyy": 0.052227713354278435,
+        "izz": 0.04080420454571169,
+        "ixy": -8.031330884827778e-07,
+        "ixz": -8.318747697276376e-06,
+        "iyz": 0.0033594813922878156
+      }
+    },
+    "left_link2": {
+      "before_kg_m2": {
+        "ixx": 0.03855722128181,
+        "ixy": 4.90809549149e-06,
+        "ixz": -9.773924542538e-07,
+        "iyy": 0.03028364118562,
+        "iyz": -9.705646024764e-05,
+        "izz": 0.04734694054595
+      },
+      "after_kg_m2": {
+        "ixx": 0.03855722128180913,
+        "iyy": 0.030283641185621275,
+        "izz": 0.04734694054594715,
+        "ixy": -4.908095491567646e-06,
+        "ixz": 9.773924569515514e-07,
+        "iyz": 9.70564602475893e-05
+      }
+    },
+    "right_link2": {
+      "before_kg_m2": {
+        "ixx": 0.03855722128181,
+        "ixy": -4.90809549149e-06,
+        "ixz": 9.773924542538e-07,
+        "iyy": 0.03028364118562,
+        "iyz": -9.705646024764e-05,
+        "izz": 0.04734694054595
+      },
+      "after_kg_m2": {
+        "ixx": 0.03855722128180911,
+        "iyy": 0.030283641185621303,
+        "izz": 0.047346940545947125,
+        "ixy": 4.908095489687709e-06,
+        "ixz": -9.773924543203236e-07,
+        "iyz": 9.705646025033097e-05
+      }
+    },
+    "left_link3": {
+      "before_kg_m2": {
+        "ixx": 0.0873413719052,
+        "ixy": -2.973717154788e-06,
+        "ixz": -6.04286994454e-06,
+        "iyy": 0.08257683319975,
+        "iyz": -0.001156534425101,
+        "izz": 0.0388615532509
+      },
+      "after_kg_m2": {
+        "ixx": 0.08734137190520119,
+        "iyy": 0.08257683319974951,
+        "izz": 0.03886155325090112,
+        "ixy": 2.9737171552553407e-06,
+        "ixz": 6.04286994424286e-06,
+        "iyz": 0.001156534425083805
+      }
+    },
+    "right_link3": {
+      "before_kg_m2": {
+        "ixx": 0.0873413719052,
+        "ixy": 2.973717154788e-06,
+        "ixz": -6.04286994454e-06,
+        "iyy": 0.08257683319975,
+        "iyz": 0.001156534425101,
+        "izz": 0.0388615532509
+      },
+      "after_kg_m2": {
+        "ixx": 0.08734137190520117,
+        "iyy": 0.08257683319974879,
+        "izz": 0.038861553250901786,
+        "ixy": -2.9737171540524807e-06,
+        "ixz": 6.042869954511471e-06,
+        "iyz": -0.0011565344250967498
+      }
+    },
+    "left_link4": {
+      "before_kg_m2": {
+        "ixx": 0.0313104951391,
+        "ixy": -3.384295350596e-07,
+        "ixz": 0.000693553399828,
+        "iyy": 0.01686913544625,
+        "iyz": -0.00106952106937,
+        "izz": 0.03839680152758
+      },
+      "after_kg_m2": {
+        "ixx": 0.03846404312539675,
+        "iyy": 0.01686913544625553,
+        "izz": 0.03124325354128358,
+        "ixy": 3.384295348336604e-07,
+        "ixz": 5.672214916626524e-07,
+        "iyz": 0.001069521069377038
+      }
+    },
+    "right_link4": {
+      "before_kg_m2": {
+        "ixx": 0.0313104951391,
+        "ixy": -3.384295350596e-07,
+        "ixz": -0.000693553399828,
+        "iyy": 0.01686913544625,
+        "iyz": 0.00106952106937,
+        "izz": 0.03839680152758
+      },
+      "after_kg_m2": {
+        "ixx": 0.03846404312539675,
+        "iyy": 0.01686913544625451,
+        "izz": 0.031243253541284592,
+        "ixy": 3.384295385946345e-07,
+        "ixz": -5.672214922161026e-07,
+        "iyz": -0.0010695210693702367
+      }
+    },
+    "suspension_link": {
+      "before_kg_m2": {
+        "ixx": 3.165264881335,
+        "ixy": -0.0002572861840224,
+        "ixz": -0.0152964718696,
+        "iyy": 0.7942934460099,
+        "iyz": 0.0001399017847938,
+        "izz": 3.239589110051
+      },
+      "after_kg_m2": {
+        "ixx": 3.165264881335206,
+        "iyy": 0.7942934460099091,
+        "izz": 3.239589110050908,
+        "ixy": 0.000257286184023071,
+        "ixz": 0.015296471869598854,
+        "iyz": -0.00013990178479280052
+      }
+    },
+    "updown_link": {
+      "before_kg_m2": {
+        "ixx": 1.622721934326,
+        "ixy": -0.0008250218811402,
+        "ixz": -0.04012019895847,
+        "iyy": 0.468296175702,
+        "iyz": -0.0001264538695073,
+        "izz": 1.717139019007
+      },
+      "after_kg_m2": {
+        "ixx": 1.6227271933754701,
+        "iyy": 0.46853713600684654,
+        "izz": 1.7168927996525762,
+        "ixy": 0.0004931347327909869,
+        "ixz": -0.027168640148569248,
+        "iyz": 2.0964105999339566e-05
+      }
+    },
+    "H1_Link": {
+      "before_kg_m2": {
+        "ixx": 0.002387679275529,
+        "ixy": 7.455433033096e-06,
+        "ixz": 5.857636765772e-05,
+        "iyy": 0.00249083944256,
+        "iyz": 5.191846607698e-06,
+        "izz": 0.000722591764458
+      },
+      "after_kg_m2": {
+        "ixx": 0.002387679275528738,
+        "iyy": 0.0024908394425595458,
+        "izz": 0.0007225917644580094,
+        "ixy": -7.455433033096686e-06,
+        "ixz": -5.8576367657720094e-05,
+        "iyz": -5.191846607698196e-06
+      }
+    },
+    "H2_Link": {
+      "before_kg_m2": {
+        "ixx": 0.000464328445162,
+        "ixy": 6.178653458862e-05,
+        "ixz": -6.076049138729e-07,
+        "iyy": 0.0002455707647379,
+        "iyz": -4.064742147718e-06,
+        "izz": 0.0003858943546332
+      },
+      "after_kg_m2": {
+        "ixx": 0.0004699664847802393,
+        "iyy": 0.0002399327251197182,
+        "izz": 0.0003858943546332475,
+        "ixy": 5.052151914498598e-05,
+        "ixz": 6.076049138676307e-07,
+        "iyz": 4.064742147733114e-06
+      }
+    },
+    "imu_link": {
+      "before_kg_m2": {
+        "ixx": 6.352047310557e-06,
+        "ixy": 1.484030323214e-09,
+        "ixz": -2.702560710364e-10,
+        "iyy": 4.251834461352e-06,
+        "iyz": 1.934949585648e-07,
+        "izz": 8.828396041317e-06
+      },
+      "after_kg_m2": {
+        "ixx": 6.352047310556746e-06,
+        "iyy": 4.251834461352419e-06,
+        "izz": 8.828396041316752e-06,
+        "ixy": -1.4840303234357682e-09,
+        "ixz": 2.702560710180476e-10,
+        "iyz": -1.934949585647602e-07
+      }
+    }
+  },
+  "limitations": [
+    "Existing missing inertias and legacy physical assumptions are inherited from v4.",
+    "This revision applies reviewed tensors; no new CAD extraction or dynamic simulation was run."
+  ]
+}
