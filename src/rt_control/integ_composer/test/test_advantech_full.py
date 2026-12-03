@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import pytest
+import yaml
 
 from integ_composer.compose import compose
 
@@ -117,3 +118,13 @@ def test_one_ethercat_system_covers_the_scanned_bus(shares, tmp_path):
         "damiao_head",
         "ecat_arms",
     ]
+
+
+def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(shares, tmp_path):
+    real = full(shares, tmp_path, False)
+    bms = next(p for p in real.lifecycle["optional_peripherals"] if p["name"] == "bms_can0")
+    assert (bms["package"], bms["executable"]) == ("periph_bms", "bms_node")
+    parameters = yaml.safe_load(real.files[bms["config_file"]])["/**"]["ros__parameters"]
+    assert (parameters["can_interface"], parameters["can_bitrate"]) == ("can0", 250000)
+    assert parameters["automatic_discharge_control"] is False
+    assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle

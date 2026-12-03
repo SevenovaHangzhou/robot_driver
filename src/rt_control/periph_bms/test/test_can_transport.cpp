@@ -17,9 +17,7 @@ TEST(CanTransportTest, FilterMatchesOnlyExactExtendedDataResponse)
 {
   const auto filter = periph_bms::make_response_filter(kResponseId);
   EXPECT_EQ(filter.can_id, static_cast<canid_t>(kResponseId) | CAN_EFF_FLAG);
-  EXPECT_EQ(
-    filter.can_mask,
-    static_cast<canid_t>(CAN_EFF_MASK | CAN_EFF_FLAG | CAN_RTR_FLAG | CAN_ERR_FLAG));
+  EXPECT_EQ(filter.can_mask, static_cast<canid_t>(CAN_EFF_MASK | CAN_EFF_FLAG | CAN_RTR_FLAG));
 }
 
 TEST(CanTransportTest, QueryIsAnEightByteZeroFilledExtendedFrame)
