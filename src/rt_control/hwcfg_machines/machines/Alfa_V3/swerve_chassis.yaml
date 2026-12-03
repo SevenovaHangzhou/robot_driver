@@ -114,3 +114,6 @@ spec:
     mode_switching: true
     interface_contract: swerve_drive_csv
     mock_joint_name: wheel4_joint
+  # ELECTRI-248: diagnostic TPDO (0x1A00+0x1A01) on all eight drives; saved to drive Flash
+  # 2026-12-02 (0x2FF0:01), so the startup PDO check matches after a power cycle.
+  pid_feedback: true
