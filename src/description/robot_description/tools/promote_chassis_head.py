@@ -34,6 +34,10 @@ def build(root=ROOT):
             link.find(f'{kind}/geometry/mesh').set('filename', 'package://robot_description/' + path)
     visuals = apply_visual_352(model, root)
     inertials = apply_inertial_353(model, root)
+    # Confirmed mechanical updown_link measurement, expressed in the URDF arm_carriage frame.
+    camera = model.find("joint[@name='chest_camera_left_fixed']/origin")
+    camera.set('xyz', '0.12307381299999839 -0.060004430676224213 0.57658497105791318')
+    camera.set('rpy', '-2.7840628532257421 -1.2380143246849473 -0.40839091430048113')
     for variant in ['canonical','visual','collision']:
         m=deepcopy(model)
         for link in m.findall('link'):
