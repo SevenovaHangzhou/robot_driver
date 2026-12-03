@@ -29,7 +29,7 @@ Limits limits()
   result.linear_deceleration = 2.0;
   result.braking_jerk = 8.0;
   result.centripetal_acceleration = 10.0;
-  for (auto & module : result.modules) {module = {2.0, 4.0, 8.0, 3.0, 3.0};}
+  for (auto & module : result.modules) {module = {2.0, 4.0, 8.0, 3.0, 3.0, 4.0, 8.0};}
   return result;
 }
 

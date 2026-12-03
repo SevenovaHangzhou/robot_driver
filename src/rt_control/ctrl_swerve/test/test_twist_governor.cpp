@@ -24,12 +24,12 @@ Geometry geometry()
   return result;
 }
 
-// The 2026-12-02 governed profile (user-approved values); synthetic otherwise.
+// The governed profile (user-approved 2026-12-02/03 values); synthetic otherwise.
 Limits limits()
 {
   Limits result;
   for (auto & module : result.modules) {
-    module = {90.0 * kDeg, 180.0 * kDeg, 450.0 * kDeg, 1.2, 2.0};
+    module = {60.0 * kDeg, 180.0 * kDeg, 450.0 * kDeg, 1.2, 2.0, 270.0 * kDeg, 900.0 * kDeg};
   }
   result.linear_speed = 1.2;
   result.angular_speed = 1.0;
@@ -57,8 +57,10 @@ void expect_admissible(const Sample & s)
     EXPECT_LE(s.steering_angle[i], model.steering[i].maximum_rad + tol);
     const auto & m = cap.modules[i];
     EXPECT_LE(std::abs(s.steering_rate[i]), m.steering_speed + tol);
-    EXPECT_LE(std::abs(s.steering_acceleration[i]), m.steering_acceleration + tol);
-    EXPECT_LE(std::abs(s.steering_jerk[i]), m.steering_jerk + tol);
+    // Stops may use the steering braking bounds; transitions are checked against the ordinary
+    // bounds where it matters (synchronized steering below).
+    EXPECT_LE(std::abs(s.steering_acceleration[i]), m.steering_braking_acceleration + tol);
+    EXPECT_LE(std::abs(s.steering_jerk[i]), m.steering_braking_jerk + tol);
     EXPECT_LE(std::abs(s.wheel_speed[i]), m.wheel_speed + tol);
     EXPECT_LE(std::abs(s.wheel_acceleration[i]), m.wheel_acceleration + tol);
   }
@@ -119,7 +121,21 @@ TEST(TwistGovernor, RestToCrabSteersAllWheelsTogetherThenStartsCoherently)
   EXPECT_EQ(plan.strategy, TransitionStrategy::steer_restart);
   ASSERT_TRUE(plan.has_steer);
   EXPECT_NEAR(plan.steer.distance_rad, 90.0 * kDeg, 1e-12);
+  // With 270 deg/s^2 / 900 deg/s^3 steering braking headroom the synchronized steering uses
+  // the full 60 deg/s, 180 deg/s^2, 450 deg/s^3 (2.23 s for 90 deg) instead of backing off.
+  SteeringShape full;
+  ASSERT_TRUE(build_steering_shape(90.0 * kDeg, 60.0 * kDeg, 180.0 * kDeg, 450.0 * kDeg, full));
+  EXPECT_NEAR(plan.steer.total_s, full.total_s, 1e-3);  // limits are kept 1e-4 inside
+  EXPECT_NEAR(full.total_s, 2.23, 0.01);
   expect_plan_admissible(plan, plan.time_to_target_s + 1.0);
+  for (int n = 0; n <= 1000; ++n) {
+    Sample s;
+    ASSERT_TRUE(sample_plan(plan, plan.steer.total_s * n / 1000.0, s));
+    for (std::size_t i = 0; i < 4; ++i) {
+      EXPECT_LE(std::abs(s.steering_acceleration[i]), 180.0 * kDeg + 1e-7);
+      EXPECT_LE(std::abs(s.steering_jerk[i]), 450.0 * kDeg + 1e-7);
+    }
+  }
   // During steering no wheel rolls; afterwards the body reaches the requested twist.
   Sample mid, end;
   ASSERT_TRUE(sample_plan(plan, 0.5 * plan.steer.total_s, mid));
@@ -159,6 +175,14 @@ TEST(TwistGovernor, BranchChoiceKeepsLimitClearanceAndAvoidsLongTurns)
   const auto b = from_rest({}, {0.0, -0.3, 0.0});
   EXPECT_NEAR(a.steer.distance_rad, 90.0 * kDeg, 1e-12);
   EXPECT_EQ(a.steer_ratio, b.steer_ratio);
+  // The published rule: stationary wheels keep their heading; invalid input changes nothing.
+  double chosen = 7.0;
+  EXPECT_TRUE(restart_heading(geometry().steering[0], 0.3, 0.0, 0.0, 0.05, chosen));
+  EXPECT_EQ(chosen, 0.3);
+  chosen = 7.0;
+  EXPECT_FALSE(restart_heading(geometry().steering[0], 0.0,
+    std::numeric_limits<double>::quiet_NaN(), 1.0, 0.05, chosen));
+  EXPECT_EQ(chosen, 7.0);
 }
 
 TEST(TwistGovernor, MovingCurveChangeIsDirectAndContinuous)

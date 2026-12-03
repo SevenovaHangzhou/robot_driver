@@ -88,6 +88,8 @@ CallbackReturn SwerveController::on_init()
   auto_declare<double>("max_linear_deceleration", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_braking_jerk", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_centripetal_acceleration", std::numeric_limits<double>::infinity());
+  auto_declare<double>("max_steering_braking_acceleration", std::numeric_limits<double>::infinity());
+  auto_declare<double>("max_steering_braking_jerk", std::numeric_limits<double>::infinity());
   auto_declare<double>("max_rotation_acceleration", 1.5);
   auto_declare<double>("rotation_stop_speed", 0.01);
   auto_declare<double>("rotation_stop_hold", 0.05);
@@ -237,6 +239,8 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     config_.max_linear_deceleration = number("max_linear_deceleration");
     config_.max_braking_jerk = number("max_braking_jerk");
     config_.max_centripetal_acceleration = number("max_centripetal_acceleration");
+    config_.max_steering_braking_acceleration = number("max_steering_braking_acceleration");
+    config_.max_steering_braking_jerk = number("max_steering_braking_jerk");
     config_.max_rotation_speed = number("max_rotation_speed");
     config_.max_rotation_acceleration = number("max_rotation_acceleration");
     config_.rotation_stop_speed = number("rotation_stop_speed");

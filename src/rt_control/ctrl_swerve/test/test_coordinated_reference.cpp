@@ -27,7 +27,7 @@ Limits limits()
 {
   Limits result;
   for (auto & module : result.modules) {
-    module = {kPi / 2.0, kPi, 7.0, 2.0, 2.0};
+    module = {kPi / 2.0, kPi, 7.0, 2.0, 2.0, kPi, 7.0};
   }
   result.linear_speed = 1.0;
   result.angular_speed = 0.8;
@@ -538,7 +538,8 @@ TEST(CoordinatedReference, SteeringAccelerationWithoutBrakeMarginRejectsStop)
   ASSERT_EQ(built.status, BuildStatus::ready);
   ASSERT_TRUE(built.reference);
   auto cap = limits();
-  cap.modules[0].steering_acceleration =
+  // Stops use the steering braking acceleration: without headroom there no stop law exists.
+  cap.modules[0].steering_braking_acceleration =
     built.reference->envelope.modules[0].steering_derivatives[1];
   const auto stopping = begin_stop(*built.reference, 3.0, cap);
   EXPECT_EQ(stopping.status, StopStatus::outside_stop_domain);

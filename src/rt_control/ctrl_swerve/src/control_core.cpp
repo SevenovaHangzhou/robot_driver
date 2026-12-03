@@ -694,7 +694,8 @@ coordinated::Limits coordinated_limits(const CoreConfig & config)
     module = {config.setpoint.maximum_steering_slew_radps,
       config.setpoint.maximum_steering_acceleration_radps2,
       config.setpoint.maximum_steering_jerk_radps3, config.max_wheel_speed,
-      config.max_wheel_acceleration};
+      config.max_wheel_acceleration, config.max_steering_braking_acceleration,
+      config.max_steering_braking_jerk};
   }
   return limits;
 }

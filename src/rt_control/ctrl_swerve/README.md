@@ -119,10 +119,12 @@ while body jerk may step (a jerk-limited S-curve is piecewise constant jerk); st
 angle, rate and acceleration continuity is still checked, at admission and at handoff.
 `twist_governor::export_request` turns a governor plan (without a leading stop) into this
 REPLACE geometry: STEER segments, the motion chain, and a hold that tracks the target for a
-caller-chosen cruise time and then covers the stop law of the whole request. Because every
-STEER segment must leave stop-law headroom, synchronized steering runs at the largest
-fraction of the steering acceleration and jerk that fits `governor_maximum_stop_s`
-(90° takes 2.22 s instead of 1.90 s with the 2026-12-02 profile).
+caller-chosen cruise time and then covers the stop law of the whole request. Every STEER
+segment must leave stop-law headroom; stops use `max_steering_braking_acceleration` and
+`max_steering_braking_jerk`, so with enough braking headroom the synchronized steering runs
+at its full limits (kept 1e-4 inside so the interval enclosure can certify a shape that
+cruises at the steering-rate limit). Otherwise it backs off to the largest fraction that fits
+`governor_maximum_stop_s`. `restart_heading` publishes the A3 branch rule for navigation.
 
 The new IDL is owned by the isolated `robot_interfaces` trajectory-contract worktree.
 Build against that local interface overlay for offline integration; do not deploy or
@@ -164,10 +166,10 @@ equal plans, so a predictor can call the same functions.
 - Each admitted transition must leave an emergency stop no longer than
   `governor_maximum_stop_s` (default 5 s). Without that cap the shortest transition
   saturates a limit and its conservative stop law becomes unbounded (hours). Stops use
-  `max_linear_deceleration` and `max_braking_jerk`; the braking jerk above the transition
-  jerk is the headroom that lets S-curves run at their full limits. A stop only bounds the
-  remaining segments (`Trajectory::remaining`), so a stop from the hold is much shorter than
-  the cap.
+  `max_linear_deceleration`, `max_braking_jerk` and the steering braking acceleration/jerk;
+  this headroom above the transition limits is what lets S-curves and synchronized steering
+  run at their full limits. A stop only bounds the remaining segments
+  (`Trajectory::remaining`), so a stop from the hold is much shorter than the cap.
 - Requested twists are scaled uniformly (direction and path curvature kept) into the speed,
   yaw-rate, wheel-speed and centripetal bounds by `feasible_target`, 1e-4 inside each bound
   so the interval enclosure can certify the result. Navigation is never refused for asking
@@ -184,23 +186,28 @@ equal plans, so a predictor can call the same functions.
   governed mode is rejected.
 - `governor_handoff_lead_s` has no default. It must exceed the worst planning time on
   the target machine. Diagnostics report `governor_last_plan_ms`/`governor_max_plan_ms`.
-- `config/governed.draft.yaml` holds the 2026-12-02 profile: 1.2 m/s, 1.0 rad/s, wheels
-  1.2 m/s / 2 m/s² / 8 m/s³, 0.5 m/s² acceleration, 1.0 m/s² deceleration, 1.0 rad/s²,
-  0.5 m/s² centripetal, 1.0 m/s³ jerk, 2.0 m/s³ braking jerk, steering 90°/s, 180°/s²,
-  450°/s³. Measured with it on an Intel Core Ultra 9 275HX (transition time; worst stop
-  inside the transition; stop from the hold; one plan):
+- `config/governed.draft.yaml` holds the governed profile (user 2026-12-02/03): 1.2 m/s,
+  1.0 rad/s, wheels 1.2 m/s / 2 m/s² / 8 m/s³, 0.5 m/s² acceleration, 1.0 m/s²
+  deceleration, 1.0 rad/s², 0.5 m/s² centripetal, 1.0 m/s³ jerk, 2.0 m/s³ braking jerk,
+  steering 60°/s, 180°/s², 450°/s³ with 270°/s² / 900°/s³ steering braking. The steering
+  braking values exceed the operator caps and the verified 500°/s³; bench-verify steering
+  tracking during a stop first. Measured on an Intel Core Ultra 9 275HX (time to target;
+  one plan):
 
-  | Case | Transition | Worst stop | Hold stop | Plan |
-  |---|---|---|---|---|
-  | rest → 0.5 m/s | 1.50 s | 3.56 s | 1.00 s | 2 ms |
-  | rest → 1.2 m/s | 2.90 s | 4.80 s | 2.40 s | 2 ms |
-  | rest → crab 0.5 m/s (with 90° steering) | 3.40 s | 3.56 s | 1.00 s | 2 ms |
-  | rest → spin 1.0 rad/s | 3.57 s | 4.99 s | 2.00 s | 22 ms |
-  | 1.2 → 0.6 m/s | 2.15 s | 4.99 s | 1.20 s | 21 ms |
-  | 1.2 m/s → curve (quintic) | 1.07 s | 4.01 s | 2.17 s | 5 ms |
-  | 1.2 m/s → crab 0.5 m/s (quintic) | 4.71 s | 4.97 s | 1.00 s | 42 ms |
+  | Case | To target | Plan |
+  |---|---|---|
+  | rest → 0.5 m/s | 1.50 s | 2 ms |
+  | rest → 1.2 m/s | 2.90 s | 2 ms |
+  | rest → crab 0.5 m/s (90° synchronized steering 2.23 s) | 3.73 s | 4 ms |
+  | rest → diagonal 45° | 2.97 s | 5 ms |
+  | rest → spin 1.0 rad/s | 3.58 s | 22 ms |
+  | 1.2 → 0.6 m/s | 2.15 s | 19 ms |
+  | 1.2 m/s → curve (quintic) | 1.07 s | 5 ms |
+  | 1.2 m/s → crab 0.5 m/s (quintic) | 4.71 s | 36 ms |
+  | 1.2 m/s → stop | 2.40 s | 22 ms |
 
-  The IPC has not been measured.
+  A stop from the hold at 1.2 m/s takes 2.40 s; a stop inside an acceleration takes up to
+  the 5 s cap. The IPC has not been measured.
 - Tracking still uses `update_reference`, which latches a hold fault when the measured
   steering angle differs from the reference by more than `max_encoder_difference`.
 

@@ -35,6 +35,8 @@ struct CoreConfig
   double max_linear_deceleration{std::numeric_limits<double>::infinity()};
   double max_braking_jerk{std::numeric_limits<double>::infinity()};
   double max_centripetal_acceleration{std::numeric_limits<double>::infinity()};
+  double max_steering_braking_acceleration{std::numeric_limits<double>::infinity()};
+  double max_steering_braking_jerk{std::numeric_limits<double>::infinity()};
   double max_rotation_speed{1.5}, max_rotation_acceleration{1.5};
   double rotation_stop_speed{0.01}, rotation_stop_hold{0.05};
   SwerveSetpointParameters setpoint{};

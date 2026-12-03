@@ -1,7 +1,8 @@
 # Overlay for command_mode=governed, loaded after controller.draft.yaml. Not deployed.
 # User 2026-12-02: body limits from comparable ~1 m centre-of-gravity swerve products and a
 # tipping estimate (g * 0.305 m / 1.0 m ~ 3.0 m/s^2, roughly 4-6x margin); drive motor
-# SMC80S-0075 (2 m/s^2, 8 m/s^3 at the wheel); steering 90 deg/s, 180 deg/s^2, 450 deg/s^3.
+# SMC80S-0075 (2 m/s^2, 8 m/s^3 at the wheel); steering 180 deg/s^2, 450 deg/s^3, and
+# 60 deg/s (user 2026-12-03: 90 deg/s was too fast; this profile only, field config unchanged).
 # Linear speed 1.2 m/s until 1.5 m/s (3936 motor rpm, 31% above rated) is bench-verified.
 # Navigation must publish/check the same values (limits_mismatch) before this is enabled.
 swerve_controller:
@@ -20,9 +21,15 @@ swerve_controller:
     # Stops only (emergency, stale Twist, planned common-phase stop): reaches 1.0 m/s^2 of
     # deceleration in 0.5 s. Transitions keep 1.0 m/s^3, which leaves the stop law headroom.
     max_braking_jerk: 2.0
-    max_steering_slew: 1.5707963267948966
+    max_steering_slew: 1.0471975511965976  # 60 deg/s
     max_steering_acceleration: 3.141592653589793
     max_steering_jerk: 7.853981633974483  # 450 deg/s^3
+    # Stops only. 1.5x acceleration and 2x jerk (same ratio as the body braking jerk) let the
+    # synchronized steering run at its full limits: worst steering stop 2.6 s vs the 5 s cap.
+    # Above the operator caps max_steering_acceleration_limit (180 deg/s^2) and the verified
+    # 500 deg/s^3 jerk; bench-verify steering tracking during a stop before enabling.
+    max_steering_braking_acceleration: 4.71238898038469  # 270 deg/s^2
+    max_steering_braking_jerk: 15.707963267948966  # 900 deg/s^3
     governor_handoff_lead_s: 0.1  # PLACEHOLDER: set from governor_max_plan_ms on the IPC
     governor_command_timeout_s: 0.5
     governor_maximum_stop_s: 5.0

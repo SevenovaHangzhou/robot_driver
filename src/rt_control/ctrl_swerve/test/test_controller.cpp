@@ -667,7 +667,8 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
     {"max_steering_jerk", 10.0}, {"max_linear_acceleration", 1.0},
     {"max_angular_acceleration", 1.0}, {"max_body_jerk", 4.0},
     {"max_linear_deceleration", 1.0}, {"max_centripetal_acceleration", 10.0},
-    {"max_braking_jerk", 4.0},
+    {"max_braking_jerk", 4.0}, {"max_steering_braking_acceleration", 20.0},
+    {"max_steering_braking_jerk", 20.0},
     {"trajectory_clock_synchronized", true}, {"trajectory_clock_error_bound_s", 0.001},
     {"trajectory_handoff_lead_s", 0.02}, {"trajectory_clock_jump_tolerance_s", 0.1},
     {"trajectory_stopped_steering_rate", 0.1}});
@@ -738,7 +739,8 @@ TEST_F(SwerveControllerTest, GovernedTwistSteersAllWheelsBeforeRollingAndStopsWh
         {"max_steering_jerk", 10.0}, {"max_linear_acceleration", 1.0},
         {"max_angular_acceleration", 1.0}, {"max_body_jerk", 4.0},
         {"max_linear_deceleration", 1.0}, {"max_centripetal_acceleration", 1.0},
-        {"max_braking_jerk", 4.0},
+        {"max_braking_jerk", 4.0}, {"max_steering_braking_acceleration", 20.0},
+        {"max_steering_braking_jerk", 20.0},
         {"governor_handoff_lead_s", 0.3}, {"governor_command_timeout_s", 0.3},
         {"max_wheel_jerk", 5.0}}))
   {

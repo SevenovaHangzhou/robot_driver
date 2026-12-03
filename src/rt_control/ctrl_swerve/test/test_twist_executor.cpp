@@ -27,7 +27,7 @@ Limits caps()
 {
   Limits result;
   for (auto & module : result.modules) {
-    module = {90.0 * kDeg, 180.0 * kDeg, 450.0 * kDeg, 1.2, 2.0};
+    module = {60.0 * kDeg, 180.0 * kDeg, 450.0 * kDeg, 1.2, 2.0, 270.0 * kDeg, 900.0 * kDeg};
   }
   result.linear_speed = 1.2;
   result.angular_speed = 1.0;

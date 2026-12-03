@@ -23,7 +23,7 @@ Limits caps()
   value.linear_deceleration = 2.0;
   value.braking_jerk = 10.0;
   value.centripetal_acceleration = 10.0;
-  for (auto & module : value.modules) { module = {2.0, 4.0, 10.0, 2.0, 4.0}; }
+  for (auto & module : value.modules) { module = {2.0, 4.0, 10.0, 2.0, 4.0, 4.0, 10.0}; }
   return value;
 }
 TrajectoryCommand command(std::uint64_t epoch, std::uint64_t sequence = 1)

@@ -46,14 +46,18 @@ bool common_steering_limits(const Limits & limits, double & speed, double & acce
   }
   return true;
 }
+}  // namespace
 
-// A3: a rolling direction (tx, ty) may be served by any heading congruent modulo pi inside the
-// commandable interval. Choose the shortest steering move; near ties keep more limit clearance.
-bool choose_branch(const SteeringAngleLimits & limit, double current, double tx, double ty,
+bool restart_heading(const SteeringAngleLimits & limit, double current, double tx, double ty,
   double hysteresis, double & chosen) noexcept
 {
   const double lower = limit.minimum_rad + limit.margin_rad;
   const double upper = limit.maximum_rad - limit.margin_rad;
+  if (!std::isfinite(lower) || !std::isfinite(upper) || !std::isfinite(current) ||
+    !std::isfinite(tx) || !std::isfinite(ty) || !std::isfinite(hysteresis) || hysteresis < 0.0)
+  {
+    return false;
+  }
   if (tx == 0.0 && ty == 0.0) {
     chosen = current;  // stationary wheel (ICR): any heading is coherent, so do not move it
     return true;
@@ -81,6 +85,8 @@ bool choose_branch(const SteeringAngleLimits & limit, double current, double tx,
   return found;
 }
 
+namespace
+{
 Seed rest_seed(const std::array<double, kSwerveModuleCount> & angles) noexcept
 {
   Seed seed{};
@@ -403,6 +409,12 @@ bool certified_steering(const Geometry & geometry, const Limits & limits,
 {
   double speed = 0.0, acceleration = 0.0, jerk = 0.0;
   if (!common_steering_limits(limits, speed, acceleration, jerk)) {return false;}
+  // A shape that cruises exactly at a limit is rejected by the interval enclosure's outward
+  // rounding, so all three stay 1e-4 inside (as for targets in feasible_target).
+  constexpr double inside = 1.0 - 1e-4;
+  speed *= inside;
+  acceleration *= inside;
+  jerk *= inside;
   // The steering S-curve's exact envelope is known in closed form (peak rate, the scaled
   // acceleration and jerk, times each module's ratio), so the stop-law fit is searched on it
   // without interval arithmetic. Interval certification then runs once on the result and
@@ -476,7 +488,7 @@ TransitionStatus steer_and_restart(const Geometry & geometry, const Limits & lim
     const auto & p = geometry.locations[i];
     const double tx = target[0] - target[2] * p.y;
     const double ty = target[1] + target[2] * p.x;
-    if (!choose_branch(geometry.steering[i], angles[i], tx, ty,
+    if (!restart_heading(geometry.steering[i], angles[i], tx, ty,
       options.branch_hysteresis_rad, goal[i]))
     {
       return TransitionStatus::infeasible;

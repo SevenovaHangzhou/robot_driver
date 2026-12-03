@@ -132,6 +132,14 @@ struct PlanStop
 [[nodiscard]] bool sample_plan_stop(
   const TransitionPlan & plan, const PlanStop & stop, double since_s, Sample & output) noexcept;
 
+// A3: a wheel rolling along (tx, ty) may use any heading congruent modulo pi inside the
+// commandable interval [minimum + margin, maximum - margin]. Picks the shortest steering move
+// from current; candidates within hysteresis of the shortest prefer more limit clearance.
+// A stationary wheel (tx = ty = 0) keeps current. false: no admissible heading or non-finite
+// input; chosen is then unchanged. Navigation rollouts use the same rule.
+[[nodiscard]] bool restart_heading(const SteeringAngleLimits & limit, double current,
+  double tx, double ty, double hysteresis, double & chosen) noexcept;
+
 [[nodiscard]] bool build_steering_shape(
   double distance_rad, double speed, double acceleration, double jerk,
   SteeringShape & output) noexcept;

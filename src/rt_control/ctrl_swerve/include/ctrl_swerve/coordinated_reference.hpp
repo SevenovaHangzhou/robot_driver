@@ -37,6 +37,10 @@ struct ModuleLimits
   double steering_jerk{0.0};
   double wheel_speed{0.0};
   double wheel_acceleration{0.0};
+  // Steering acceleration and jerk bounds of every stop (see braking_limits): the stop law
+  // needs headroom above what the steering S-curve itself uses.
+  double steering_braking_acceleration{0.0};
+  double steering_braking_jerk{0.0};
 };
 
 // Every limit must be explicitly finite and strictly positive; zero is not an unlimited default.
@@ -59,7 +63,8 @@ struct Limits
 };
 
 [[nodiscard]] bool valid_limits(const Limits & limits) noexcept;
-// The stop limits: linear_deceleration and braking_jerk replace the transition bounds.
+// The stop limits: linear_deceleration, braking_jerk and each module's steering braking
+// acceleration/jerk replace the transition bounds.
 [[nodiscard]] Limits braking_limits(const Limits & limits) noexcept;
 
 struct ModuleJet

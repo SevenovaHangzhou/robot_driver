@@ -142,7 +142,8 @@ bool valid_limits(const Limits & limits) noexcept
   for (const auto & module : limits.modules) {
     if (!positive(module.steering_speed) || !positive(module.steering_acceleration) ||
       !positive(module.steering_jerk) || !positive(module.wheel_speed) ||
-      !positive(module.wheel_acceleration))
+      !positive(module.wheel_acceleration) || !positive(module.steering_braking_acceleration) ||
+      !positive(module.steering_braking_jerk))
     {
       return false;
     }
@@ -155,6 +156,10 @@ Limits braking_limits(const Limits & limits) noexcept
   Limits braking = limits;
   braking.linear_acceleration = limits.linear_deceleration;
   braking.equivalent_jerk = limits.braking_jerk;
+  for (auto & module : braking.modules) {
+    module.steering_acceleration = module.steering_braking_acceleration;
+    module.steering_jerk = module.steering_braking_jerk;
+  }
   return braking;
 }
 

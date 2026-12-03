@@ -49,12 +49,18 @@ TrajectoryTransport::TrajectoryTransport(
     capability.max_steering_jerk[i] = limits_.modules[i].steering_jerk;
     capability.max_wheel_speed[i] = limits_.modules[i].wheel_speed;
     capability.max_wheel_acceleration[i] = limits_.modules[i].wheel_acceleration;
+    capability.max_steering_braking_acceleration[i] =
+      limits_.modules[i].steering_braking_acceleration;
+    capability.max_steering_braking_jerk[i] = limits_.modules[i].steering_braking_jerk;
   }
   capability.max_linear_speed = limits_.linear_speed;
   capability.max_angular_speed = limits_.angular_speed;
   capability.max_linear_acceleration = limits_.linear_acceleration;
   capability.max_angular_acceleration = limits_.angular_acceleration;
   capability.max_equivalent_jerk = limits_.equivalent_jerk;
+  capability.max_linear_deceleration = limits_.linear_deceleration;
+  capability.max_braking_jerk = limits_.braking_jerk;
+  capability.max_centripetal_acceleration = limits_.centripetal_acceleration;
   capability.minimum_lead_s = timing.minimum_lead_s;
   capability.clock_error_bound_s = timing.clock_error_bound_s;
   capability.clock_jump_tolerance_s = timing.clock_jump_tolerance_s;
