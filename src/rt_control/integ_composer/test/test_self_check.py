@@ -33,3 +33,14 @@ def test_head_motor_findings_are_located_by_can_id_and_looked_up():
 def test_unlisted_can_node_gets_a_fallback_source():
     [entry] = entries(None, [finding(address={"can_id": 3}, problem="offline")])
     assert (entry["source"], entry["dree"]) == ("can/node3", "RT_DEVICE_OFFLINE")
+
+
+def test_automatic_reset_mark_is_carried_only_when_set():
+    [plain, marked] = entries(
+        None,
+        [
+            finding(address={"can_id": 3}, problem="offline"),
+            {**finding(address={"can_id": 4}, problem="offline"), "blocking": False, "auto_reset": True},
+        ],
+    )
+    assert "auto_reset" not in plain and marked["auto_reset"] is True

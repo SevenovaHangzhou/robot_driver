@@ -1,6 +1,8 @@
 # Kinco FD low-voltage servo alarm codes, transcribed from the vendor manual chapter 7
 # (table 7-1 error state word 1 = 0x2601, table 7-2 error state word 2 = 0x2602).
 # The vendor forbids forced reset of any alarm, so every entry is RT_DEVICE_FAULT (user 2026-10-31).
+# Exception (user 2026-12-02, ELECTRI-254): the machine may declare startup_reset_codes per axis; the
+# Advantech drive wheels admit 0x7122 at startup and the launcher resets it once. Runtime faults are unchanged.
 # Word 1 bit 0 only says "see word 2" and is not listed. Vendor contradictions are kept in `note`.
 # Entries with `encoder` apply to the device's motor_encoder_type (user 2026-10-31: G7 drive
 # motors use the incremental entries, Q4 steering motors the magnetic entries).

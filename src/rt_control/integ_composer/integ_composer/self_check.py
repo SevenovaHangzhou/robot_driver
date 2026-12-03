@@ -116,6 +116,7 @@ def entries(diagnostics_text, findings):
                 "severity": "FAULT" if finding["blocking"] else "WARN",
                 "blocking": finding["blocking"],
                 "detail": detail,
+                **({"auto_reset": True} if finding.get("auto_reset") else {}),
             }
         )
     return result

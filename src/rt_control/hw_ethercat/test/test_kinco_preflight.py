@@ -59,3 +59,37 @@ def test_held_shutdown_is_admitted_for_opted_in_kinco_axes(status_word):
 def test_other_held_controlwords_stay_rejected(allow, control_word, status_word, phase):
     findings = preflight(topology(allow), run=bus(control_word, status_word, phase))
     assert [finding["problem"] for finding in findings] == ["already_controlled"]
+
+
+def faulted_bus(error):
+    def run(command, **_):
+        if command[1] == "master":
+            return "Master0\n  Phase: Idle\n  Active: no\n  Slaves: 1\n"
+        if command[1] == "slaves":
+            return (
+                "=== Master 0, Slave 0 ===\nState: PREOP\n"
+                f"Vendor Id:       0x{IDENTITY['vendor_id']:08x}\n"
+                f"Product code:    0x{IDENTITY['product_code']:08x}\n"
+                f"Revision number: 0x{IDENTITY['revision_number']:08x}\n"
+            )
+        index = int(command[-2], 16)
+        value = {0x6040: 0, 0x6041: 0x1238, 0x603F: error}[index]
+        return f"0x{value:04x} {value}\n"
+
+    return run
+
+
+def test_declared_excitation_fault_is_admitted_and_marked_for_automatic_reset():
+    declared = topology(True)
+    declared["axes"][0].update(allowed_errors=[0x7122], auto_reset_errors=[0x7122])
+    (finding,) = preflight(declared, run=faulted_bus(0x7122))
+    assert (finding["blocking"], finding["fault_code"], finding["auto_reset"]) == (
+        False,
+        0x7122,
+        True,
+    )
+
+
+def test_undeclared_excitation_fault_still_blocks_startup():
+    (finding,) = preflight(topology(True), run=faulted_bus(0x7122))
+    assert finding["blocking"] and "unqualified error 0x7122" in finding["detail"]

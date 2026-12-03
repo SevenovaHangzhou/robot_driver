@@ -158,6 +158,8 @@ def preflight(expected_topology, *, run=None):
                     **_finding(address, "fault_code", f"Declared startup code 0x{error:04x}"),
                     "blocking": False,
                     "fault_code": error,
+                    # Cleared by the launcher's one automatic fault reset (ELECTRI-254).
+                    "auto_reset": error in axis.get("auto_reset_errors", []),
                 }
             )
         elif status & FAULT_BIT:
