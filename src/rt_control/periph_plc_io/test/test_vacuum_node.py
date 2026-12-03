@@ -64,8 +64,9 @@ class FakePlc:
 
 # One node process for the module: a second DDS participant started right after the first exits
 # is not reliably discovered in CI sandboxes.
-@pytest.fixture(scope="module")
-def plc():
+@pytest.fixture(scope="module", params=[(True, True), (False, True), (True, False)])
+def plc(request):
+    pressure_configured, right_control = request.param
     fake = FakePlc()
     parameters = {
         "digital.module.host": "127.0.0.1",
@@ -73,6 +74,8 @@ def plc():
         "analog.module.host": "127.0.0.1",
         "analog.module.port": fake.port,
         "vacuum_system.configured": True,
+        "pressure_system.configured": pressure_configured,
+        "vacuum_system.right_valve_control_enabled": right_control,
         "digital.outputs.vacuum_pump_relay.do_address": PUMP,
         "digital.outputs.left_vacuum_valve.do_address": LEFT,
         "digital.outputs.right_vacuum_valve.do_address": RIGHT,
@@ -82,6 +85,11 @@ def plc():
         "analog.inputs.right_vacuum_sensor.sensor_id": "ZSE30A-right",
         "poll_period": 0.05,
     }
+    if not pressure_configured:
+        for side in ("left", "right"):
+            parameters[f"analog.inputs.{side}_vacuum_sensor.register"] = -1
+            parameters[f"analog.inputs.{side}_vacuum_sensor.sensor_id"] = "TBD"
+    fake.pressure_configured = pressure_configured
     arguments = [item for key, value in parameters.items() for item in ("-p", f"{key}:={value}")]
     executable = Path(get_package_prefix("periph_plc_io")) / "lib/periph_plc_io/plc_io_modbus"
     node = subprocess.Popen([str(executable), "--ros-args", *arguments], env=os.environ.copy())
@@ -114,7 +122,9 @@ def plc():
             while time.monotonic() < end:
                 rclpy.spin_once(peer, timeout_sec=0.02)
 
-        assert all(client.wait_for_service(timeout_sec=10.0) for client in clients.values())
+        assert clients['pump'].wait_for_service(timeout_sec=10.0)
+        assert clients['left_valve'].wait_for_service(timeout_sec=10.0)
+        assert clients['right_valve'].wait_for_service(timeout_sec=2.0) == right_control
         spin(0.5)
         yield fake, call, spin, pressures, statuses
     finally:
@@ -133,6 +143,12 @@ def test_pump_stop_waits_for_released_valves_and_pressures(plc):
     assert not refused.accepted and refused.enabled and fake.coils[PUMP]
     assert refused.error.code == ErrorCode.RT_POSSIBLE_LOAD_HELD
     assert call("left_valve", False).accepted
+    if not fake.pressure_configured:
+        refused = call("pump", False)
+        assert not refused.accepted and fake.coils[PUMP]
+        assert refused.error.code == ErrorCode.RT_POSSIBLE_LOAD_HELD
+        assert "not configured" in refused.error.message
+        return
     fake.registers[RIGHT_AI] = 1100  # -2.5 kPa: right side still holds vacuum
     spin(0.3)
     assert call("pump", False).error.code == ErrorCode.RT_POSSIBLE_LOAD_HELD
@@ -144,6 +160,17 @@ def test_pump_stop_waits_for_released_valves_and_pressures(plc):
 
 def test_pressure_is_gauge_pascal_and_invalid_samples_only_reach_the_sensor_state(plc):
     fake, _, spin, pressures, statuses = plc
+    if not fake.pressure_configured:
+        spin(0.3)
+        assert not pressures["left"] and not pressures["right"]
+        by_id = {s.sensor_id: s for s in statuses[-1].sensors}
+        assert by_id["vacuum_outputs"].measurement_state == SensorStatus.MEASUREMENT_VALID
+        for side in ("left", "right"):
+            assert (
+                by_id[f"{side}_vacuum_sensor"].measurement_state
+                == SensorStatus.MEASUREMENT_NOT_CONFIGURED
+            )
+        return
     pressures["left"].clear()
     fake.registers[LEFT_AI] = 3000  # (3000 - 1000) * -101 / 4000 = -50.5 kPa
     fake.registers[RIGHT_AI] = 100  # below valid_raw_min 800

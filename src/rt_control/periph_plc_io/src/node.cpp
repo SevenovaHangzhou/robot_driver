@@ -115,6 +115,7 @@ public:
     declare_parameter("digital.inputs.infrared_laser.di_address", 0);
 
     vacuum_configured_ = declare_parameter("vacuum_system.configured", false);
+    pressure_configured_ = declare_parameter("pressure_system.configured", vacuum_configured_);
     declare_parameter("digital.outputs.vacuum_pump_relay.do_address", -1);
     declare_parameter("digital.outputs.left_vacuum_valve.do_address", -1);
     declare_parameter("digital.outputs.right_vacuum_valve.do_address", -1);
@@ -156,9 +157,11 @@ public:
     left_valve_service_ = create_output_service(
       "/rt/vacuum/left_valve/set_enabled", "digital.outputs.left_vacuum_valve.do_address",
       &left_valve_on_);
-    right_valve_service_ = create_output_service(
-      "/rt/vacuum/right_valve/set_enabled", "digital.outputs.right_vacuum_valve.do_address",
-      &right_valve_on_);
+    if (declare_parameter("vacuum_system.right_valve_control_enabled", true)) {
+      right_valve_service_ = create_output_service(
+        "/rt/vacuum/right_valve/set_enabled", "digital.outputs.right_vacuum_valve.do_address",
+        &right_valve_on_);
+    }
 
     poll_timer_ = create_wall_timer(
       std::chrono::duration<double>(poll_period_seconds), [this]() { poll_all_inputs(); });
@@ -176,6 +179,13 @@ private:
   {
     if (vacuum_configured_) {
       validate_vacuum_configuration();
+    }
+    if (pressure_configured_) {
+      const auto left = read_pressure_config("left");
+      const auto right = read_pressure_config("right");
+      if (left.address == right.address) {
+        throw std::invalid_argument("left and right pressure registers must be distinct");
+      }
     }
     if (infrared_configured_) {
       (void)read_integer_parameter("digital.inputs.infrared_laser.di_address", 0, 65535);
@@ -254,11 +264,6 @@ private:
     if (outputs[0] == outputs[1] || outputs[0] == outputs[2] || outputs[1] == outputs[2]) {
       throw std::invalid_argument("vacuum pump and valve output addresses must be distinct");
     }
-    const auto left = read_pressure_config("left");
-    const auto right = read_pressure_config("right");
-    if (left.address == right.address) {
-      throw std::invalid_argument("left and right pressure registers must be distinct");
-    }
   }
 
   rclcpp::Service<SetEnabled>::SharedPtr create_output_service(
@@ -284,6 +289,9 @@ private:
       read_output("digital.outputs.right_vacuum_valve.do_address")) {
       return "a vacuum valve is still on";
     }
+    if (!pressure_configured_) {
+      return "pressure feedback is not configured; release cannot be confirmed";
+    }
     for (const auto * sample : {&left_pressure_, &right_pressure_}) {
       if (!sample->valid || sample->pressure_kpa < kReleasedKpa) {
         return "a pressure is invalid or below -1 kPa";
@@ -307,7 +315,8 @@ private:
     bool write_may_have_occurred = false;
     try {
       const int address = read_integer_parameter(address_parameter, 0, 65535);
-      if (&state == &pump_on_ && !enabled) {
+      // Manual stop is operator-authorized; still require coil write/readback verification.
+      if (&state == &pump_on_ && !enabled && command.reason != "manual") {
         const auto blocker = pump_stop_blocker();
         if (!blocker.empty()) {
           fill_error(
@@ -413,8 +422,8 @@ private:
   {
     left_pressure_ = PressureSample{};
     right_pressure_ = PressureSample{};
-    if (!vacuum_configured_) {
-      analog_error_ = "vacuum hardware is not configured";
+    if (!pressure_configured_) {
+      analog_error_.clear();
       publish_sensor_states();
       return;
     }
@@ -525,17 +534,17 @@ private:
       SensorStatus status;
       const std::string side{channel};
       status.sensor_id =
-        vacuum_configured_
+        pressure_configured_
           ? get_parameter("analog.inputs." + side + "_vacuum_sensor.sensor_id").as_string()
           : side + "_vacuum_sensor";
       status.module_id = "plc_analog_module";
       status.data_topic = pressure_topic(side);
       uint32_t code = ErrorCode::SUCCESS;
       std::string message;
-      if (!vacuum_configured_) {
+      if (!pressure_configured_) {
         status.measurement_state = SensorStatus::MEASUREMENT_NOT_CONFIGURED;
         code = ErrorCode::NOT_READY;
-        message = "vacuum hardware is not configured";
+        message = "pressure feedback is not configured";
       } else if (sample->stamp_sec == 0 && sample->stamp_nanosec == 0U) {
         status.measurement_state = SensorStatus::MEASUREMENT_COMMUNICATION_ERROR;
         code = ErrorCode::RT_PLC_UNAVAILABLE;
@@ -623,10 +632,12 @@ private:
     message.header.stamp = now();
     message.header.frame_id = "plc";
     message.hardware_configured = vacuum_configured_;
-    message.connected = vacuum_configured_ && digital_fresh_ && analog_connected_;
-    message.data_fresh = message.connected && left_pressure_.valid && right_pressure_.valid &&
-                         pump_output_valid_ && left_valve_output_valid_ &&
-                         right_valve_output_valid_;
+    message.connected =
+      vacuum_configured_ && digital_fresh_ && (!pressure_configured_ || analog_connected_);
+    message.data_fresh =
+      message.connected &&
+      (!pressure_configured_ || (left_pressure_.valid && right_pressure_.valid)) &&
+      pump_output_valid_ && left_valve_output_valid_ && right_valve_output_valid_;
     message.pump_output_valid = pump_output_valid_;
     message.vacuum_pump_on = pump_on_;
     message.left_valve_output_valid = left_valve_output_valid_;
@@ -636,16 +647,17 @@ private:
     message.left_pressure_stamp.sec = left_pressure_.stamp_sec;
     message.left_pressure_stamp.nanosec = left_pressure_.stamp_nanosec;
     message.left_pressure_sensor_id =
-      vacuum_configured_ ? get_parameter("analog.inputs.left_vacuum_sensor.sensor_id").as_string()
-                         : "";
+      pressure_configured_ ? get_parameter("analog.inputs.left_vacuum_sensor.sensor_id").as_string()
+                           : "";
     message.left_pressure_raw = left_pressure_.raw;
     message.left_pressure_valid = left_pressure_.valid;
     message.left_pressure_kpa = left_pressure_.pressure_kpa;
     message.right_pressure_stamp.sec = right_pressure_.stamp_sec;
     message.right_pressure_stamp.nanosec = right_pressure_.stamp_nanosec;
     message.right_pressure_sensor_id =
-      vacuum_configured_ ? get_parameter("analog.inputs.right_vacuum_sensor.sensor_id").as_string()
-                         : "";
+      pressure_configured_
+        ? get_parameter("analog.inputs.right_vacuum_sensor.sensor_id").as_string()
+        : "";
     message.right_pressure_raw = right_pressure_.raw;
     message.right_pressure_valid = right_pressure_.valid;
     message.right_pressure_kpa = right_pressure_.pressure_kpa;
@@ -665,6 +677,7 @@ private:
   std::optional<infra_modbus::Client> digital_client_;
   std::optional<infra_modbus::Client> analog_client_;
   bool vacuum_configured_{false};
+  bool pressure_configured_{false};
   bool infrared_configured_{false};
   bool infrared_active_high_{true};
   bool digital_fresh_{false};

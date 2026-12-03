@@ -210,7 +210,8 @@
           "package": {
             "enum": [
               "periph_imu_lpms",
-              "periph_bms"
+              "periph_bms",
+              "periph_plc_io"
             ]
           },
           "executable": {

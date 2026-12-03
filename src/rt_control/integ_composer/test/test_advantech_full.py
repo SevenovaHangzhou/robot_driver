@@ -128,3 +128,17 @@ def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(shares,
     assert (parameters["can_interface"], parameters["can_bitrate"]) == ("can0", 250000)
     assert parameters["automatic_discharge_control"] is False
     assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
+
+
+def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tmp_path):
+    real = full(shares, tmp_path, False)
+    plc = next(p for p in real.lifecycle["optional_peripherals"] if p["name"] == "plc_io_modbus")
+    assert (plc["package"], plc["executable"]) == ("periph_plc_io", "plc_io_modbus")
+    parameters = yaml.safe_load(real.files[plc["config_file"]])["plc_io_modbus"]["ros__parameters"]
+    outputs = parameters["digital"]["outputs"]
+    assert (outputs["vacuum_pump_relay"]["do_address"], outputs["left_vacuum_valve"]["do_address"],
+            outputs["right_vacuum_valve"]["do_address"]) == (8, 4, 5)
+    sensors = parameters["analog"]["inputs"]
+    assert (sensors["left_vacuum_sensor"]["register"], sensors["right_vacuum_sensor"]["register"]) == (0, 1)
+    assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
+    assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
