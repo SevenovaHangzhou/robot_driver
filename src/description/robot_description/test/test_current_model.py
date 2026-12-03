@@ -86,6 +86,8 @@ def test_complete_github_inventory_and_local_joint_contract():
             continue
         if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed'):
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
+        if j.get('name') == 'chest_camera_left_fixed':
+            continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
         assert structure(j)==structure(original)
 
 
@@ -97,8 +99,30 @@ def test_head_sensor_follows_original_dynamic_chain():
         for yaw,pitch in ((0,0),(.3,-.2)):
             a=frames(m,{'updown':lift,'H1_joint':yaw,'H2_joint':pitch})
             b=frames(source,{'updown':lift+1.05,'H1_joint':yaw,'H2_joint':pitch})
-            for dest,src in [('H1_Link','H1_Link'),('H2_Link','H2_Link'),('mid360_Link','head_mid360'),('Leye_link','head_camera_left'),('chest_camera_left','chest_camera_left')]:
+            for dest,src in [('H1_Link','H1_Link'),('H2_Link','H2_Link'),('mid360_Link','head_mid360'),('Leye_link','head_camera_left')]:
                 np.testing.assert_allclose(np.linalg.inv(a['base_link'])@a[dest],b[src],atol=1e-7,rtol=0)
+
+
+def test_chest_camera_uses_mechanical_arm_carriage_calibration():
+    m=ET.parse(ENTRY).getroot()
+    joint=m.find("joint[@name='chest_camera_left_fixed']")
+    assert joint.find('parent').get('link') == 'arm_carriage'
+    target=np.array([
+        [np.cos(np.deg2rad(70)), 0., np.sin(np.deg2rad(70)), 0.22529084],
+        [0., 1., 0., 0.059999765],
+        [-np.sin(np.deg2rad(70)), 0., np.cos(np.deg2rad(70)), 1.08631619],
+        [0., 0., 0., 1.],
+    ])
+    for lift in (0., -0.5, -1.):
+        actual=frames(m, {'updown':lift})
+        expected=target.copy()
+        expected[:3,3] += [0., 0., lift]
+        np.testing.assert_allclose(
+            np.linalg.inv(actual['base_link']) @ actual['chest_camera_left'],
+            expected,
+            atol=2e-7,
+            rtol=0,
+        )
 
 
 def test_wheel_joints_retained_with_new_collision_meshes():
