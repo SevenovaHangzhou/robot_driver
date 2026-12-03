@@ -24,8 +24,9 @@ swerve_controller:
     max_steering_slew: 1.0471975511965976  # 60 deg/s
     max_steering_acceleration: 3.141592653589793
     max_steering_jerk: 7.853981633974483  # 450 deg/s^3
-    # Stops only. 1.5x acceleration and 2x jerk (same ratio as the body braking jerk) let the
-    # synchronized steering run at its full limits: worst steering stop 2.6 s vs the 5 s cap.
+    # Stops only (user 2026-12-03 confirmed): 1.5x acceleration and 2x jerk, the body braking
+    # jerk ratio, let the synchronized steering run at its full limits; worst steering stop
+    # 2.6 s vs the 5 s cap.
     # Above the operator caps max_steering_acceleration_limit (180 deg/s^2) and the verified
     # 500 deg/s^3 jerk; bench-verify steering tracking during a stop before enabling.
     max_steering_braking_acceleration: 4.71238898038469  # 270 deg/s^2
