@@ -37,6 +37,15 @@ STATES = (
 )
 
 
+PID_STATES = (
+    "current_actual_raw",
+    "torque_actual_raw",
+    "dc_link_voltage_raw",
+    "internal_limit_active",
+    "sent_position",
+)
+
+
 def conversion_factors(counts, ratio, sign, velocity_dec):
     position = sign * counts * ratio / (2.0 * math.pi)
     velocity = (
@@ -102,6 +111,7 @@ def render(request, share, validate_module, validate_unit, validate_device):
     unit = validate_unit(request["module"], request["unit"])
     spec = machine["spec"]
     profile = yaml.safe_load((share / "config/profiles" / (spec["profile"] + ".yaml")).read_text())
+    pid_feedback = spec.get("pid_feedback", False)
     mock = request["use_mock_hardware"]
     missing = missing_facts(request, profile)
     if not mock and missing:
@@ -128,7 +138,7 @@ def render(request, share, validate_module, validate_unit, validate_device):
         machine["module"],
         spec,
         unit["spec"],
-        profile,
+        profile if pid_feedback else {k: v for k, v in profile.items() if k != "pid_feedback"},
         *(request["devices"][reference] for reference in request["module"]["device_refs"]),
     )
     for target, source in (
@@ -205,13 +215,18 @@ def render(request, share, validate_module, validate_unit, validate_device):
                 else 0
             )
             xml_param(element, "initial_value", initial)
-        for interface in STATES:
+        # User 2026-11-28: steering omits torque after repeated mapping timeouts.
+        pid_torque = axis["role"] == "drive"
+        pid_states = tuple(s for s in PID_STATES if s != "torque_actual_raw" or pid_torque)
+        for interface in STATES + (pid_states if pid_feedback else ()):
             element = ET.SubElement(joint, "state_interface", name=interface)
             if mock:
                 xml_param(
                     element,
                     "initial_value",
-                    64
+                    "nan"
+                    if interface in PID_STATES
+                    else 64
                     if interface == "status_word"
                     else axis["mode_of_operation"]
                     if interface == "mode_of_operation_display"
@@ -272,6 +287,15 @@ def render(request, share, validate_module, validate_unit, validate_device):
                 assign_activate=profile["assign_activate"],
             )
         config["kinco_cyclic_mode"] = adapter
+        if pid_feedback:
+            diagnostic_pdo = deepcopy(profile["pid_feedback"])
+            if not pid_torque:
+                diagnostic_pdo["channels"] = [
+                    c for c in diagnostic_pdo["channels"] if c["index"] != 0x6077
+                ]
+            config["tpdo"].append(diagnostic_pdo)
+            adapter["pid_feedback"] = True
+            adapter["pid_torque_feedback"] = pid_torque
         for bound, key in (("min", "min_position"), ("max", "max_position")):
             exports[f"{axis['role']}_position_{bound}"][axis["module_position"]] = adapter[key]
         if axis.get("mode_switching", False):
@@ -311,9 +335,7 @@ def render(request, share, validate_module, validate_unit, validate_device):
                     "allow_shutdown_ready": True,
                 }
             )
-            pdo_checks.append(
-                {"ring_position": ring, "objects": pdo_objects(profile["driver_config"])}
-            )
+            pdo_checks.append({"ring_position": ring, "objects": pdo_objects(config)})
             if axis["role"] == "steering":
                 ends = sorted(
                     adapter[key] * adapter["position_counts_per_unit"]

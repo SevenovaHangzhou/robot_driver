@@ -106,6 +106,7 @@ spec:
         ring_position: 21
         mode_of_operation: 8
         robot_model_joint: right_joint3
+        csp_profile: zeroerr_cia402_csp_torque_sensor
         encoder_policy: single_turn
         device: devices/zeroerr_erob_model_tbd.yaml
         direction: 1
@@ -113,6 +114,7 @@ spec:
         ring_position: 22
         mode_of_operation: 8
         robot_model_joint: right_joint4
+        csp_profile: zeroerr_cia402_csp_torque_sensor
         encoder_policy: single_turn
         device: devices/zeroerr_erob_model_tbd.yaml
         direction: 1
@@ -120,12 +122,14 @@ spec:
         ring_position: 23
         mode_of_operation: 8
         robot_model_joint: right_joint5
+        csp_profile: zeroerr_cia402_csp_torque_sensor
         device: devices/zeroerr_erob_model_tbd.yaml
         direction: 1
       - physical_joint: J6
         ring_position: 24
         mode_of_operation: 8
         robot_model_joint: right_joint6
+        csp_profile: zeroerr_cia402_csp_torque_sensor
         device: devices/zeroerr_erob_model_tbd.yaml
         direction: 1
       - physical_joint: J7

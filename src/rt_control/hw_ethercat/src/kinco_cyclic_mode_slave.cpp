@@ -120,17 +120,47 @@ bool KincoCyclicModeSlave::setupSlave(
     };
     bind(command_names, commands_, "command_interface/", commands->size());
     bind(state_names, states_, "state_interface/", states->size());
+    pid_feedback_ = kinco["pid_feedback"] && kinco["pid_feedback"].as<bool>();
+    const std::array<std::string, kPidStateCount> pid_names{
+      "current_actual_raw", "torque_actual_raw", "dc_link_voltage_raw", "internal_limit_active",
+      "sent_position"};
+    pid_torque_feedback_ = !kinco["pid_torque_feedback"] || kinco["pid_torque_feedback"].as<bool>();
+    if (pid_feedback_) {
+      std::set<size_t> all(states_.begin(), states_.end());
+      for (size_t i = 0; i < pid_names.size(); ++i) {
+        const auto key = "state_interface/" + pid_names[i];
+        if (i == kTorqueActualRaw && !pid_torque_feedback_) {
+          if (parameters.count(key) != 0) {
+            throw std::invalid_argument("torque interface without torque PDO");
+          }
+          continue;
+        }
+        size_t parsed = 0;
+        const auto text = parameters.at(key);
+        const auto index = std::stoul(text, &parsed);
+        if (parsed != text.size() || index >= states->size() || !all.insert(index).second) {
+          throw std::invalid_argument("invalid or overlapping Kinco PID interface index");
+        }
+        pid_states_[i] = index;
+      }
+    } else {
+      for (const auto & name : pid_names) {
+        if (parameters.count("state_interface/" + name) != 0) {
+          throw std::invalid_argument("PID interface without diagnostic PDO");
+        }
+      }
+    }
 
     const std::map<unsigned int, std::string> outputs{
       {0x6040, "uint16"}, {0x607a, "int32"}, {0x60ff, "int32"}, {0x6060, "int8"}};
     const std::map<unsigned int, std::string> inputs{{0x6041, "uint16"}, {0x6064, "int32"},
                                                      {0x606c, "int32"},  {0x6061, "int8"},
                                                      {0x2601, "uint16"}, {0x2602, "uint16"}};
-    auto validate_pdo = [](const YAML::Node & pdos, const auto & expected) {
-      if (!pdos.IsSequence() || pdos.size() != 1) {
+    auto validate_pdo = [](const YAML::Node & pdo, const auto & expected, unsigned int mapping) {
+      if (pdo["index"].as<unsigned int>() != mapping) {
         return false;
       }
-      const auto channels = pdos[0]["channels"];
+      const auto channels = pdo["channels"];
       if (!channels.IsSequence() || channels.size() != expected.size()) {
         return false;
       }
@@ -148,7 +178,17 @@ bool KincoCyclicModeSlave::setupSlave(
       }
       return found.size() == expected.size();
     };
-    if (!validate_pdo(config["rpdo"], outputs) || !validate_pdo(config["tpdo"], inputs)) {
+    const auto rpdo = config["rpdo"], tpdo = config["tpdo"];
+    std::map<unsigned int, std::string> pid_inputs{
+      {0x6078, "int16"}, {0x6077, "int16"}, {0x6079, "uint32"}};
+    if (!pid_torque_feedback_) {
+      pid_inputs.erase(0x6077);
+    }
+    if (
+      !rpdo.IsSequence() || rpdo.size() != 1 || !tpdo.IsSequence() ||
+      tpdo.size() != (pid_feedback_ ? 2U : 1U) || !validate_pdo(rpdo[0], outputs, 0x1600) ||
+      !validate_pdo(tpdo[0], inputs, 0x1a00) ||
+      (pid_feedback_ && !validate_pdo(tpdo[1], pid_inputs, 0x1a01))) {
       return false;
     }
     if (config["sdo"]) {
@@ -164,6 +204,7 @@ bool KincoCyclicModeSlave::setupSlave(
     for (const size_t index : states_) {
       (*states)[index] = std::numeric_limits<double>::quiet_NaN();
     }
+    invalidate_pid_feedback();
     set_state(kFeedbackAge, std::numeric_limits<double>::infinity());
     set_state(kModeSwitchReady, 0.0);
     set_state(kModeRequestAck, 0.0);
@@ -216,6 +257,7 @@ void KincoCyclicModeSlave::processData(size_t index, uint8_t * address)
       status_word_ = EC_READ_U16(address);
       have_status_ = true;
       set_state(kStatusWord, status_word_);
+      set_pid_state(kInternalLimitActive, (status_word_ & 0x0800U) != 0 ? 1.0 : 0.0);
       break;
     case 0x6064:
       actual_position_raw_ = EC_READ_S32(address);
@@ -234,6 +276,15 @@ void KincoCyclicModeSlave::processData(size_t index, uint8_t * address)
       have_mode_ = true;
       set_state(kModeDisplay, mode_display_);
       break;
+    case 0x6078:
+      set_pid_state(kCurrentActualRaw, EC_READ_S16(address));
+      return;
+    case 0x6077:
+      set_pid_state(kTorqueActualRaw, EC_READ_S16(address));
+      return;
+    case 0x6079:
+      set_pid_state(kDcLinkVoltageRaw, EC_READ_U32(address));
+      return;
     case 0x2601:
       set_state(kErrorWord1, EC_READ_U16(address));
       break;
@@ -255,6 +306,13 @@ void KincoCyclicModeSlave::processData(size_t index, uint8_t * address)
 void KincoCyclicModeSlave::onPdoCycleRead(bool complete)
 {
   have_position_ = have_velocity_ = have_status_ = have_mode_ = false;
+  // Keep the last confirmed sent target during valid reads; the recorder runs before write.
+  for (size_t index = 0; index < kSentPosition; ++index) {
+    set_pid_state(static_cast<PidState>(index), std::numeric_limits<double>::quiet_NaN());
+  }
+  if (!complete) {
+    invalidate_pid_feedback();
+  }
   read_hook_seen_ = true;
   cycle_complete_ = complete;
   if (complete) {
@@ -566,6 +624,9 @@ void KincoCyclicModeSlave::onPdoCycleSent()
     return;
   }
   set_state(kSentVelocity, output_velocity_raw_ / velocity_counts_per_unit_);
+  set_pid_state(
+    kSentPosition, (static_cast<double>(output_position_raw_) - position_offset_counts_) /
+                     position_counts_per_unit_);
   last_sent_velocity_raw_ = output_velocity_raw_;
   last_sent_mode_ = output_mode_;
   if (
@@ -613,6 +674,7 @@ void KincoCyclicModeSlave::set_state_is_operational(bool operational)
 {
   is_operational_ = operational;
   if (!operational) {
+    invalidate_pid_feedback();
     set_state(kSentSequence, 0.0);
     set_state(kFeedbackSequenceAtSend, 0.0);
     set_state(kSentVelocity, std::numeric_limits<double>::quiet_NaN());
@@ -711,6 +773,22 @@ void KincoCyclicModeSlave::clear_handoff(bool error) noexcept
 void KincoCyclicModeSlave::set_state(State state, double value) noexcept
 {
   (*state_interface_ptr_)[states_[state]] = value;
+}
+
+void KincoCyclicModeSlave::set_pid_state(PidState state, double value) noexcept
+{
+  if (pid_feedback_ && (state != kTorqueActualRaw || pid_torque_feedback_)) {
+    (*state_interface_ptr_)[pid_states_[state]] = value;
+  }
+}
+
+void KincoCyclicModeSlave::invalidate_pid_feedback() noexcept
+{
+  if (pid_feedback_) {
+    for (size_t index = 0; index < kPidStateCount; ++index) {
+      set_pid_state(static_cast<PidState>(index), std::numeric_limits<double>::quiet_NaN());
+    }
+  }
 }
 
 void KincoCyclicModeSlave::invalidate_velocity_command() noexcept

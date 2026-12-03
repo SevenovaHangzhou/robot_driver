@@ -47,6 +47,74 @@ def arguments(shares):
     )
 
 
+@pytest.mark.parametrize("mock", [True, False])
+def test_pid_feedback_is_opt_in_and_recorded_with_matching_preflight(shares, tmp_path, mock):
+    data = tmp_path / "machine_config"
+    shutil.copytree(shares["hwcfg_machines"], data)
+    shares["hwcfg_machines"] = data
+    runtime = tmp_path / "out"
+    module_path = data / "machines/Alfa_V3/swerve_chassis.yaml"
+    module = load_yaml(module_path)
+    # The Advantech chassis enables it (Flash-saved layout); compare against the opt-out layout.
+    assert module["spec"]["pid_feedback"] is True
+    module["spec"]["pid_feedback"] = False
+    module_path.write_text(yaml.safe_dump(module, sort_keys=False))
+    before = compose(**arguments(shares), runtime_dir=runtime, use_mock_hardware=mock)
+    module["spec"]["pid_feedback"] = True
+    module_path.write_text(yaml.safe_dump(module, sort_keys=False))
+    deploy_path = data / "units/Alfa_V3-Advantech-01/deployment.yaml"
+    deployment = load_yaml(deploy_path)
+    deployment["runtime_log_recorder"] = {"enabled": True, "slots": 2000}
+    deploy_path.write_text(yaml.safe_dump(deployment, sort_keys=False))
+    after = compose(**arguments(shares), runtime_dir=runtime, use_mock_hardware=mock)
+    fields = after.controllers["runtime_log_recorder"]["ros__parameters"]["interfaces"]
+    pid_states = {
+        "current_actual_raw",
+        "torque_actual_raw",
+        "dc_link_voltage_raw",
+        "internal_limit_active",
+        "sent_position",
+    }
+    robot = ET.fromstring(after.robot_description)
+    joints = robot.find("ros2_control").findall("joint")
+    assert len(joints) == 8
+    for joint in joints:
+        name = joint.attrib["name"]
+        expected_states = (
+            pid_states if name.startswith("wheel") else pid_states - {"torque_actual_raw"}
+        )
+        assert {f"{name}/{field}" for field in expected_states} <= set(fields)
+        assert (f"{name}/torque_actual_raw" in fields) == name.startswith("wheel")
+        current = yaml.safe_load(after.files[name + ".yaml"])
+        previous = yaml.safe_load(before.files[name + ".yaml"])
+        assert current["rpdo"] == previous["rpdo"]
+        assert current["tpdo"][0] == previous["tpdo"][0]
+        assert len(current["tpdo"]) == 2
+        assert current["tpdo"][1]["index"] == 0x1A01
+        assert current["kinco_cyclic_mode"].pop("pid_feedback") is True
+        assert current["kinco_cyclic_mode"].pop("pid_torque_feedback") == name.startswith("wheel")
+        assert current["kinco_cyclic_mode"] == previous["kinco_cyclic_mode"]
+    if not mock:
+        ecat = next(
+            s["result"] for s in after.systems if s["result"]["hardware_system_id"] == "ecat_arms"
+        )
+        checks = ecat["expected_topology"]["pdo_checks"]
+        assert len(checks) == 8
+        for check in checks:
+            assert check["objects"]["0x1C13"] == [0x1A00, 0x1A01]
+            expected = [0x60780010, 0x60790020]
+            if check["ring_position"] % 2 == 0:
+                expected.insert(1, 0x60770010)
+            assert check["objects"]["0x1A01"] == expected
+    # Turning it off restores the exact opt-out composition, including calibration IDs.
+    module["spec"]["pid_feedback"] = False
+    module_path.write_text(yaml.safe_dump(module, sort_keys=False))
+    deployment.pop("runtime_log_recorder")
+    deploy_path.write_text(yaml.safe_dump(deployment, sort_keys=False))
+    restored = compose(**arguments(shares), runtime_dir=runtime, use_mock_hardware=mock)
+    assert before.files == restored.files
+
+
 def test_chassis_mock_has_eight_axes_and_four_read_only_encoders(shares, tmp_path):
     result = compose(**arguments(shares), runtime_dir=tmp_path / "out")
     systems = ET.fromstring(result.robot_description).findall("ros2_control")

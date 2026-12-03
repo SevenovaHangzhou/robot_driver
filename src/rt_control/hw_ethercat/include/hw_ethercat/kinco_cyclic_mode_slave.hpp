@@ -58,6 +58,17 @@ private:
     kStateCount
   };
 
+  enum PidState : size_t {
+    kCurrentActualRaw,
+    kTorqueActualRaw,
+    kDcLinkVoltageRaw,
+    kInternalLimitActive,
+    kSentPosition,
+    kPidStateCount
+  };
+  void set_pid_state(PidState state, double value) noexcept;
+  void invalidate_pid_feedback() noexcept;
+
   bool feedback_fresh(std::chrono::steady_clock::time_point now) const noexcept;
   bool operation_enabled() const noexcept;
   bool valid_position_command(int32_t & raw) const noexcept;
@@ -71,6 +82,9 @@ private:
 
   std::array<size_t, kCommandCount> commands_{};
   std::array<size_t, kStateCount> states_{};
+  std::array<size_t, kPidStateCount> pid_states_{};
+  bool pid_feedback_{false};
+  bool pid_torque_feedback_{true};
   double position_counts_per_unit_{0.0};
   double velocity_counts_per_unit_{0.0};
   double position_offset_counts_{0.0};

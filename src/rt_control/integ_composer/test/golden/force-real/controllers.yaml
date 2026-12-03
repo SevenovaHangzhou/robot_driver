@@ -30,12 +30,12 @@ left_wrist_force_sensor_broadcaster:
     link_interface: ethercat_master/link_up
     raw_topic: /rt_control/left_wrist/raw
     scale_factors:
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
     sensor_name: left_wrist_force_sensor
     sensor_state_topic: /rt_control/left_wrist/state
     snapshot_source: fixed_protocol
@@ -77,12 +77,12 @@ right_wrist_force_sensor_broadcaster:
     link_interface: ethercat_master/link_up
     raw_topic: /rt_control/right_wrist/raw
     scale_factors:
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
-    - 1.0e-05
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
+    - 1.0e-04
     sensor_name: right_wrist_force_sensor
     sensor_state_topic: /rt_control/right_wrist/state
     snapshot_source: fixed_protocol

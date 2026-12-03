@@ -3,7 +3,7 @@ controller_manager:
     swerve_controller:
       type: ctrl_swerve/SwerveController
 # Exercised values: ELECTRI-127 Advantech bench (controllers.runtime.yaml on 946ec110),
-# User 2026-11-24 (#333): chassis translation 1 m/s, wheels 2 m/s and 2 m/s^2;
+# User 2026-11-24 (#333): chassis translation 1 m/s, wheels 2 m/s (2 m/s^2 until 2026-12-02);
 # steering 90 deg/s and 180 deg/s^2, with separate translation/rotation acceleration.
 # PLACEHOLDER (user 2026-10-17): covariance/IMU values are uncalibrated; replace after the
 # joint backlash + IMU variance calibration. Do not treat published odometry covariance as measured.
@@ -32,18 +32,22 @@ swerve_controller:
     max_linear_speed: 1.0
     max_angular_speed: 0.8
     max_wheel_speed: 2.0
-    max_wheel_acceleration: 2.0
+    # User 2026-12-02 (ELECTRI-256): halved after a wheel excitation fault while braking at
+    # 1 m/s^2 (32 A on the drive). Navigation prediction must use the same limits.
+    max_wheel_acceleration: 1.0
     # User 2026-11-24 (#333): XY acceleration norm and independent yaw acceleration.
-    max_linear_acceleration: 1.0
+    max_linear_acceleration: 0.5
     max_angular_acceleration: 0.39269908169872414
     max_rotation_speed: 1.5
-    max_rotation_acceleration: 1.5
+    max_rotation_acceleration: 1.0
     rotation_stop_speed: 0.01
     rotation_stop_hold: 0.05
     # Jerk norm uses (vx, vy, omega*R), R = farthest module radius.
     max_body_jerk: 4.0
     velocity_deadband: 0.001
     max_encoder_difference: 0.017453292519943295
+    # Encoder/motor steering disagreement must persist this long to trip (field 2026-11-26).
+    encoder_fault_window: 0.2
     max_update_period: 0.2
     slip_residual_threshold: 1.0
     # User 2026-11-24 (#333): continuous steering; cosine compensation and 90 deg error gate.
@@ -53,12 +57,15 @@ swerve_controller:
     align_first_release: 0.05235987755982988
     alignment_threshold: 1.5707963267948966
     flip_hysteresis: 0.05235987755982989
-    max_steering_slew: 1.5707963267948966
-    max_steering_acceleration: 3.141592653589793
+    # User 2026-12-02 20:25 (ELECTRI-256): 90 -> 45 deg/s and 180 -> 90 deg/s^2 after a wheel
+    # excitation fault following a 90 deg swing at 87 deg/s; the *_limit caps stay at 90 / 180.
+    max_steering_slew: 0.7853981633974483
+    max_steering_acceleration: 1.5707963267948966
     max_steering_slew_limit: 1.5707963267948966
     max_steering_acceleration_limit: 3.141592653589793
-    # S-curve steering, user 2026-10-18: 100 deg/s^3 (operator-tunable, cap 1000 deg/s^3).
-    max_steering_jerk: 1.7453292519943295
+    # S-curve steering, user 2026-10-18: 100 deg/s^3; user 2026-12-02: 200 deg/s^3 after a 450 trial
+    # (operator-tunable, cap 1000 deg/s^3).
+    max_steering_jerk: 3.490658503988659
     translation_heading_epsilon: 1e-06
     steering_angle_deadband: 0.0017453292519943296
     feedback_timeout: 0.2
