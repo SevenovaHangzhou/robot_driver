@@ -108,9 +108,9 @@ def test_chest_camera_uses_mechanical_arm_carriage_calibration():
     joint=m.find("joint[@name='chest_camera_left_fixed']")
     assert joint.find('parent').get('link') == 'arm_carriage'
     target=np.array([
-        [0.29980836, -0.06846007, 0.95153989, 0.22529084],
-        [0.12973296, 0.99108195, 0.03042911, 0.059999765],
-        [-0.94513719, 0.11432319, 0.30601618, 1.08631619],
+        [np.cos(np.deg2rad(70)), 0., np.sin(np.deg2rad(70)), 0.22529084],
+        [0., 1., 0., 0.059999765],
+        [-np.sin(np.deg2rad(70)), 0., np.cos(np.deg2rad(70)), 1.08631619],
         [0., 0., 0., 1.],
     ])
     for lift in (0., -0.5, -1.):

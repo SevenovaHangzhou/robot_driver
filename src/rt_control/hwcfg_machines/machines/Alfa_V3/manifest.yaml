@@ -20,7 +20,7 @@ parts:
 - manifest/advantech.yaml
 robot_model:
   package: robot_description
-  source_revision: 1184b0664db84a2dc32d15013da452845744b2ee
+  source_revision: 5529f24b95302ee362f8ae8b98f8054beec6c2ac
   variants:
     # Alfav3 dual arms on the deployed mobile base; no named poses or initial positions (user 2026-10-17).
     mobile_proxy:

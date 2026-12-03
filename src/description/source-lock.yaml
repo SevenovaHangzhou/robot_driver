@@ -1,9 +1,9 @@
 schema_version: 1
 package: robot_description
 repository: https://github.com/SevenovaHangzhou/robot_description.git
-source_branch: fix/chest-camera-base-tf
-source_revision: 1184b0664db84a2dc32d15013da452845744b2ee
-source_tree: 386ca60d26fc9fcfe9040ab83914f6b7166c4960
+source_branch: fix/chest-camera-pitch-70
+source_revision: 5529f24b95302ee362f8ae8b98f8054beec6c2ac
+source_tree: 06395c7e5913059871b07d9bbe1f706475d65e00
 imported_path: src/description/robot_description
 model_family: alfa_v3
 default_end_effector: mobile_proxy
