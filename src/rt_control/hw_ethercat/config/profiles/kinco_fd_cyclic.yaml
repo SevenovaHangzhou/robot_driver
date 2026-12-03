@@ -68,6 +68,15 @@ driver_config:
     - index: 9730
       sub_index: 0
       type: uint16
+# ELECTRI-248 / V3-DOC-2026-004: ESI marks these objects TxPDO-mappable.
+# Raw drive units only: deployed firmware scaling has not been measured.
+# Separate 8-byte TPDO keeps the existing 15-byte TPDO unchanged. Opt-in only.
+pid_feedback:
+  index: 6657 # 0x1A01, assigned after 0x1A00
+  channels:
+  - {index: 24696, sub_index: 0, type: int16} # 0x6078 current actual
+  - {index: 24695, sub_index: 0, type: int16} # 0x6077 torque actual
+  - {index: 24697, sub_index: 0, type: uint32} # 0x6079 DC link voltage
 mock_adapter:
   verified: true
   mock_only: true

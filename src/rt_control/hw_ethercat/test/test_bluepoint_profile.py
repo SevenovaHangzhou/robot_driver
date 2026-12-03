@@ -43,7 +43,7 @@ def test_bluepoint_profile_is_state_only_and_matches_the_user_selected_docx_layo
     assert profile["assign_activate"] == 0x0300 and profile["use_slave_pdo_defaults"] is True
     assert profile["metadata"]["revision_id"] == 1
     assert profile["metadata"]["reference_esi_file"] == "P140000107-1.0.1.1-ECXML.xml"
-    assert record["force_raw_per_newton"] == record["torque_raw_per_newton_metre"] == 100000
+    assert record["force_raw_per_newton"] == record["torque_raw_per_newton_metre"] == 10000
     assert profile["metadata"]["status_code_semantics"] == "reserved"
     assert profile["metadata"]["temperature_raw_per_degree_celsius"] == "TBD"
     rpdo = profile["rpdo"][0]

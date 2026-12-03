@@ -39,13 +39,16 @@ struct TemporaryProfile
 struct Rig
 {
   explicit Rig(
-    const std::string & profile = KINCO_FIXTURE, int startup_mode = 9, bool switching = false)
-  : profile_path(profile), states(15, 0.0), commands{0.25,
-                                                     std::numeric_limits<double>::quiet_NaN(),
-                                                     static_cast<double>(startup_mode),
-                                                     0x000f,
-                                                     0.0,
-                                                     0.0}
+    const std::string & profile = KINCO_FIXTURE, int startup_mode = 9, bool switching = false,
+    bool pid_feedback = false)
+  : profile_path(profile),
+    states(pid_feedback ? 20 : 15, 0.0),
+    commands{0.25,
+             std::numeric_limits<double>::quiet_NaN(),
+             static_cast<double>(startup_mode),
+             0x000f,
+             0.0,
+             0.0}
   {
     parameters = {
       {"slave_config", profile_path},
@@ -72,6 +75,15 @@ struct Rig
       {"state_interface/sent_velocity", "12"},
       {"state_interface/error_word_1", "13"},
       {"state_interface/error_word_2", "14"}};
+    if (pid_feedback) {
+      pdo.resize(13);
+      const std::array<std::string, 5> names{
+        "current_actual_raw", "torque_actual_raw", "dc_link_voltage_raw", "internal_limit_active",
+        "sent_position"};
+      for (size_t i = 0; i < names.size(); ++i) {
+        parameters["state_interface/" + names[i]] = std::to_string(15 + i);
+      }
+    }
     if (switching) {
       // Runtime CSP<->CSV switching is opt-in; the default is the fixed startup mode.
       parameters["mode_switching"] = "true";
@@ -131,11 +143,128 @@ struct Rig
   hw_ethercat::KincoCyclicModeSlave slave;
   std::vector<double> states;
   std::vector<double> commands;
-  std::array<std::array<uint8_t, 8>, 10> pdo{};
+  std::vector<std::array<uint8_t, 8>> pdo{10};
   std::unordered_map<unsigned int, size_t> index;
   std::unordered_map<std::string, std::string> parameters;
 };
 }  // namespace
+
+TEST(KincoCyclicModeSlave, DiagnosticPdoPreservesRawSignedUnitsAndInvalidatesLostFeedback)
+{
+  TemporaryProfile profile;
+  auto config = YAML::LoadFile(KINCO_FIXTURE);
+  config["kinco_cyclic_mode"]["pid_feedback"] = true;
+  config["tpdo"].push_back(YAML::Load(R"(
+index: 6657
+channels:
+- {index: 24696, sub_index: 0, type: int16}
+- {index: 24695, sub_index: 0, type: int16}
+- {index: 24697, sub_index: 0, type: uint32}
+)"));
+  std::ofstream(profile.path.data()) << config;
+  Rig rig(profile.path.data(), 8, false, true);
+  rig.setup();
+  for (size_t i = 15; i < 20; ++i) {
+    EXPECT_TRUE(std::isnan(rig.states[i]));
+  }
+  EC_WRITE_S16(rig.bytes(0x6078), -32768);
+  EC_WRITE_S16(rig.bytes(0x6077), 32767);
+  EC_WRITE_U32(rig.bytes(0x6079), 0xffffffffU);
+  rig.feedback(8, 350, 0, 0x0827);
+  EXPECT_DOUBLE_EQ(rig.states[15], -32768);
+  EXPECT_DOUBLE_EQ(rig.states[16], 32767);
+  EXPECT_DOUBLE_EQ(rig.states[17], 4294967295.0);
+  EXPECT_DOUBLE_EQ(rig.states[18], 1.0);
+  EXPECT_TRUE(std::isnan(rig.states[19]));
+  // Diagnostics must not advance the motion acknowledgement sequence.
+  Rig baseline(KINCO_FIXTURE, 8);
+  baseline.setup();
+  baseline.feedback(8, 350, 0, 0x0827);
+  EXPECT_DOUBLE_EQ(rig.states[9], baseline.states[9]);
+  rig.send();
+  EXPECT_DOUBLE_EQ(rig.states[19], 0.25);
+  rig.feedback(8, 350, 0, 0x0027);
+  EXPECT_DOUBLE_EQ(rig.states[18], 0.0);
+  EXPECT_DOUBLE_EQ(rig.states[19], 0.25);  // recorder observes previous confirmed write
+  rig.send();
+  rig.feedback(8, 350, 0, 0x0027, false);
+  for (size_t i = 15; i < 20; ++i) {
+    EXPECT_TRUE(std::isnan(rig.states[i]));
+  }
+  rig.cycle(8);
+  EXPECT_DOUBLE_EQ(rig.states[15], -32768);
+  rig.slave.set_state_is_operational(false);
+  for (size_t i = 15; i < 20; ++i) {
+    EXPECT_TRUE(std::isnan(rig.states[i]));
+  }
+}
+
+TEST(KincoCyclicModeSlave, CurrentVoltageOnlyOmitsTorqueAndKeepsOtherStateIndices)
+{
+  TemporaryProfile profile;
+  auto config = YAML::LoadFile(KINCO_FIXTURE);
+  config["kinco_cyclic_mode"]["pid_feedback"] = true;
+  config["kinco_cyclic_mode"]["pid_torque_feedback"] = false;
+  config["tpdo"].push_back(YAML::Load(R"(
+index: 6657
+channels:
+- {index: 24696, sub_index: 0, type: int16}
+- {index: 24697, sub_index: 0, type: uint32}
+)"));
+  std::ofstream(profile.path.data()) << config;
+  Rig rig(profile.path.data(), 8, false, true);
+  rig.parameters.erase("state_interface/torque_actual_raw");
+  rig.parameters["state_interface/dc_link_voltage_raw"] = "16";
+  rig.parameters["state_interface/internal_limit_active"] = "17";
+  rig.parameters["state_interface/sent_position"] = "18";
+  rig.states.resize(19);
+  rig.pdo.resize(12);
+  rig.setup();
+  EC_WRITE_S16(rig.bytes(0x6078), -42);
+  EC_WRITE_U32(rig.bytes(0x6079), 48800);
+  rig.cycle(8, 350, 0, 0x0827);
+  EXPECT_DOUBLE_EQ(rig.states[15], -42);
+  EXPECT_DOUBLE_EQ(rig.states[16], 48800);
+  EXPECT_DOUBLE_EQ(rig.states[17], 1);
+  EXPECT_DOUBLE_EQ(rig.states[18], 0.25);
+  EXPECT_DOUBLE_EQ(rig.states[0], 0.25);
+  rig.slave.set_state_is_operational(false);
+  for (size_t i = 15; i < 19; ++i) {
+    EXPECT_TRUE(std::isnan(rig.states[i]));
+  }
+  Rig mismatched(profile.path.data(), 8, false, true);
+  EXPECT_FALSE(
+    mismatched.slave.setupSlave(mismatched.parameters, &mismatched.states, &mismatched.commands));
+}
+
+TEST(KincoCyclicModeSlave, DiagnosticPdoRejectsMismatchedLayoutAndBindings)
+{
+  TemporaryProfile profile;
+  auto config = YAML::LoadFile(KINCO_FIXTURE);
+  config["kinco_cyclic_mode"]["pid_feedback"] = true;
+  std::ofstream(profile.path.data()) << config;
+  Rig missing(profile.path.data(), 9, false, true);
+  EXPECT_FALSE(missing.slave.setupSlave(missing.parameters, &missing.states, &missing.commands));
+  config["tpdo"].push_back(YAML::Load(R"(
+index: 6657
+channels:
+- {index: 24696, sub_index: 0, type: int16}
+- {index: 24695, sub_index: 0, type: int16}
+- {index: 24697, sub_index: 0, type: uint32}
+)"));
+  std::ofstream(profile.path.data()) << config;
+  Rig alias(profile.path.data(), 9, false, true);
+  alias.parameters["state_interface/current_actual_raw"] = "0";
+  EXPECT_FALSE(alias.slave.setupSlave(alias.parameters, &alias.states, &alias.commands));
+  config["tpdo"][1]["channels"][0]["type"] = "uint16";
+  std::ofstream(profile.path.data()) << config;
+  Rig wrong_type(profile.path.data(), 9, false, true);
+  EXPECT_FALSE(
+    wrong_type.slave.setupSlave(wrong_type.parameters, &wrong_type.states, &wrong_type.commands));
+  Rig unselected(KINCO_FIXTURE, 9, false, true);
+  EXPECT_FALSE(
+    unselected.slave.setupSlave(unselected.parameters, &unselected.states, &unselected.commands));
+}
 
 TEST(KincoCyclicModeSlave, StartupSeedsActualRawPositionInCsvBeforeReportingInitialized)
 {

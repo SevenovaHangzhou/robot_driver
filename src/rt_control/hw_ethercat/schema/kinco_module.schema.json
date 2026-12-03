@@ -14,6 +14,10 @@
       "minLength": 1,
       "pattern": "^[A-Za-z0-9_-]+$"
     },
+    "pid_feedback": {
+      "type": "boolean",
+      "description": "Opt-in raw tuning feedback; requires verified saved TPDO 0x1A01 and assignment on every drive."
+    },
     "axes": {
       "type": "array",
       "items": {

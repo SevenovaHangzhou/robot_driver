@@ -11,7 +11,7 @@ inter_batch_delay: 0.2
 controller_switch_timeout: 4.0
 service_result_timeout_ms: 90000
 # Required state sources (the steering encoders) must stay ready this long first.
-ready_hold_time: 0.05
+ready_hold_time: 0.2
 enable_groups:
 - module: swerve_chassis
   mode_group: steering_csp

@@ -42,6 +42,13 @@ canopen:
     steering_encoder_4: hw_canopen:config/eds/BRT-Multi-turn-V1.0.compat.eds
 # Chassis IMU (LPMS-NAV3, can3 node 1): receive-only on the encoder bus; started with chassis_only.
 optional_peripherals:
+# Left battery slot BMS (Golden Phoenix, can0 250k); the field stack has run it since 2026-11-24.
+- name: bms_can0
+  package: periph_bms
+  executable: bms_node
+  config_file: bms_can0.yaml
+  scopes:
+  - advantech_full
 - name: lpms_nav3
   package: periph_imu_lpms
   executable: lpms_nav3_can_node
