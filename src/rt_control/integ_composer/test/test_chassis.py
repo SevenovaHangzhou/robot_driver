@@ -53,6 +53,11 @@ def test_pid_feedback_is_opt_in_and_recorded_with_matching_preflight(shares, tmp
     shutil.copytree(shares["hwcfg_machines"], data)
     shares["hwcfg_machines"] = data
     runtime = tmp_path / "out"
+    deploy_path = data / "units/Alfa_V3-Advantech-01/deployment.yaml"
+    deployment = load_yaml(deploy_path)
+    # The Advantech deployment records by default; compare against the recorder-less layout.
+    assert deployment.pop("runtime_log_recorder") == {"enabled": True, "slots": 2000}
+    deploy_path.write_text(yaml.safe_dump(deployment, sort_keys=False))
     module_path = data / "machines/Alfa_V3/swerve_chassis.yaml"
     module = load_yaml(module_path)
     # The Advantech chassis enables it (Flash-saved layout); compare against the opt-out layout.
@@ -62,8 +67,6 @@ def test_pid_feedback_is_opt_in_and_recorded_with_matching_preflight(shares, tmp
     before = compose(**arguments(shares), runtime_dir=runtime, use_mock_hardware=mock)
     module["spec"]["pid_feedback"] = True
     module_path.write_text(yaml.safe_dump(module, sort_keys=False))
-    deploy_path = data / "units/Alfa_V3-Advantech-01/deployment.yaml"
-    deployment = load_yaml(deploy_path)
     deployment["runtime_log_recorder"] = {"enabled": True, "slots": 2000}
     deploy_path.write_text(yaml.safe_dump(deployment, sort_keys=False))
     after = compose(**arguments(shares), runtime_dir=runtime, use_mock_hardware=mock)

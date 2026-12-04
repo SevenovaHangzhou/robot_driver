@@ -50,11 +50,11 @@ swerve_controller:
     encoder_fault_window: 0.2
     max_update_period: 0.2
     slip_residual_threshold: 1.0
-    # User 2026-11-24 (#333): continuous steering; cosine compensation and 90 deg error gate.
-    # The 5/3 deg hysteresis applies only when align_first is selected at startup.
-    drive_mode: steer_while_driving
+    # User 2026-12-04 (ELECTRI-261): the Advantech release keeps align_first (navigation requires it);
+    # 5 deg engage / 1 deg release hysteresis. Continuous steering (#333) is selected later.
+    drive_mode: align_first
     align_first_threshold: 0.08726646259971647
-    align_first_release: 0.05235987755982988
+    align_first_release: 0.017453292519943295
     alignment_threshold: 1.5707963267948966
     flip_hysteresis: 0.05235987755982989
     # User 2026-12-02 20:25 (ELECTRI-256): 90 -> 45 deg/s and 180 -> 90 deg/s^2 after a wheel
