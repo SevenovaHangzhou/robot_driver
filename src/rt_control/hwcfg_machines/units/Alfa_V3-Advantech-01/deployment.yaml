@@ -40,7 +40,12 @@ canopen:
     steering_encoder_2: hw_canopen:config/eds/BRT-Multi-turn-V1.0.compat.eds
     steering_encoder_3: hw_canopen:config/eds/BRT-Multi-turn-V1.0.compat.eds
     steering_encoder_4: hw_canopen:config/eds/BRT-Multi-turn-V1.0.compat.eds
+# Runtime-LOG 1 kHz recorder (ELECTRI-261): the Advantech field stack has recorded since 2026-11-24.
+runtime_log_recorder:
+  enabled: true
+  slots: 2000
 # Chassis IMU (LPMS-NAV3, can3 node 1): receive-only on the encoder bus; started with chassis_only.
+# The full machine no longer starts it: the IMU was removed on 2026-11-25 (ELECTRI-261).
 optional_peripherals:
 # Left battery slot BMS (Golden Phoenix, can0 250k); the field stack has run it since 2026-11-24.
 - name: bms_can0
@@ -55,7 +60,6 @@ optional_peripherals:
   config_file: lpms_nav3.yaml
   scopes:
   - chassis_only
-  - advantech_full
 # Vacuum pump/valves and pressure (ELECTRI-257); the field stack has run it since 2026-11-27.
 - name: plc_io_modbus
   package: periph_plc_io
