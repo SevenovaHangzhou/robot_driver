@@ -3808,15 +3808,15 @@
   "artifacts": {
     "canonical_urdf": {
       "path": "urdf/robot_alfav3_mobile.urdf",
-      "sha256": "759f04aa0b5c0d8295805c1ccf93de6bf8fdf6f7856faca577a7707a14274399"
+      "sha256": "3bdd99cda9bfac1a1cd706699fd0c8c1a19d3fd4a5f16318e5e7318ace41b810"
     },
     "visual_urdf": {
       "path": "urdf/variants/robot_visual.urdf",
-      "sha256": "80cd35ab8625fa7ce5c4c6240582cc9da2dfd8c83c9e0cb7cad7feb022db9156"
+      "sha256": "ccc00b631aa64da1a33478ea940771c841e64a0264492163dd35d7e7047086d4"
     },
     "collision_urdf": {
       "path": "urdf/variants/robot_collision.urdf",
-      "sha256": "96a219e4a1cc98beffd68d23060b57ef6ab895c9979224fd1678ba6e4eda43a4"
+      "sha256": "123c6fdf03f62980859ee280d2f4f599f9454dd97fe7c82f7654643d82b4cb98"
     },
     "curobo_config": {
       "path": "config/curobo/robot.yaml",

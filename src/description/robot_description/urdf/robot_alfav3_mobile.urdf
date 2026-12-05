@@ -850,7 +850,7 @@
     <parent link="H1_Link" />
     <child link="H2_Link" />
     <axis xyz="0 0 1" />
-    <limit lower="-0.6981317007977318" upper="0.6108652381980153" effort="10" velocity="5" />
+    <limit lower="-0.5235987755982988" upper="0.2617993877991494" effort="10" velocity="5" />
   </joint>
   <joint name="Leye_joint" type="fixed">
     <origin xyz="0.032866151215039996 0.11170756995579989 -0.059999920629089994" rpy="-1.570796326795 -0 0" />

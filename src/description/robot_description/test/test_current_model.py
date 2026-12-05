@@ -88,6 +88,9 @@ def test_complete_github_inventory_and_local_joint_contract():
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
         if j.get('name') in ('chest_camera_left_fixed', 'mid360_joint'):
             continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
+        if j.get('name') == 'H2_joint':
+            for bound in ('lower', 'upper'):
+                original.find('limit').set(bound, j.find('limit').get(bound))
         assert structure(j)==structure(original)
 
 
@@ -226,6 +229,14 @@ def test_ft_sensor_parent_and_mount():
         t=transform(j.find('origin'))
         assert np.allclose(t[:3,3],[0,sign*.0072,0])
         assert np.allclose(t[:3,:3],rotation([sign*np.pi/2,0,0]))
+
+def test_head_travel_bounds():
+    model = ET.parse(ENTRY)
+    for name, degrees in [('H1_joint', [-45, 45]), ('H2_joint', [-30, 15])]:
+        limit = model.find(f"joint[@name='{name}']/limit")
+        np.testing.assert_allclose([float(limit.get(k)) for k in ('lower', 'upper')],
+                                   np.deg2rad(degrees), atol=1e-12, rtol=0)
+
 
 def test_limits_and_inertials():
     m=ET.parse(ENTRY).getroot()
