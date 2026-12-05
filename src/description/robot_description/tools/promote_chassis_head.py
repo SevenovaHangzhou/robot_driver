@@ -42,6 +42,12 @@ def build(root=ROOT):
     camera = model.find("joint[@name='chest_camera_left_fixed']/origin")
     camera.set('xyz', '0.12307381299999839 -0.060004430676224213 0.57658497105791318')
     camera.set('rpy', '3.1415925178954276 -1.2217304761524252 1.2751099420400427e-07')
+    # The command-interface renderer reads the same limits file as the model builder.
+    head_limits = yaml.safe_load((root/'config/joint_limits_alfav3_mobile.yaml').read_text())['joints']
+    for name in ('H1_joint', 'H2_joint'):
+        limit = model.find(f"joint[@name='{name}']/limit")
+        for attr in ('lower', 'upper'):
+            limit.set(attr, str(head_limits[name][f'{attr}_position_rad']))
     for variant in ['canonical','visual','collision']:
         m=deepcopy(model)
         for link in m.findall('link'):
