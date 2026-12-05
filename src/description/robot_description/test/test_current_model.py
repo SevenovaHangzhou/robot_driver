@@ -86,7 +86,7 @@ def test_complete_github_inventory_and_local_joint_contract():
             continue
         if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed'):
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
-        if j.get('name') == 'chest_camera_left_fixed':
+        if j.get('name') in ('chest_camera_left_fixed', 'mid360_joint'):
             continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
         assert structure(j)==structure(original)
 
@@ -99,8 +99,17 @@ def test_head_sensor_follows_original_dynamic_chain():
         for yaw,pitch in ((0,0),(.3,-.2)):
             a=frames(m,{'updown':lift,'H1_joint':yaw,'H2_joint':pitch})
             b=frames(source,{'updown':lift+1.05,'H1_joint':yaw,'H2_joint':pitch})
-            for dest,src in [('H1_Link','H1_Link'),('H2_Link','H2_Link'),('mid360_Link','head_mid360'),('Leye_link','head_camera_left')]:
+            for dest,src in [('H1_Link','H1_Link'),('H2_Link','H2_Link'),('Leye_link','head_camera_left')]:
                 np.testing.assert_allclose(np.linalg.inv(a['base_link'])@a[dest],b[src],atol=1e-7,rtol=0)
+
+
+def test_mid360_to_left_eye_calibration():
+    m = ET.parse(ENTRY).getroot()
+    for pose in ({}, {'updown': -.5, 'H1_joint': .3, 'H2_joint': -.2}):
+        f = frames(m, pose)
+        relative = np.linalg.inv(f['mid360_Link']) @ f['Leye_link']
+        np.testing.assert_allclose(relative[:3, 3], [-.0441, .0488, .0311], atol=1e-8)
+        np.testing.assert_allclose(relative[:3, :3], rotation(np.deg2rad([-.62739871, -20.97007603, 1.1230245])), atol=1e-8)
 
 
 def test_chest_camera_uses_mechanical_arm_carriage_calibration():

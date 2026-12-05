@@ -35,6 +35,10 @@ def build(root=ROOT):
     visuals = apply_visual_352(model, root)
     inertials = apply_inertial_353(model, root)
     # Confirmed mechanical updown_link measurement, expressed in the URDF arm_carriage frame.
+    # 12-01 calibration: H2_T_mid360 = H2_T_left_eye @ inverse(mid360_T_left_eye).
+    lidar = model.find("joint[@name='mid360_joint']/origin")
+    lidar.set('xyz', '0.062014214333454554 0.066689150155830129 -0.010834970764795275')
+    lidar.set('rpy', '-1.5605701801944774 -0.015680667179376107 -0.36617725872285517')
     camera = model.find("joint[@name='chest_camera_left_fixed']/origin")
     camera.set('xyz', '0.12307381299999839 -0.060004430676224213 0.57658497105791318')
     camera.set('rpy', '3.1415925178954276 -1.2217304761524252 1.2751099420400427e-07')
