@@ -138,5 +138,19 @@ TEST(TrajectoryExecutor, ActivatingPreparedPlanDoesNotAcknowledgeRejectedPlan)
   EXPECT_EQ(active.result, CommandResult::rejected);
 }
 
+TEST(TrajectoryExecutor, TrackLimitViolationIsNotReportedAsStopReserveFailure)
+{
+  auto limited = caps();
+  limited.linear_acceleration = 0.05;
+  // The 0.1 m/s ramp exceeds the ordinary limit but fits the unchanged 2 m/s^2 STOP limit.
+  TrajectoryExecutor executor(model(), limited, 0.01);
+  executor.activate({});
+  ASSERT_TRUE(executor.submit(command(executor.epoch())));
+  const auto result = wait_result(executor);
+  EXPECT_EQ(result.result, CommandResult::rejected);
+  EXPECT_EQ(result.reason, RejectReason::limit);
+  EXPECT_EQ(executor.step(3000000000LL, true, true).reference.velocity, BodyVector{});
+}
+
 }  // namespace
 }  // namespace ctrl_swerve::coordinated

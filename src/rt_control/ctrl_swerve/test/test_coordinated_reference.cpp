@@ -546,5 +546,16 @@ TEST(CoordinatedReference, SteeringAccelerationWithoutBrakeMarginRejectsStop)
   EXPECT_FALSE(stopping.stop);
 }
 
+TEST(CoordinatedReference, GenerationCannotUseStopLimitsForOrdinaryAcceleration)
+{
+  auto cap = limits();
+  cap.linear_acceleration = 0.1;
+  const auto model = geometry();
+  const auto built = generate_common_reference(model, seed_for(model, {}), {0.4, 0.0, 0.0},
+    2.0, cap);
+  EXPECT_EQ(built.status, BuildStatus::dynamic_limit);
+  EXPECT_FALSE(built.reference);
+}
+
 }  // namespace
 }  // namespace ctrl_swerve::coordinated

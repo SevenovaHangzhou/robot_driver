@@ -446,6 +446,15 @@ void expect_exported_plan_matches(const TransitionPlan & plan)
     Sample expected, actual;
     ASSERT_TRUE(sample_plan(plan, t, expected));
     ASSERT_TRUE(sample_trajectory(admitted, Phase{t}, actual));
+    const auto cap = limits();
+    EXPECT_LE(std::hypot(actual.acceleration[0], actual.acceleration[1]),
+      cap.linear_acceleration + 1e-8);
+    EXPECT_LE(std::hypot(std::hypot(actual.jerk[0], actual.jerk[1]),
+      std::hypot(0.305, 0.305) * actual.jerk[2]), cap.equivalent_jerk + 1e-8);
+    for (std::size_t i = 0; i < 4; ++i) {
+      EXPECT_LE(std::abs(actual.steering_acceleration[i]), cap.modules[i].steering_acceleration + 1e-8);
+      EXPECT_LE(std::abs(actual.steering_jerk[i]), cap.modules[i].steering_jerk + 1e-8);
+    }
     for (std::size_t k = 0; k < 3; ++k) {
       ASSERT_NEAR(actual.velocity[k], expected.velocity[k], 1e-9) << t;
       ASSERT_NEAR(actual.acceleration[k], expected.acceleration[k], 1e-8) << t;

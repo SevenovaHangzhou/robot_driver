@@ -312,19 +312,14 @@ bool scurve_search(const Geometry & geometry, const Seed & seed, const BodyVecto
   return found;
 }
 
-// A transition that lowers the planar speed is braking: it may use linear_deceleration. Its
-// jerk stays at equivalent_jerk so the stop law keeps its braking_jerk headroom.
-// The S-curve is preferred; the quintic family covers heading changes and moving seeds.
+// Every replacement obeys ordinary TRACK limits, including a lower target speed. Only
+// common-phase STOP uses the separate braking limits; export and driver admission agree.
 bool shortest_motion(const Geometry & geometry, const Seed & seed, const BodyVector & target,
   const Limits & limits, const GovernorOptions & options, Trajectory & output,
   DurationSearch & search) noexcept
 {
-  const bool braking = std::hypot(target[0], target[1]) <
-    std::hypot(seed.velocity[0], seed.velocity[1]);
-  Limits track = limits;
-  if (braking) {track.linear_acceleration = limits.linear_deceleration;}
-  return scurve_search(geometry, seed, target, track, limits, options, output, search) ||
-         quintic_search(geometry, seed, target, track, limits, options, output, search);
+  return scurve_search(geometry, seed, target, limits, limits, options, output, search) ||
+         quintic_search(geometry, seed, target, limits, limits, options, output, search);
 }
 
 bool stationary(const Sample & s) noexcept

@@ -35,6 +35,9 @@ TrajectoryTransport::TrajectoryTransport(
     !positive(timing.stopped_wheel_speed) || !positive(timing.feedback_max_age_s) ||
     !coordinated::valid_limits(coordinated_limits(config)))
   { throw std::invalid_argument("Trajectory timing, stopping observations and finite limits required"); }
+  if (!wheel_jerk_capability_sufficient(config)) {
+    throw std::invalid_argument("Trajectory limits exceed the finite max_wheel_jerk capability");
+  }
   geometry_ = coordinated_geometry(config);
   limits_ = coordinated_limits(config);
   auto & capability = base_state_.configuration;

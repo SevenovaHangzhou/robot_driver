@@ -161,7 +161,7 @@ NavigationFeedback::NavigationFeedback(const rclcpp_lifecycle::LifecycleNode::Sh
 
 void NavigationFeedback::publish(
   const ExecutionSnapshot & snapshot, const rclcpp::Time & stamp, double dt, bool enabled,
-  bool ready, bool request_fresh, ControlStatus status,
+  bool ready, bool measurements_ready, bool request_fresh, ControlStatus status,
   const std::array<double, 4> & observed_steering_rates)
 {
   enabled_.store(enabled);
@@ -193,7 +193,7 @@ void NavigationFeedback::publish(
     const auto unavailable = std::numeric_limits<double>::quiet_NaN();
     for (std::size_t i = 0; i < 4; ++i) {
       const auto & module = snapshot.modules[i];
-      const bool valid = enabled && ready && snapshot.feedback_valid && module.ready;
+      const bool valid = enabled && measurements_ready && snapshot.feedback_valid && module.ready;
       message.position[2 * i] = valid ? module.steering_encoder : unavailable;
       message.position[2 * i + 1] = valid ? module.wheel_position : unavailable;
       message.velocity[2 * i] = valid ? observed_steering_rates[i] : unavailable;

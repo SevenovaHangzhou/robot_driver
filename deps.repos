@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # robot_interfaces main after #27 (FollowMPPI compatibility correction).
-    version: 76082540f9642c1c7e7b86e16f9b7902ce93da64
+    # Published feature-branch baseline for offline integration; not a main release.
+    version: d9bdf9de22de281fc44f5a324e94095500d56f61
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git

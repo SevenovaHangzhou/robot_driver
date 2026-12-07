@@ -107,6 +107,7 @@ vendor_path: src/vendor/robot_interfaces
 vendored_packages:
   - robot_rt_control_interfaces
   - robot_system_interfaces
+  - robot_navigation_interfaces
   - robot_interfaces_qos
 """
         self.assertEqual(
@@ -126,6 +127,11 @@ vendored_packages:
         without_qos = source_lock.replace("  - robot_interfaces_qos\n", "")
         self.assert_has(
             repository_gate.check_robot_interfaces_pin(deps, without_qos),
+            "vendored_packages must list exactly",
+        )
+        without_navigation = source_lock.replace("  - robot_navigation_interfaces\n", "")
+        self.assert_has(
+            repository_gate.check_robot_interfaces_pin(deps, without_navigation),
             "vendored_packages must list exactly",
         )
 
@@ -537,6 +543,7 @@ vendor_path: src/vendor/robot_interfaces
 vendored_packages:
   - robot_rt_control_interfaces
   - robot_system_interfaces
+  - robot_navigation_interfaces
   - robot_interfaces_qos
 """,
             "tools/example.py": "print('ok')\n",

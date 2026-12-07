@@ -20,6 +20,7 @@ struct CoreConfig
   std::array<double, 4> steering_limit_tolerance{};
   double max_linear_speed{0.0}, max_angular_speed{0.0}, max_wheel_speed{0.0};
   double max_wheel_acceleration{0.0}, velocity_deadband{0.0};
+  double max_wheel_jerk{0.0};  // Required for either coordinated command mode.
   double max_encoder_difference{0.0}, max_update_period{0.0};
   double slip_residual_threshold{0.0};
   // External encoder monitor: invalid, out of range or > max_encoder_difference from the
@@ -171,5 +172,7 @@ private:
 // and the body plus per-module motion limits. Shared by every coordinated command path.
 coordinated::Geometry coordinated_geometry(const CoreConfig & config);
 coordinated::Limits coordinated_limits(const CoreConfig & config);
+// Sufficient signed-wheel jerk bound, including the larger STOP derivatives.
+[[nodiscard]] bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept;
 }  // namespace ctrl_swerve
 #endif  // CTRL_SWERVE__CONTROL_CORE_HPP_

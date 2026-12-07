@@ -72,9 +72,10 @@ class NavigationFeedback final
 {
 public:
   explicit NavigationFeedback(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node);
+  // ready belongs to the legacy velocity contract; measurements_ready is mode-independent.
   void publish(
     const ExecutionSnapshot & snapshot, const rclcpp::Time & stamp, double dt, bool enabled,
-    bool ready, bool request_fresh, ControlStatus status,
+    bool ready, bool measurements_ready, bool request_fresh, ControlStatus status,
     const std::array<double, 4> & observed_steering_rates);
 
 private:

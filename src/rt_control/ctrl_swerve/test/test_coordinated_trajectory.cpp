@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -206,13 +207,81 @@ TEST(CoordinatedTrajectory, RejectsInsufficientReserveAndDynamicOrSteeringLimits
   request = curved_request();
   auto cap = limits();
   cap.linear_speed = 0.1;
-  EXPECT_EQ(admit_trajectory(geometry(), request, cap, output), BuildStatus::outside_stop_domain);
+  EXPECT_EQ(admit_trajectory(geometry(), request, cap, output), BuildStatus::dynamic_limit);
   cap = limits();
   cap.modules[0].steering_speed = 0.001;
-  EXPECT_EQ(admit_trajectory(geometry(), request, cap, output), BuildStatus::outside_stop_domain);
+  EXPECT_EQ(admit_trajectory(geometry(), request, cap, output), BuildStatus::dynamic_limit);
   auto model = geometry();
   model.steering[0].maximum_rad = 0.02;
   EXPECT_EQ(admit_trajectory(model, request, limits(), output), BuildStatus::steering_limit);
+}
+
+TEST(CoordinatedTrajectory, OrdinarySegmentsCannotBorrowStopDerivativeLimits)
+{
+  for (int violation = 0; violation < 4; ++violation) {
+    SCOPED_TRACE(violation);
+    auto cap = limits();
+    cap.linear_deceleration = 1.0;
+    PolynomialSegment segment{};
+    segment.duration_s = 1.0;
+    if (violation < 2) {
+      segment.velocity_coefficients[0][0] = 0.2;
+      if (violation == 0) {
+        cap.linear_acceleration = 0.1;
+        segment.velocity_coefficients[0][1] = 0.2;
+      } else {
+        cap.equivalent_jerk = 0.1;
+        segment.velocity_coefficients[0][2] = 0.1;
+      }
+    } else {
+      segment.kind = PolynomialSegment::Kind::steer;
+      for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+        segment.steering_angle[i] = 0.1;
+        segment.steering_coefficients[i][0] = 0.1;
+        if (violation == 2) {
+          cap.modules[i].steering_acceleration = 0.1;
+          segment.steering_coefficients[i][2] = 0.1;
+          segment.steering_acceleration[i] = 0.2;
+        } else {
+          cap.modules[i].steering_jerk = 0.3;
+          segment.steering_coefficients[i][3] = 0.1;
+        }
+      }
+    }
+    Reference output;
+    output.duration_s = 123.0;
+    EXPECT_EQ(admit_polynomial_reference(geometry(), segment, cap, output),
+      BuildStatus::dynamic_limit);
+    EXPECT_EQ(output.duration_s, 123.0);
+    // It is geometrically valid and stoppable under the larger braking capability. That
+    // capability must never authorize the same derivatives during ordinary TRACK.
+    ASSERT_EQ(admit_polynomial_reference(geometry(), segment, braking_limits(cap), output),
+      BuildStatus::ready);
+    EXPECT_TRUE(conservative_stop_duration(output.envelope, cap));
+  }
+}
+
+TEST(CoordinatedTrajectory, StopStillUsesIndependentDeceleration)
+{
+  auto cap = limits();
+  cap.linear_acceleration = 0.1;
+  cap.linear_deceleration = 1.0;
+  PolynomialSegment cruise{};
+  cruise.duration_s = 5.0;
+  cruise.velocity_coefficients[0][0] = 0.4;
+  Reference reference;
+  ASSERT_EQ(admit_polynomial_reference(geometry(), cruise, cap, reference), BuildStatus::ready);
+  const auto stopping = begin_stop(reference, 0.0, cap);
+  ASSERT_TRUE(stopping.stop);
+  double peak = 0.0;
+  for (int k = 0; k <= 100; ++k) {
+    Sample sample;
+    ASSERT_TRUE(sample_stop(reference, *stopping.stop, stopping.stop->duration_s * k / 100.0,
+      sample));
+    peak = std::max(peak, std::abs(sample.acceleration[0]));
+  }
+  EXPECT_GT(peak, cap.linear_acceleration);
+  EXPECT_LE(peak, cap.linear_deceleration + 1e-10);
 }
 
 TEST(CoordinatedTrajectory, StopsAcrossSeamWithOnePhaseAndTrueTerminalRest)

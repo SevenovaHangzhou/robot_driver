@@ -24,6 +24,8 @@ bool valid_absolute_bounds(const std::array<double, N> & values) noexcept
   return true;
 }
 
+}  // namespace
+
 bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexcept
 {
   if (!valid_limits(limits) || !valid_absolute_bounds(bounds.planar) ||
@@ -55,6 +57,9 @@ bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexc
   }
   return true;
 }
+
+namespace
+{
 
 // Intersect a*y^2 + b*y <= c with the admitted positive reciprocal duration.
 // Scaling and the rationalized positive root avoid squared coefficients and cancellation.

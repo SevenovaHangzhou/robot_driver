@@ -671,7 +671,11 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
     {"max_steering_braking_jerk", 20.0},
     {"trajectory_clock_synchronized", true}, {"trajectory_clock_error_bound_s", 0.001},
     {"trajectory_handoff_lead_s", 0.02}, {"trajectory_clock_jump_tolerance_s", 0.1},
-    {"trajectory_stopped_steering_rate", 0.1}});
+    {"trajectory_stopped_steering_rate", 0.1}, {"max_wheel_jerk", 0.0}});
+  EXPECT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::ERROR);
+  ASSERT_TRUE(controller.get_node()->set_parameter({"max_wheel_jerk", 5.0}).successful);
+  EXPECT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::ERROR);
+  ASSERT_TRUE(controller.get_node()->set_parameter({"max_wheel_jerk", 20.0}).successful);
   ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
   bind();
   ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
@@ -679,6 +683,32 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
   auto subscription = client->create_subscription<State>(
     "/rt/base/trajectory/state", robot_interfaces_qos::rolling_state(),
     [&](State::SharedPtr message) { latest = message; });
+  sensor_msgs::msg::JointState::SharedPtr joints;
+  std_msgs::msg::Float64MultiArray::SharedPtr legacy;
+  auto joint_subscription = client->create_subscription<sensor_msgs::msg::JointState>(
+    "/rt_control/chassis/joint_states", rclcpp::SensorDataQoS(),
+    [&](sensor_msgs::msg::JointState::SharedPtr message) {joints = message;});
+  auto legacy_subscription = client->create_subscription<std_msgs::msg::Float64MultiArray>(
+    "/rt/base/execution_state", rclcpp::SensorDataQoS(),
+    [&](std_msgs::msg::Float64MultiArray::SharedPtr message) {legacy = message;});
+  // Repeated zero-age samples cannot manufacture a steering rate on activation, but valid
+  // measured angles and wheel positions must not inherit the legacy interface's ready=false.
+  spin_until([&]() {
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+    return joints && legacy && latest;
+  });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_EQ(legacy->data[ctrl_swerve::ExecutionStateWire::Ready], 0.0);
+  EXPECT_FALSE(latest->measured_stopped);
+  EXPECT_FALSE(latest->command_ready);
+  EXPECT_EQ(joints->header.frame_id, "base_footprint");
+  for (std::size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(joints->name[2 * i], "module_" + std::to_string(i + 1) + "_steering");
+    EXPECT_TRUE(std::isfinite(joints->position[2 * i]));
+    EXPECT_TRUE(std::isfinite(joints->position[2 * i + 1]));
+    EXPECT_TRUE(std::isnan(joints->velocity[2 * i]));
+    EXPECT_EQ(joints->velocity[2 * i + 1], 0.0);
+  }
   auto sender = client->create_publisher<Command>(
     "/rt/base/trajectory/command", robot_interfaces_qos::control());
   unsigned ticks = 0;
@@ -691,8 +721,19 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
   };
   spin_until([&]() {
     tick();
-    return latest && latest->command_ready && sender->get_subscription_count() == 1;
+    return latest && latest->command_ready && sender->get_subscription_count() == 1 && joints &&
+      std::all_of(joints->velocity.begin(), joints->velocity.end(),
+        [](double value) {return std::isfinite(value);});
   });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_EQ(legacy->data[ctrl_swerve::ExecutionStateWire::Ready], 0.0);
+  EXPECT_TRUE(latest->measured_stopped);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_wheel_speed[0], 2.0);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_linear_deceleration, 1.0);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_braking_jerk, 4.0);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_centripetal_acceleration, 10.0);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_steering_braking_acceleration[0], 20.0);
+  EXPECT_DOUBLE_EQ(latest->configuration.max_steering_braking_jerk[0], 20.0);
   Command request;
   request.operation = Command::REPLACE;
   request.activation_session = latest->activation_session;
@@ -728,6 +769,30 @@ TEST_F(SwerveControllerTest, TypedTrajectoryPreservesTimingAndStopFencesOldComma
   spin_until([&]() { tick(); return latest && latest->reason == State::REASON_EPOCH; });
   spin_until([&]() { tick(); return latest && latest->phase == State::HOLDING; });
   for (std::size_t i = 0; i < 4; ++i) { EXPECT_DOUBLE_EQ(commands[2 * i + 1], 0.0); }
+  // Invalid feedback must still invalidate joints and stop evidence in trajectory mode.
+  joints.reset();
+  state("e0/feedback_age_ms", 10000.0);
+  spin_until([&]() {
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+    return joints && latest && !latest->measured_stopped && !latest->command_ready;
+  });
+  ASSERT_FALSE(HasFatalFailure());
+  for (double value : joints->velocity) {EXPECT_TRUE(std::isnan(value));}
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  joints.reset();
+  spin_until([&]() {return joints != nullptr;});
+  ASSERT_FALSE(HasFatalFailure());
+  for (double value : joints->position) {EXPECT_TRUE(std::isnan(value));}
+  state("e0/feedback_age_ms", 0.0);
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  joints.reset();
+  spin_until([&]() {
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+    return joints && std::isfinite(joints->position[0]);
+  });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(std::isnan(joints->velocity[0]));
 }
 
 TEST_F(SwerveControllerTest, GovernedTwistSteersAllWheelsBeforeRollingAndStopsWhenStale)

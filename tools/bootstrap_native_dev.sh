@@ -17,6 +17,7 @@ readonly build_base install_base log_base vendor_root
 readonly -a runtime_packages=(
   robot_rt_control_interfaces
   robot_system_interfaces
+  robot_navigation_interfaces
   robot_interfaces_qos
   periph_bms
   periph_imu_lpms
@@ -153,6 +154,8 @@ verify_vendor_heads()
     fail "robot_interfaces vendor is missing robot_rt_control_interfaces"
   [[ -d "${workspace_root}/src/vendor/robot_interfaces/robot_system_interfaces" ]] ||
     fail "robot_interfaces vendor is missing robot_system_interfaces"
+  [[ -d "${workspace_root}/src/vendor/robot_interfaces/robot_navigation_interfaces" ]] ||
+    fail "robot_interfaces vendor is missing robot_navigation_interfaces"
   [[ -d "${workspace_root}/src/vendor/robot_interfaces/qos" ]] ||
     fail "robot_interfaces vendor is missing robot_interfaces_qos"
 }

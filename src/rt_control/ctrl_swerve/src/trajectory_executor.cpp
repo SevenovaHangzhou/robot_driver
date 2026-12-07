@@ -186,7 +186,8 @@ const ExecutorState & TrajectoryExecutor::step(
     else if (command.base_sequence != state_.active_sequence) { reason = RejectReason::base_changed; }
     else if (slot.admission != BuildStatus::ready) {
       reason = slot.admission == BuildStatus::outside_stop_domain ? RejectReason::stop_reserve :
-        slot.admission == BuildStatus::steering_limit ? RejectReason::limit : RejectReason::geometry;
+        (slot.admission == BuildStatus::steering_limit ||
+        slot.admission == BuildStatus::dynamic_limit) ? RejectReason::limit : RejectReason::geometry;
     }
     if (command.epoch == state_.epoch) {
       state_.last_consumed_sequence = std::max(state_.last_consumed_sequence, command.sequence);

@@ -91,7 +91,7 @@ protected:
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     do {
       publisher->publish(
-        core.execution_snapshot(), stamp, 0.01, enabled, ready, false,
+        core.execution_snapshot(), stamp, 0.01, enabled, ready, core.execution_snapshot().ready, false,
         core.execution_snapshot().status, rates);
       executor.spin_some();
       if (
@@ -164,6 +164,14 @@ TEST_F(NavigationConsumerTest, NewTrajectoryModeCannotAdvertiseLegacyPredictorRe
   std::string reason;
   EXPECT_FALSE(nav::decodeExecutionState(
     state->data, node->now().seconds(), ids, limits, decoded, reason));
+  ASSERT_TRUE(joints);
+  for (double position : joints->position) {EXPECT_TRUE(std::isfinite(position));}
+  EXPECT_TRUE(std::isnan(joints->velocity[0]));  // first observation is not stop evidence
+  observe(0.0, 3.5, 10.003);
+  deliver(observe(0.0, 0.5, 10.004), true, false);
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_EQ(state->data[W::Ready], 0.0);
+  EXPECT_TRUE(stopped(reason)) << reason;
 }
 
 TEST_F(NavigationConsumerTest, RealStoppedCheckRequiresTwoFreshEncoderObservations)

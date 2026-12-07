@@ -107,8 +107,24 @@ Trajectory mode requires finite dynamic limits and explicit
 `trajectory_clock_jump_tolerance_s`, `trajectory_stopped_steering_rate` and
 `trajectory_clock_synchronized`. Unconfirmed synchronization forbids REPLACE, not STOP.
 Effective immutable geometry and limits are published with the typed execution state.
-The old 91-field predictor output is marked not ready in this mode; do not interpret
-it as a compatible trajectory snapshot.
+The old 91-field predictor output is marked not ready in trajectory/governed modes; do not
+interpret it as a compatible trajectory snapshot. Measured joint feedback has a separate
+mode-independent health condition: healthy trajectory mode publishes measured positions and
+wheel rates, while steering rates remain NaN until two distinct fresh encoder observations.
+Fault, deactivation and invalid feedback never manufacture stopped evidence.
+
+The `chassis_trajectory` physical profile and scope select `swerve_trajectory_controller`
+through the normal composer/bringup path, using the selected unit calibration. The existing
+velocity profiles are unchanged. A single YAML parameter source explicitly overlays
+`config/trajectory.draft.yaml` on the base policy; duplicate keys from different sources
+remain errors. The candidate starts with `trajectory_clock_synchronized=false`: verify clocks
+and calibration before confirming synchronization, regenerating the artifact and activating.
+The runtime consumes the generated `controllers.yaml`, not a draft file.
+
+Ordinary TRACK derivatives are checked before the independent STOP reserve. Motion and STEER
+segments exceeding ordinary bounds return `REASON_LIMIT`, even when the braking capability
+could support them. STOP retains its separate acceleration/jerk limits. Both coordinated
+modes require a positive finite `max_wheel_jerk` and the same sufficient capability check.
 
 Segments are `MOTION` (body-twist polynomials) or `STEER` (user 2026-12-03): all body
 coefficients zero and one angle polynomial per module, so synchronized in-place steering
@@ -172,18 +188,17 @@ equal plans, so a predictor can call the same functions.
   (`Trajectory::remaining`), so a stop from the hold is much shorter than the cap.
 - Requested twists are scaled uniformly (direction and path curvature kept) into the speed,
   yaw-rate, wheel-speed and centripetal bounds by `feasible_target`, 1e-4 inside each bound
-  so the interval enclosure can certify the result. Navigation is never refused for asking
-  too much; it gets the slower twist on the same path.
-- Ground-frame acceleration has two parts. The body-frame derivative U' is bounded by
-  `max_linear_acceleration`, or by `max_linear_deceleration` for a transition that lowers
-  the planar speed and for every stop. The centripetal part |ω|·|v| is bounded by
-  `max_centripetal_acceleration` over every bounding piece, so a slowing turn is not charged
-  its peak speed times its peak yaw rate. Trajectory mode uses the same stop rule; its
-  transmitted segments are still admitted against `max_linear_acceleration`.
+  so the interval enclosure can certify the result. Scaling removes excessive target speed;
+  geometry, ordinary derivative limits and stopping reserve can still reject a transition.
+- Ground-frame acceleration has two parts. Every ordinary replacement, including a lower
+  target speed, bounds the body-frame derivative U' by `max_linear_acceleration`. Only the
+  common-phase STOP uses `max_linear_deceleration`. The centripetal part |ω|·|v| is bounded
+  by `max_centripetal_acceleration` over every bounding piece. These are separate bounds,
+  not a certificate for the combined ground-frame acceleration or tipping stability.
 - There is no per-wheel jerk bound in the envelope. Configuration proves it instead:
   √2·max(`max_body_jerk`, `max_braking_jerk`) + (max(acceleration, deceleration) +
   R·`max_angular_acceleration`)·`max_steering_slew` must not exceed `max_wheel_jerk`, or
-  governed mode is rejected.
+  either governed or trajectory mode is rejected (zero is not an unlimited default).
 - `governor_handoff_lead_s` has no default. It must exceed the worst planning time on
   the target machine. Diagnostics report `governor_last_plan_ms`/`governor_max_plan_ms`.
 - `config/governed.draft.yaml` holds the governed profile (user 2026-12-02/03): 1.2 m/s,
@@ -191,8 +206,9 @@ equal plans, so a predictor can call the same functions.
   deceleration, 1.0 rad/s², 0.5 m/s² centripetal, 1.0 m/s³ jerk, 2.0 m/s³ braking jerk,
   steering 60°/s, 180°/s², 450°/s³ with 270°/s² / 900°/s³ steering braking. The steering
   braking values exceed the operator caps and the verified 500°/s³; bench-verify steering
-  tracking during a stop first. Measured on an Intel Core Ultra 9 275HX (time to target;
-  one plan):
+  tracking during a stop first. The following historical measurements were taken on an Intel
+  Core Ultra 9 275HX before the 2026-12-07 ordinary TRACK admission fix; they are not current
+  timing guarantees (especially for lower-speed replacements).
 
   | Case | To target | Plan |
   |---|---|---|

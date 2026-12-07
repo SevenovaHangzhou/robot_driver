@@ -85,7 +85,7 @@ struct TransitionPlan
 [[nodiscard]] BodyVector feasible_target(
   const Geometry & geometry, const Limits & limits, const BodyVector & requested) noexcept;
 
-// Transitions that lower the planar speed may use linear_deceleration; every stop uses
+// Every exported replacement uses ordinary TRACK limits. Only a common-phase stop uses
 // braking_limits() (linear_deceleration and braking_jerk).
 // Plan from an active motion chain sampled at phase_s (clamped by the caller into
 // [0, active.track_end_s]). A1 compares the direct transition with stop-steer-restart and keeps

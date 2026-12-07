@@ -699,4 +699,18 @@ coordinated::Limits coordinated_limits(const CoreConfig & config)
   }
   return limits;
 }
+
+bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept
+{
+  if (!positive(config.max_wheel_jerk)) {return false;}
+  const double jerk = std::sqrt(2.0) * std::max(config.max_body_jerk, config.max_braking_jerk);
+  for (const auto & location : config.locations) {
+    const double acceleration =
+      std::max(config.max_linear_acceleration, config.max_linear_deceleration) +
+      std::hypot(location.x, location.y) * config.max_angular_acceleration;
+    const double bound = jerk + acceleration * config.setpoint.maximum_steering_slew_radps;
+    if (!std::isfinite(bound) || bound > config.max_wheel_jerk) {return false;}
+  }
+  return true;
+}
 }  // namespace ctrl_swerve

@@ -104,6 +104,9 @@ struct ReferenceBounds
   double centripetal{0.0};
 };
 
+// Ordinary TRACK admission, independent of the larger limits reserved for STOP.
+[[nodiscard]] bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexcept;
+
 namespace detail
 {
 struct WheelChart
@@ -150,7 +153,8 @@ enum class BuildStatus
   needs_reorientation,
   steering_limit,
   unresolved_bounds,
-  outside_stop_domain
+  outside_stop_domain,
+  dynamic_limit
 };
 
 struct BuildResult

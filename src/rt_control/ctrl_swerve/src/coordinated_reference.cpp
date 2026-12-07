@@ -632,6 +632,9 @@ BuildResult generate_common_reference(
       return {BuildStatus::steering_limit, std::nullopt};
     }
   }
+  if (!track_admitted(reference.envelope, limits)) {
+    return {BuildStatus::dynamic_limit, std::nullopt};
+  }
   const auto stopping = conservative_stop_duration(reference.envelope, limits);
   if (!stopping || !std::isfinite(*stopping) || *stopping < 0.0) {
     return {BuildStatus::outside_stop_domain, std::nullopt};
@@ -723,6 +726,9 @@ BuildStatus admit_polynomial_reference(
     {
       return BuildStatus::steering_limit;
     }
+  }
+  if (!track_admitted(reference.envelope, limits)) {
+    return BuildStatus::dynamic_limit;
   }
   if (!conservative_stop_duration(reference.envelope, limits)) {
     return BuildStatus::outside_stop_domain;

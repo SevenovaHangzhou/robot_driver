@@ -155,6 +155,15 @@ profiles:
     pending_facts:
     - physical EtherCAT ring layout for the chassis bench
     - active suspension drive position and mechanical commissioning facts
+  chassis_trajectory:
+    status: draft
+    modules: [swerve_chassis, swerve_encoders]
+    hardware_options:
+      force_sensors: [none]
+    allowed_scopes: [chassis_trajectory]
+    pending_facts:
+    - undeployed trajectory candidate; verify same-host clock error before configure and activation
+    - verify unit steering zero, geometry and stop tracking before any authorized motion
   head_only:
     status: draft
     modules:

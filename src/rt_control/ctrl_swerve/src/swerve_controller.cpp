@@ -231,6 +231,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     config_.max_angular_speed = number("max_angular_speed");
     config_.max_wheel_speed = number("max_wheel_speed");
     config_.max_wheel_acceleration = number("max_wheel_acceleration");
+    config_.max_wheel_jerk = number("max_wheel_jerk");
     config_.velocity_deadband = number("velocity_deadband");
     config_.max_encoder_difference = number("max_encoder_difference");
     config_.encoder_fault_window = number("encoder_fault_window");
@@ -653,7 +654,7 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
     core_->deactivate();
     if (navigation_feedback_) {
       navigation_feedback_->publish(
-        core_->execution_snapshot(), get_node()->now(), 0.02, false, false, false,
+        core_->execution_snapshot(), get_node()->now(), 0.02, false, false, false, false,
         ControlStatus::inactive, observed_steering_rates_);
     }
   }
@@ -792,7 +793,7 @@ controller_interface::return_type SwerveController::update(
     track_fault(ControlStatus::feedback_fault, feedback, now);
     reset_steering_observations();
     navigation_feedback_->publish(
-      core_->execution_snapshot(), time, 0.02, true, false, false, ControlStatus::feedback_fault,
+      core_->execution_snapshot(), time, 0.02, true, false, false, false, ControlStatus::feedback_fault,
       observed_steering_rates_);
     return controller_interface::return_type::ERROR;
   }
@@ -813,7 +814,7 @@ controller_interface::return_type SwerveController::update(
     track_fault(ControlStatus::steering_limit, feedback, now);
     reset_steering_observations();
     navigation_feedback_->publish(
-      core_->execution_snapshot(), time, 0.02, true, false, false, ControlStatus::steering_limit,
+      core_->execution_snapshot(), time, 0.02, true, false, false, false, ControlStatus::steering_limit,
       observed_steering_rates_);
     return controller_interface::return_type::ERROR;
   }
@@ -826,7 +827,8 @@ controller_interface::return_type SwerveController::update(
   }
   navigation_feedback_->publish(
     core_->execution_snapshot(), time, dt, true,
-    ready_.load() && !fault_latched_.load() && !trajectory_mode_,
+    ready_.load() && !fault_latched_.load() && !trajectory_mode_ && !governed_mode_,
+    ready_.load() && !fault_latched_.load(),
     request_fresh && !fault_latched_.load(), last_output_.status, observed_steering_rates_);
   if (trajectory_transport_) {
     trajectory_transport_->publish(
