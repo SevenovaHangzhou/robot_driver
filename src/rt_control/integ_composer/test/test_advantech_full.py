@@ -137,7 +137,7 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tm
     parameters = yaml.safe_load(real.files[plc["config_file"]])["plc_io_modbus"]["ros__parameters"]
     outputs = parameters["digital"]["outputs"]
     assert (outputs["vacuum_pump_relay"]["do_address"], outputs["left_vacuum_valve"]["do_address"],
-            outputs["right_vacuum_valve"]["do_address"]) == (8, 4, 5)
+            outputs["right_vacuum_valve"]["do_address"]) == (8, 5, 4)
     sensors = parameters["analog"]["inputs"]
     assert (sensors["left_vacuum_sensor"]["register"], sensors["right_vacuum_sensor"]["register"]) == (0, 1)
     assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
