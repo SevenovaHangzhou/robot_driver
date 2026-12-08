@@ -279,3 +279,4 @@
 | 2026-11-22 | chassis-control | [舵轮默认改为连续模式](docs/areas/control/records/2026-11-22-swerve-continuous-default.md) | UNVERIFIED：`drive_mode` 默认 `steer_while_driving`；实机未测 |
 | 2026-11-22 | hw-config | [研华舵轮编码器对应与轮组坐标更正](docs/areas/hw-config/records/2026-11-22-advantech-swerve-module-map.md) | PARTIAL（T2）：逐轮手转读回发现外置编码器对应错误（节点 14/12/11/13），坐标改为 Robot Model，零点按正确配对重算；部署后读回与旋转方向未验 |
 | 2026-11-22 | control | [同毅升降急停改发 0x0005](docs/areas/control/records/2026-11-22-lift-emergency-disable-voltage.md) | PARTIAL：故障停机后升降停在 0x8637；改为急停对升降发 0x0005；单元与组合测试通过，实机故障停机未测 |
+| 2026-12-08 | platform | [研华固定 timer_migration=0](docs/areas/platform/records/2026-12-08-advantech-timer-migration.md) | PARTIAL（T2）：为 0 时 RT 唤醒回到 CPU6、导航启动最长睡眠 1.318→0.980 ms；sysctl.d 安装后重启未复查 |
