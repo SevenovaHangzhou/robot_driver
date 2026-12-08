@@ -40,8 +40,9 @@ colcon build --symlink-install --packages-select robot_description
 先导入 `deps.repos`，再构建公共 vendor 包、`rt_control_interfaces` 与全部本域消费者，并全仓搜索旧名称：
 
 当前 `deps.repos` 与 `src/interfaces/source-lock.yaml` 固定的
-`d9bdf9de22de281fc44f5a324e94095500d56f61` 是已推送功能分支的离线集成基线，
-不是 `robot_interfaces` main 的正式发布；保留契约版本 `1.0.0`。
+`8cffff7de9b0bdea826f81c0d9def06ad4326abc` 是接口分支
+`feature/swerve-trajectory-integration` 的离线集成基线，不是 main 的正式发布。
+`source-lock.yaml` 的契约版本为 `2.0.0`，与该提交的 `contract/endpoints.yaml` 一致。
 正式接口评审和部署仍须人工完成。公共依赖仅引入 `robot_navigation_interfaces`，
 不引入 navigation 域内部接口。
 

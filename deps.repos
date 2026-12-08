@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Published feature-branch baseline for offline integration; not a main release.
-    version: d9bdf9de22de281fc44f5a324e94095500d56f61
+    # feature/swerve-trajectory-integration; reviewed offline baseline, not a main release.
+    version: 8cffff7de9b0bdea826f81c0d9def06ad4326abc
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git
