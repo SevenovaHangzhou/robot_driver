@@ -276,6 +276,11 @@ public:
     return controller.positionGuardAllows(candidate);
   }
 
+  static std::array<double, kAxisCount> correction(const RollingTrajectoryController & controller)
+  {
+    return controller.rt_correction_;
+  }
+
   static void consumePendingTrajectory(RollingTrajectoryController & controller)
   {
     EXPECT_EQ(
@@ -743,6 +748,57 @@ TEST_F(ControllerBatchTest, PositionGuardRejectsAStopOutsideTheMargin)
   EXPECT_FALSE(Peer::positionGuardAllows(*controller_, candidate));
   candidate.velocities[0] = 0.1;
   EXPECT_TRUE(Peer::positionGuardAllows(*controller_, candidate));
+
+  std::array<double, kAxisCount> correction{};
+  correction[0] = 0.18;
+  controller_->setJointCorrection(correction);
+  candidate.positions[0] = 9.8;
+  candidate.velocities[0] = 0.5;
+  EXPECT_FALSE(Peer::positionGuardAllows(*controller_, candidate));
+  correction[0] = 0.0;
+  controller_->setJointCorrection(correction);
+  EXPECT_TRUE(Peer::positionGuardAllows(*controller_, candidate));
+}
+
+TEST_F(ControllerBatchTest, JointCorrectionAddsAtTheSingleCommandPoint)
+{
+  const std::array<double, kAxisCount> hold = command_positions_;
+  std::array<double, kAxisCount> correction{};
+  correction[0] = 0.1;
+  controller_->setJointCorrection(correction);
+
+  const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
+  Peer::submit(*controller_, move(1U, start, 0.4, 0.0));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  ASSERT_EQ(update(start), controller_interface::return_type::OK);
+  controller_->setJointCorrection(correction);
+  (void)run(start + rclcpp::Duration::from_nanoseconds(kCycleNs), 19U);
+  EXPECT_NEAR(command_positions_[0], hold[0] + 0.1, 1.0e-12);
+  EXPECT_NEAR(command_positions_[1], hold[1], 1.0e-12);
+}
+
+TEST_F(ControllerBatchTest, StopFreezesTheJointCorrection)
+{
+  std::array<double, kAxisCount> correction{};
+  correction[0] = 0.1;
+  controller_->setJointCorrection(correction);
+
+  const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
+  Batch batch = move(1U, start, 0.2, 0.05);
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    batch.points[1].velocities[axis] = 0.5;
+  }
+  Peer::submit(*controller_, batch);
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  ASSERT_EQ(update(start), controller_interface::return_type::OK);
+  controller_->setJointCorrection(correction);
+  run(start + rclcpp::Duration::from_nanoseconds(kCycleNs), 149U);
+  ASSERT_EQ(Peer::state(*controller_).stop_reason, State::STOP_BUFFER_END);
+
+  std::array<double, kAxisCount> replacement{};
+  replacement[0] = 1.0;
+  controller_->setJointCorrection(replacement);
+  EXPECT_DOUBLE_EQ(Peer::correction(*controller_)[0], 0.1);
 }
 
 TEST_F(ControllerBatchTest, HomeCameraReplayCompletesWithoutStopping)

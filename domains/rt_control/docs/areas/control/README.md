@@ -30,6 +30,7 @@
 | control-20261210-01 | Rolling 固定 15 轴（含 updown）；升降用模型限位且位置余量 0，臂 0.05 rad；预采样队列不进主线 | [Rolling 15 轴](records/2026-12-10-rolling-15-axis.md) | PARTIAL（T0；本机单元/组合测试通过，实机未验） |
 | control-20261210-02 | Rolling 停车参数:臂/升降减速度、加加速度、arms/lift 分组、2 ms 低水位保护;本 PR 未接线 | [Rolling 停车参数](records/2026-12-10-rolling-stop-limits.md) | PARTIAL(T0;本机单元/组合测试通过,实机未验) |
 | control-20261210-03 | Rolling 本地 jerk-limited 停车、每拍位置守卫、低水位;接收不再做停车可行性 | [Rolling 本地停车](records/2026-12-10-rolling-local-stop.md) | PARTIAL(T0;本机单元/实批回放/IPC mock 通过,实机未验) |
+| control-20261210-04 | Rolling 修正量接口 q_cmd=q_ref+Δq;单一写出点;停车检查用总命令;停车后冻结 | [Rolling 修正量](records/2026-12-10-rolling-correction.md) | PARTIAL(T0;本机单元通过,力控/Mock/实机未验) |
 | control-20261210-05 | 研华 Rolling 手臂位置余量 0.05 rad 改为 0，与 JTC 同限位；取代 11-05 的 0.05 rad 约定 | [Rolling 余量归零](records/2026-12-10-rolling-margin-zero.md) | PARTIAL（T3；研华现场按此运行 Rolling，用户确认测试通过） |
 | integration-20261014-03#F1–F4 | 控制包只依赖共享HeadPhase；控制器集合/参数保持，D-b不准入新真实头部 | [第四步记录](../integration/records/2026-10-14-head-force-composition.md) | PARTIAL（头部T1等价；实机未验） |
 | lifecycle/20261009-03#F1 | 模式切换成功路径测试持续提供 JTC 状态，保留生产新鲜度与停稳门禁 | [CI 源状态刷新修复](../../areas-archive/lifecycle/records/2026-10-09-mode-switch-ci-source-freshness.md)#F1-F2 | PARTIAL（65用例及30次延迟回归通过；全仓CI待验） |
