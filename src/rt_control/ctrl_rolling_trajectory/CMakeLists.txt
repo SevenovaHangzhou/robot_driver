@@ -25,6 +25,7 @@ add_library(rolling_trajectory_core
   src/rolling_buffer.cpp
   src/rolling_snapshot.cpp
   src/session_core.cpp
+  src/stop_profile.cpp
 )
 target_compile_features(rolling_trajectory_core PUBLIC cxx_std_17)
 target_compile_options(
@@ -111,6 +112,16 @@ if(BUILD_TESTING)
   )
   target_include_directories(test_stopping_envelope PRIVATE include)
   target_link_libraries(test_stopping_envelope rolling_trajectory_core)
+
+  ament_add_gtest(test_stop_profile
+    test/test_stop_profile.cpp
+  )
+  target_compile_features(test_stop_profile PUBLIC cxx_std_17)
+  target_compile_options(
+    test_stop_profile PRIVATE -Wall -Wextra -Wpedantic -Wconversion
+  )
+  target_include_directories(test_stop_profile PRIVATE include)
+  target_link_libraries(test_stop_profile rolling_trajectory_core)
 
   ament_add_gtest(test_rolling_snapshot
     test/test_rolling_snapshot.cpp
