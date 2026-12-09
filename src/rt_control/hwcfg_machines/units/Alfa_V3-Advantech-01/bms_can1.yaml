@@ -1,0 +1,23 @@
+# Right battery slot BMS of Alfa_V3-Advantech-01: same Golden Phoenix v1.1 battery as can0
+# (user 2026-12-09); the IPC polls as host 64 on its own can1 bus (250 kbit/s, set by the host).
+/**:
+  ros__parameters:
+    transport: socketcan
+    can_interface: can1
+    can_bitrate: 250000
+    protocol: golden_phoenix_v1_1
+    primary_bms_address: 1
+    secondary_bms_address: 2
+    host_address: 64
+    multi_byte_order: auto
+    request_period_s: 0.2
+    receive_timeout_s: 0.5
+    reconnect_period_s: 2.0
+    publish_period_s: 1.0
+    frame_timeout_s: 3.0
+    automatic_discharge_control: false
+    # The right pack answers at address 1 on its own can1 bus (observed 2026-12-09).
+    battery_state_topic: /rt/battery/right/state
+    battery_diagnostics_topic: /rt/battery/right/diagnostics
+    secondary_battery_state_topic: /rt/battery/can1_secondary/state
+    secondary_battery_diagnostics_topic: /rt/battery/can1_secondary/diagnostics
