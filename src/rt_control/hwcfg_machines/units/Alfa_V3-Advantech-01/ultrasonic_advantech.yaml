@@ -1,0 +1,26 @@
+# Ultrasonic sensors of Alfa_V3-Advantech-01 (user 2026-12-09): two DYP-E084F-V2.0 (E08) adapters,
+# RTU 1 and 6, behind the RS485-ETH gateway 192.168.1.14 TCP 504. Driver channel N (topic
+# /rt/ultrasonic/channelN/range) is sensor ID N: unit 1 channels 1-4 then unit 6 channels 1-4.
+# Mounting (user 2026-12-09): ID1 -> ultrasonic_channel_2_link, ID2 -> channel_3, ...,
+# ID7 -> channel_8, ID8 -> ultrasonic_channel_1_link.
+/**:
+  ros__parameters:
+    gateway_ip: "192.168.1.14"
+    gateway_port: 504
+    unit_ids: [1, 6]
+    response_timeout_ms: 1200
+    poll_interval_ms: 300
+    request_gap_ms: 20
+    poll_enabled: true
+    min_range_m: 0.01
+    max_range_m: 3.5
+    field_of_view_rad: 0.6981317008
+    frame_ids:
+      - ultrasonic_channel_2_link
+      - ultrasonic_channel_3_link
+      - ultrasonic_channel_4_link
+      - ultrasonic_channel_5_link
+      - ultrasonic_channel_6_link
+      - ultrasonic_channel_7_link
+      - ultrasonic_channel_8_link
+      - ultrasonic_channel_1_link
