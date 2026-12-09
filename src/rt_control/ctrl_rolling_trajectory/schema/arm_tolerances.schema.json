@@ -179,6 +179,13 @@
         "position_margin": {
           "type": "number",
           "minimum": 0
+        },
+        "position_margins": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
         }
       },
       "required": [
@@ -196,10 +203,21 @@
         "takeover_tolerances",
         "splice_position_tolerances",
         "splice_velocity_tolerances",
-        "feedback_age_limit_ms",
-        "position_margin"
+        "feedback_age_limit_ms"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "position_margin"
+          ]
+        },
+        {
+          "required": [
+            "position_margins"
+          ]
+        }
+      ]
     },
     "enable_manager": {
       "type": "object",

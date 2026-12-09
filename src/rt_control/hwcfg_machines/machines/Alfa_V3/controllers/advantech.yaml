@@ -78,7 +78,6 @@ controllers:
         name: arm_rolling
         path: joints
         as: joints
-        match: actuator_groups
     - policy:
         name: arm_rolling
         path: rolling

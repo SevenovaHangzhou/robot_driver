@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# Full-machine R-IN-02, both arms and the lift (robot_interfaces #28).
-commit: f7eb9d9f2c9c17190249616094aed5c98e6349cd
+# Rolling 15 axes and STOP_POSITION_GUARD on top of the 15-axis FJT contract (robot_interfaces #34).
+commit: 520483dd641f8b0f742027572341ceec91735f2b
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

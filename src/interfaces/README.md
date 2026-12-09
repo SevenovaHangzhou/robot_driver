@@ -13,5 +13,5 @@ then update the pin and all producers/consumers in one coordinated release.
 
 The public FJT and trajectory stream use the `v3_dual_arm_updown` set from
 `contract/endpoints.yaml`. Consumers include `updown` in metres and both arms
-in radians, and identify each axis by name. Rolling uses the `v3_dual_arm`
-14-axis set. See the commit pinned in `source-lock.yaml` for both contracts.
+in radians, and identify each axis by name. Rolling uses the same 15 axes as
+fixed arrays in that order. See the commit pinned in `source-lock.yaml` for both contracts.

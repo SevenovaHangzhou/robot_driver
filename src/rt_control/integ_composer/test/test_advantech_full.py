@@ -86,7 +86,12 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert jtc["joint_acceleration_limits"][-1] == pytest.approx(0.4)
     assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
-    assert rolling["joints"] == ARMS
+    assert rolling["joints"] == ARMS + ["updown"]
+    assert rolling["buffer_capacity"] == 64
+    assert rolling["position_margins"] == [0.05] * 14 + [0.0]
+    assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
+    assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
+    assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"
