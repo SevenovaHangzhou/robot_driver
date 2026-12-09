@@ -1,4 +1,5 @@
-# Advantech PLC IO (ELECTRI-257): digital module 192.168.1.12 (DO8 pump, DO4/DO5 left/right valve),
+# Advantech PLC IO (ELECTRI-257): digital module 192.168.1.12 (DO8 pump, DO5 left valve, DO4 right
+# valve: swapped after the user found them reversed on site 2026-12-08, ELECTRI-267),
 # analog module 192.168.1.13 (AI0 left, AI1 right pressure).
 # Pressure calibration (user 2026-12-02, TEMPORARY): span from the LEFT 12/01 two-point fit
 # (0.0 and -52.0 kPa on the sensor display: 1841.75 / 5897.39 -> 4055.64 counts per -101 kPa);
@@ -28,9 +29,9 @@ plc_io_modbus:
         vacuum_pump_relay:
           do_address: 8
         left_vacuum_valve:
-          do_address: 4
-        right_vacuum_valve:
           do_address: 5
+        right_vacuum_valve:
+          do_address: 4
     analog:
       module:
         host: 192.168.1.13
