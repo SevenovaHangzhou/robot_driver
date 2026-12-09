@@ -115,26 +115,25 @@ def test_mid360_to_left_eye_calibration():
         np.testing.assert_allclose(relative[:3, :3], rotation(np.deg2rad([-.62739871, -20.97007603, 1.1230245])), atol=1e-8)
 
 
-def test_chest_camera_uses_mechanical_arm_carriage_calibration():
-    m=ET.parse(ENTRY).getroot()
-    joint=m.find("joint[@name='chest_camera_left_fixed']")
+def test_chest_camera_pose_from_j1_intersection():
+    m = ET.parse(ENTRY).getroot()
+    joint = m.find("joint[@name='chest_camera_left_fixed']")
     assert joint.find('parent').get('link') == 'arm_carriage'
-    target=np.array([
-        [np.cos(np.deg2rad(70)), 0., np.sin(np.deg2rad(70)), 0.22529084],
-        [0., 1., 0., 0.059999765],
-        [-np.sin(np.deg2rad(70)), 0., np.cos(np.deg2rad(70)), 1.08631619],
-        [0., 0., 0., 1.],
-    ])
-    for lift in (0., -0.5, -1.):
-        actual=frames(m, {'updown':lift})
-        expected=target.copy()
-        expected[:3,3] += [0., 0., lift]
-        np.testing.assert_allclose(
-            np.linalg.inv(actual['base_link']) @ actual['chest_camera_left'],
-            expected,
-            atol=2e-7,
-            rtol=0,
-        )
+    for lift in (0., -.5, -1.):
+        fk = frames(m, {'updown': lift, 'left_joint1': .4, 'right_joint1': -.3})
+        # Mechanical intersection at lift zero from the carriage acceptance fixture.
+        reference = fk['base_link'].copy()
+        reference[:3, 3] = ([.443, 0., 1.66774990748]
+                             + fk['arm_carriage'][:3, :3] @ np.array([0., 0., -lift]))
+        for side in ('left', 'right'):
+            shoulder = fk[side+'_link1']
+            offset = reference[:3, 3] - shoulder[:3, 3]
+            np.testing.assert_allclose(np.cross(offset, shoulder[:3, 2]), 0, atol=1e-10)
+        measured = np.linalg.solve(reference, fk['chest_camera_left'])
+        np.testing.assert_allclose(measured[:3, 3], [.126073813473, .059999764642, -.163683808459],
+                                   atol=1e-10, rtol=0)
+        np.testing.assert_allclose(measured[:3, :3], rotation(np.deg2rad([0, 70, 0])),
+                                   atol=1e-9, rtol=0)
 
 
 def test_wheel_joints_retained_with_new_collision_meshes():

@@ -4,13 +4,43 @@ from copy import deepcopy
 import json,hashlib
 import xml.etree.ElementTree as ET
 import numpy as np
-from model_geometry import rotation, set_origin, transform
+from model_geometry import frames, rotation, set_origin, transform
 from inertial_353 import apply as apply_inertial_353
 from visual_352 import apply as apply_visual_352
 import yaml
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'preview/chassis_head_20261124'
 TOOL0_Z_M = 0.2087  # link7 to tool0, metres
+
+# Camera pose relative to the intersection of the two J1 axes. XYZ axes
+# follow base_link; the intersection translates with the carriage.
+CHEST_XYZ_M = np.array([.126073813473, .059999764642, -.163683808459])
+CHEST_QUAT_XYZW = np.array([0., .573576436, 0., .819152044])
+
+
+def j1_reference(fk):
+    left, right = (fk[name + '_link1'] for name in ('left', 'right'))
+    lines = np.column_stack((left[:3, 2], -right[:3, 2]))
+    distances, _, rank, _ = np.linalg.lstsq(lines, right[:3, 3] - left[:3, 3], rcond=None)
+    points = [frame[:3, 3] + distance * frame[:3, 2]
+              for frame, distance in zip((left, right), distances)]
+    if rank != 2 or max(distances) >= 0 or np.linalg.norm(points[0] - points[1]) > 1e-8:
+        raise ValueError('Cannot locate the intersection of the negative J1 axes')
+    result = fk['base_link'].copy()
+    result[:3, 3] = np.mean(points, axis=0)
+    return result
+
+
+def set_chest_camera(model):
+    from scipy.spatial.transform import Rotation
+    fk = frames(model)
+    target = np.eye(4)
+    target[:3, 3] = CHEST_XYZ_M
+    target[:3, :3] = Rotation.from_quat(CHEST_QUAT_XYZW).as_matrix()
+    joint = model.find("joint[@name='chest_camera_left_fixed']")
+    parent = joint.find('parent').get('link')
+    set_origin(joint, np.linalg.solve(fk[parent], j1_reference(fk) @ target))
+
 
 def build(root=ROOT):
     source=root/'preview/chassis_head_20261124'
@@ -34,14 +64,11 @@ def build(root=ROOT):
             link.find(f'{kind}/geometry/mesh').set('filename', 'package://robot_description/' + path)
     visuals = apply_visual_352(model, root)
     inertials = apply_inertial_353(model, root)
-    # Confirmed mechanical updown_link measurement, expressed in the URDF arm_carriage frame.
     # 12-01 calibration: H2_T_mid360 = H2_T_left_eye @ inverse(mid360_T_left_eye).
     lidar = model.find("joint[@name='mid360_joint']/origin")
     lidar.set('xyz', '0.062014214333454554 0.066689150155830129 -0.010834970764795275')
     lidar.set('rpy', '-1.5605701801944774 -0.015680667179376107 -0.36617725872285517')
-    camera = model.find("joint[@name='chest_camera_left_fixed']/origin")
-    camera.set('xyz', '0.12307381299999839 -0.060004430676224213 0.57658497105791318')
-    camera.set('rpy', '3.1415925178954276 -1.2217304761524252 1.2751099420400427e-07')
+    set_chest_camera(model)
     # The command-interface renderer reads the same limits file as the model builder.
     head_limits = yaml.safe_load((root/'config/joint_limits_alfav3_mobile.yaml').read_text())['joints']
     for name in ('H1_joint', 'H2_joint'):
