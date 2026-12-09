@@ -116,7 +116,6 @@ def test_mid360_to_left_eye_calibration():
 
 
 def test_chest_camera_pose_from_j1_intersection():
-    from scipy.spatial.transform import Rotation
     m = ET.parse(ENTRY).getroot()
     joint = m.find("joint[@name='chest_camera_left_fixed']")
     assert joint.find('parent').get('link') == 'arm_carriage'
@@ -133,7 +132,7 @@ def test_chest_camera_pose_from_j1_intersection():
         measured = np.linalg.solve(reference, fk['chest_camera_left'])
         np.testing.assert_allclose(measured[:3, 3], [.126073813473, .059999764642, -.163683808459],
                                    atol=1e-10, rtol=0)
-        np.testing.assert_allclose(measured[:3, :3], Rotation.from_euler('y', 70, degrees=True).as_matrix(),
+        np.testing.assert_allclose(measured[:3, :3], rotation(np.deg2rad([0, 70, 0])),
                                    atol=1e-9, rtol=0)
 
 
