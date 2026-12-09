@@ -6,6 +6,10 @@
 # (10 s means; 17:00 values were 1558.8 / 1538.3).
 # RIGHT span is assumed equal to the left (not measured). The analog zero drifted ~0.17 V between
 # days and ~0.21 V within 2.5 h on 12/02; readings are indicative only until 4-20 mA sensors replace these.
+# Battery Key outputs (ELECTRI-270): DO2 right battery pack Key (a 500 ms pulse switched the right pack
+# off on 2026-12-09), DO1 left pack Key (by elimination, not pulsed); each pulse toggles the pack.
+# Reserved: periph_plc_io never writes DO1/DO2
+# and no output above may use address 1 or 2.
 plc_io_modbus:
   ros__parameters:
     digital:
