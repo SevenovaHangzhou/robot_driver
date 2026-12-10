@@ -341,7 +341,15 @@ jobs:
             integ_composer \
             hwcfg_machines \
             integ_bringup \
-            --packages-skip joint_trajectory_controller
+            --packages-skip joint_trajectory_controller \
+              controller_interface hardware_interface controller_manager \
+              controller_manager_msgs hardware_interface_testing ros2_control_test_assets
+          # Vendored ros2_control (lifecycle id cache): run the deterministic interface suites,
+          # including the cache tests. The upstream controller_manager suite (spawner/wall-clock
+          # tests) stays out of CI; it is run when the vendored revision changes.
+          colcon test --event-handlers console_direct+ \
+            --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
+            --packages-select controller_interface hardware_interface
           # Upstream JTC tests use wall-clock sleeps and tight publication windows.
           # Run the unchanged suite alone after other packages to avoid cross-package load.
           colcon test --event-handlers console_direct+ --executor sequential \
