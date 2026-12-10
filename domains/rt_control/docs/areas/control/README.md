@@ -68,3 +68,5 @@
 [chassis-control-20261124-01](records/2026-11-24-navigation-adaptation.md)#F1–F3：导航默认连续转舵、平移/旋转独立限制、300ms旋转授权及100Hz内部执行反馈。本机构建与108项包测试、16项组合测试通过；模型/标定不改，接口待评审发布及导航迁移，未部署或实车验证（UNVERIFIED，T0）。
 
 [chassis-control-20261125-01](records/2026-11-25-navigation-compatibility.md)#F1–F3：取代前条错误反馈布局，恢复FollowMPPI的27+4×16协议，补真实舵速观测与预测恢复状态；用户批准参考撤权整形。实际消费端4用例和逐步回放5用例通过，包级126独立用例最终通过；接口发布、映射联调及仿真/实车待验（UNVERIFIED，T0）。
+
+[arm-control-20261210-01](records/2026-12-10-rolling-stop-rounding-pr.md)#F1–F2：基于#387+#388，Rolling停车时长保守舍入，8个CTest目标通过；本地验证，未部署（PARTIAL，T0）。

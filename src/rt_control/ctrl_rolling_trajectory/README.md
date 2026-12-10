@@ -47,3 +47,10 @@ accepted image. Formatting and publishing occur in the serialized non-RT batch
 callback, after releasing the initial-handoff gate. The RT update path and public
 Rolling schemas are unchanged. This topic provides diagnostics, not command
 admission, execution acknowledgement or a motion transport.
+
+## Conservative stop duration rounding
+
+Admission, runtime horizon budgets and StopTrajectory share an outward-rounded stop duration.
+Legal fractional deceleration is not rejected because v/(v/a) rounds above a. Position and
+directional deceleration bounds stay strict. The repair does not change watermarks, timeout,
+final completion or introduce a public stop command.

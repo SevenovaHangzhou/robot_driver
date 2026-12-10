@@ -60,9 +60,10 @@ bool StopTrajectory::begin(const JointPoint & desired) noexcept
     const double stop_acceleration = velocity >= 0.0
                                        ? envelope.axes[axis].stop_acceleration_positive
                                        : envelope.axes[axis].stop_acceleration_negative;
-    duration_seconds = std::max(duration_seconds, std::abs(velocity) / stop_acceleration);
+    duration_seconds =
+      std::max(duration_seconds, stoppingDurationSeconds(std::abs(velocity), stop_acceleration));
   }
-  if (!std::isfinite(duration_seconds)) {
+  if (!conservativeStopDuration(duration_seconds, duration_seconds)) {
     return false;
   }
 

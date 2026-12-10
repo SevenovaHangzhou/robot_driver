@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace ctrl_rolling_trajectory
 {
@@ -41,6 +42,21 @@ bool validEnvelope(const DynamicEnvelope & envelope) noexcept
 }
 
 }  // namespace
+
+bool conservativeStopDuration(double minimum_seconds, double & duration_seconds) noexcept
+{
+  if (!std::isfinite(minimum_seconds) || minimum_seconds < 0.0) {
+    return false;
+  }
+  const double upper = minimum_seconds == 0.0
+                         ? 0.0
+                         : std::nextafter(minimum_seconds, std::numeric_limits<double>::infinity());
+  if (!std::isfinite(upper)) {
+    return false;
+  }
+  duration_seconds = upper;
+  return true;
+}
 
 bool LimitChecker::configure(const DynamicEnvelope & envelope) noexcept
 {
@@ -117,6 +133,19 @@ SegmentCheckResult LimitChecker::checkSegment(
   return SegmentCheckResult{};
 }
 
+double stoppingDurationSeconds(double speed, double deceleration) noexcept
+{
+  if (speed == 0.0) {
+    return 0.0;
+  }
+  const double duration = speed / deceleration;
+  // v / (v / a) can exceed a by one ULP. Keep the acceleration bound exact
+  // and use the same conservative duration in admission and real-time braking.
+  return duration == 0.0 || speed / duration > deceleration
+           ? std::nextafter(duration, std::numeric_limits<double>::infinity())
+           : duration;
+}
+
 SegmentCheckResult LimitChecker::checkStoppingViability(
   const SegmentExtrema & extrema, StoppingEnvelope & stopping_envelope) const noexcept
 {
@@ -137,12 +166,12 @@ SegmentCheckResult LimitChecker::checkStoppingViability(
     }
     candidate.duration_seconds = std::max(
       candidate.duration_seconds,
-      axis_extrema.velocity_positive / limits.stop_acceleration_positive);
+      stoppingDurationSeconds(axis_extrema.velocity_positive, limits.stop_acceleration_positive));
     candidate.duration_seconds = std::max(
       candidate.duration_seconds,
-      axis_extrema.velocity_negative / limits.stop_acceleration_negative);
+      stoppingDurationSeconds(axis_extrema.velocity_negative, limits.stop_acceleration_negative));
   }
-  if (!std::isfinite(candidate.duration_seconds)) {
+  if (!conservativeStopDuration(candidate.duration_seconds, candidate.duration_seconds)) {
     return SegmentCheckResult{RejectCode::kNonFinite, kAxisCount};
   }
 

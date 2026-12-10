@@ -303,6 +303,8 @@ protected:
     }
   }
 
+  virtual std::vector<rclcpp::Parameter> parameters() const { return testControllerParameters(); }
+
   void SetUp() override
   {
     for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
@@ -314,7 +316,7 @@ protected:
     feedback_age_ms_ = 12.0;
     state_handles_.emplace_back("ethercat_domain", "process_data_age_ms", &feedback_age_ms_);
     auto options = rclcpp::NodeOptions();
-    options.parameter_overrides(testControllerParameters());
+    options.parameter_overrides(parameters());
     controller_ = std::make_unique<RollingTrajectoryController>();
     ASSERT_EQ(
       controller_->init("test_rolling_batches", "", options),
@@ -693,6 +695,48 @@ TEST_F(ControllerBatchTest, BufferEndWhileMovingBrakesWithinTheLimits)
   const State state = Peer::state(*controller_);
   EXPECT_EQ(state.state, State::HOLDING);
   EXPECT_EQ(state.stop_reason, State::STOP_BUFFER_END);
+}
+
+class ControllerFractionalStopTest : public ControllerBatchTest
+{
+protected:
+  std::vector<rclcpp::Parameter> parameters() const override
+  {
+    auto result = testControllerParameters();
+    std::vector<double> acceleration(kAxisCount, 10.0);
+    acceleration.back() = 0.4;
+    for (auto & parameter : result) {
+      if (parameter.get_name() == "joint_acceleration_limits") {
+        parameter = rclcpp::Parameter("joint_acceleration_limits", acceleration);
+      }
+    }
+    return result;
+  }
+};
+
+TEST_F(ControllerFractionalStopTest, TimeoutAtFractionalVelocityReachesHoldingWithoutUpdateErrors)
+{
+  constexpr double speed = 0.01485140217494543;
+  const auto start = now() + rclcpp::Duration::from_seconds(0.05);
+  auto batch = move(1U, start, 0.4, 0.0);
+  const double hold = command_positions_.back();
+  batch.points.insert(batch.points.begin() + 1, batch.points.front());
+  batch.points[1].time_from_start = rclcpp::Duration::from_seconds(0.1);
+  batch.points[1].positions.back() = hold + 0.5 * speed * 0.1;
+  batch.points[1].velocities.back() = speed;
+  batch.points[2].positions.back() = batch.points[1].positions.back() + speed * 0.3;
+  batch.points[2].velocities.back() = speed;
+  Peer::submit(*controller_, batch);
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = run(start, 26U);  // Reach the exact 100 ms knot after priming.
+  Peer::expireAcceptedUpdate(*controller_);
+  run(time, 30U);
+  const auto state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_UPDATE_TIMEOUT);
+  const auto held = Peer::held(*controller_);
+  ASSERT_TRUE(held.success);
+  EXPECT_EQ(held.velocity, std::vector<double>(kAxisCount, 0.0));
 }
 
 TEST_F(ControllerBatchTest, ReactivationStartsANewEpoch)

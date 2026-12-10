@@ -616,11 +616,15 @@ bool RollingTrajectoryController::calculateStopDurationNs(
     const double velocity = desired.velocities[axis];
     const double limit = velocity >= 0.0 ? envelope_.axes[axis].stop_acceleration_positive
                                          : envelope_.axes[axis].stop_acceleration_negative;
-    const long double axis_duration =
-      std::abs(static_cast<long double>(velocity)) / static_cast<long double>(limit);
+    const long double axis_duration = stoppingDurationSeconds(std::abs(velocity), limit);
     duration_seconds = std::max(duration_seconds, axis_duration);
   }
-  const long double nanoseconds = std::ceil(duration_seconds * 1.0e9L);
+  double conservative_seconds = 0.0;
+  if (!conservativeStopDuration(static_cast<double>(duration_seconds), conservative_seconds)) {
+    return false;
+  }
+  const long double nanoseconds =
+    std::ceil(static_cast<long double>(conservative_seconds) * 1.0e9L);
   if (
     !std::isfinite(nanoseconds) || nanoseconds < 0.0L ||
     nanoseconds > static_cast<long double>(std::numeric_limits<std::uint64_t>::max())) {

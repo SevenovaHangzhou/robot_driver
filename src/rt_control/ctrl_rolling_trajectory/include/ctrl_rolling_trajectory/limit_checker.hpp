@@ -48,6 +48,10 @@ struct StoppingEnvelope
   std::array<double, kAxisCount> upper_positions{};
 };
 
+// Round a max(abs(v)/directional_deceleration) duration outward. Generation and
+// continuous admission use this same bound; acceleration/position checks remain strict.
+bool conservativeStopDuration(double minimum_seconds, double & duration_seconds) noexcept;
+
 class LimitChecker
 {
 public:
@@ -64,6 +68,9 @@ private:
   DynamicEnvelope envelope_{};
   bool configured_{false};
 };
+
+// Round duration upward when division would produce an acceleration above the limit.
+double stoppingDurationSeconds(double speed, double deceleration) noexcept;
 
 RejectCode checkSpliceContinuity(
   const JointPoint & expected, const JointPoint & replacement,
