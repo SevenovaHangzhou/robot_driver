@@ -22,7 +22,8 @@ def test_j1_reverse_axes_meet_at_cad_installation_point():
     robot=model()
     for q in (0., -.5, -1., .017):
         pose=frames(robot,{'updown':q})
-        target=np.array([.443,0,1.66774990748])+pose['arm_carriage'][:3,:3]@np.array([0,0,-q])
+        # CAD installation point at lift zero, 20 mm lower since ELECTRI-269.
+        target=np.array([.443,0,1.64774990748])+pose['arm_carriage'][:3,:3]@np.array([0,0,-q])
         for side in ('left','right'):
             shoulder=pose[side+'_link1']
             delta=target-shoulder[:3,3]
