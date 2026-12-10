@@ -24,6 +24,7 @@ bool sampleTrajectoryImageMonotonic(
 
 struct BufferConfiguration
 {
+  // 0 disables the optional non-RT source point-count limit.
   std::size_t capacity{0U};
   std::uint64_t max_horizon_ns{0U};
   std::array<double, kAxisCount> splice_position_tolerance{};

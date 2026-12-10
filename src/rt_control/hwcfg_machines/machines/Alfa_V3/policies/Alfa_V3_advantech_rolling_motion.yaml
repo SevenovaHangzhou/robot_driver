@@ -94,7 +94,7 @@ enable_manager:
   - 0.008726646259971648
   - 0.002
 rolling:
-  buffer_capacity: 64
+  buffer_capacity: 0  # no fixed point-count limit on the admitted non-RT source
   max_horizon_ms: 600
   update_timeout_ms: 200
   replace_lead_ms: 4
@@ -170,3 +170,13 @@ rolling:
   - 0.05
   - 0.05
   - 0.0
+
+  queued_source_enabled: true
+  queued_source_async: true
+  queued_source_capacity: 8192
+  queued_source_high_water: 8192
+  queued_source_samples_per_cycle: 8
+  queued_source_work_units_per_cycle: 32
+  queued_source_input_point_capacity: 65536
+  queued_source_worker_period_us: 1000
+  queued_source_ready_guard_ms: 4

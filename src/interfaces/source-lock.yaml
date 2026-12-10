@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
 # Fixed-15 M-09 and R-IN-02; same interface SHA for Motion/client/RT-Control.
-commit: 3e477ab90570b4ef6937f466eafed7fe8bbe48c6
+commit: 1538c11e53a88ff77881e00acece4dfcabff4497
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

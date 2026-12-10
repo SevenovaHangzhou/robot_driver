@@ -6,12 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
+#include <vector>
 
 namespace ctrl_rolling_trajectory
 {
 
 inline constexpr std::size_t kAxisCount = 15U;
-inline constexpr std::size_t kTransportMaxPoints = 256U;
 
 enum class RejectCode : std::uint8_t {
   kNone,
@@ -80,7 +80,8 @@ struct JointPoint
 
 struct TrajectoryImage
 {
-  std::array<JointPoint, kTransportMaxPoints> points{};
+  // Allocated/copied only by the serialized non-RT owner; immutable while RT owns its slot.
+  std::vector<JointPoint> points{};
   std::size_t point_count{0U};
   std::uint64_t generation{0U};
   // Earliest replacement not yet observed by the realtime consumer.
@@ -90,9 +91,9 @@ struct TrajectoryImage
 };
 
 inline void copyTrajectoryImageEffective(
-  const TrajectoryImage & source, TrajectoryImage & destination) noexcept
+  const TrajectoryImage & source, TrajectoryImage & destination)
 {
-  std::copy_n(source.points.begin(), source.point_count, destination.points.begin());
+  destination.points.assign(source.points.begin(), source.points.begin() + source.point_count);
   destination.generation = source.generation;
   destination.earliest_changed_ns = source.earliest_changed_ns;
   destination.final = source.final;
@@ -100,7 +101,6 @@ inline void copyTrajectoryImageEffective(
 }
 
 static_assert(std::is_trivially_copyable_v<JointPoint>);
-static_assert(std::is_trivially_copyable_v<TrajectoryImage>);
 
 }  // namespace ctrl_rolling_trajectory
 

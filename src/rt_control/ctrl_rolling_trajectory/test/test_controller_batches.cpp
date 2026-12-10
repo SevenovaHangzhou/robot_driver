@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "rclcpp/serialization.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <memory>
 #include <map>
@@ -36,6 +38,7 @@ namespace
 
 thread_local bool track_allocations = false;
 thread_local std::uint64_t tracked_allocation_count = 0U;
+thread_local std::uint64_t tracked_deallocation_count = 0U;
 
 void countAllocation() noexcept
 {
@@ -78,21 +81,25 @@ void * operator new[](std::size_t size)
 
 void operator delete(void * memory) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete(void * memory, std::size_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::size_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -110,11 +117,13 @@ void * operator new[](std::size_t size, const std::nothrow_t &) noexcept
 
 void operator delete(void * memory, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -138,21 +147,25 @@ void * operator new[](std::size_t size, std::align_val_t alignment)
 
 void operator delete(void * memory, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete(void * memory, std::size_t, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::size_t, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -170,11 +183,13 @@ void * operator new[](std::size_t size, std::align_val_t alignment, const std::n
 
 void operator delete(void * memory, std::align_val_t, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::align_val_t, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -210,12 +225,12 @@ public:
 
   static SessionState sessionState(const RollingTrajectoryController & controller)
   {
-    return static_cast<SessionState>(controller.rt_session_state_.load(std::memory_order_acquire));
+    return controller.sessionState();
   }
 
   static std::uint64_t executionTime(const RollingTrajectoryController & controller)
   {
-    return controller.execution_time_ns_.load(std::memory_order_acquire);
+    return controller.execution_.executionTime();
   }
 
   static std::string rejectionReason(const RollingTrajectoryController & controller)
@@ -225,24 +240,23 @@ public:
 
   static void expireAcceptedUpdate(RollingTrajectoryController & controller)
   {
-    controller.rt_last_accepted_arrival_ns_ = 0U;
+    controller.execution_.last_arrival_ns_ = 0U;
   }
 
   static void stageUnpublishedState(RollingTrajectoryController & controller)
   {
-    auto & writing = controller.rt_state_exchange_.writingSlot();
+    auto & writing = controller.execution_.state_exchange_.writingSlot();
     writing.session_state = SessionState::kStopping;
     writing.stop_reason = StopReason::kInternalInvariant;
   }
 
   static void stageCompletion(RollingTrajectoryController & controller, bool holding)
   {
-    controller.stop_reason_.store(
-      static_cast<std::uint8_t>(StopReason::kCompleted), std::memory_order_release);
+    controller.execution_.view_.stop_reason = StopReason::kCompleted;
     if (holding) {
-      controller.rt_session_state_.store(
-        static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
+      controller.execution_.view_.session_state = SessionState::kHolding;
     }
+    controller.execution_.storeLiveProgress();
   }
 
   static void publishState(RollingTrajectoryController & controller)
@@ -255,25 +269,109 @@ public:
     std::lock_guard<std::mutex> lock(controller.callback_mutex_);
     auto stale = controller.readRtStateView();
     stale.published_at_ns = 0U;
-    controller.rt_state_exchange_.writingSlot() = stale;
-    controller.rt_state_exchange_.publish();
+    controller.execution_.state_exchange_.writingSlot() = stale;
+    controller.execution_.state_exchange_.publish();
   }
 
   static void advanceBoundary(RollingTrajectoryController & controller, std::uint64_t boundary_ns)
   {
-    controller.replaceable_from_ns_.store(boundary_ns, std::memory_order_release);
+    controller.execution_.view_.replaceable_from_ns = boundary_ns;
+    controller.execution_.live_replaceable_ns_.store(boundary_ns, std::memory_order_release);
   }
 
   static void advanceExecution(RollingTrajectoryController & controller, std::uint64_t execution_ns)
   {
-    controller.execution_time_ns_.store(execution_ns, std::memory_order_release);
+    controller.execution_.view_.execution_time_ns = execution_ns;
+    controller.execution_.live_execution_ns_.store(execution_ns, std::memory_order_release);
   }
 
   static void consumePendingTrajectory(RollingTrajectoryController & controller)
   {
     EXPECT_EQ(
-      controller.consumeLatestRtTrajectory(false),
-      RollingTrajectoryController::SnapshotConsumeResult::kAccepted);
+      controller.execution_.consumeLatest(false), RollingExecution::ConsumeResult::kAccepted);
+  }
+
+  static void pauseQueuedProducer(RollingTrajectoryController & controller)
+  {
+    if (controller.runtime_configuration_.queued_source_async) {
+      controller.stopQueuedWorker();
+    } else {
+      controller.runtime_configuration_.queued_source_samples_per_cycle = 0U;
+    }
+  }
+
+  static bool queuedWorkerJoinable(const RollingTrajectoryController & controller)
+  {
+    return controller.queued_worker_.joinable();
+  }
+
+  static QueuedSourceStatus queuedStatus(const RollingTrajectoryController & controller)
+  {
+    return controller.queued_source_->activeStatus();
+  }
+
+  static void prepareQueuedWithoutWorker(RollingTrajectoryController & controller)
+  {
+    controller.stopQueuedWorker();
+    std::lock_guard<std::mutex> lock(controller.callback_mutex_);
+    controller.processQueuedInput();
+  }
+
+  static void finishQueuedWithoutWorker(RollingTrajectoryController & controller)
+  {
+    (void)controller.queued_source_->step({512U, 1'024U});
+    std::lock_guard<std::mutex> lock(controller.callback_mutex_);
+    controller.finishQueuedCandidate();
+  }
+
+  static void limitQueuedInputToOne(RollingTrajectoryController & controller)
+  {
+    controller.stopQueuedWorker();
+    controller.runtime_configuration_.queued_source_input_point_capacity = 2U;
+  }
+
+  static void stopQueuedWorker(RollingTrajectoryController & controller)
+  {
+    controller.stopQueuedWorker();
+  }
+
+  static void restartQueuedWorker(RollingTrajectoryController & controller)
+  {
+    controller.queued_shutdown_.store(false, std::memory_order_release);
+    controller.queued_worker_ = std::thread([&controller]() { controller.queuedWorkerLoop(); });
+  }
+
+  static std::unique_lock<std::mutex> holdCallback(RollingTrajectoryController & controller)
+  {
+    return std::unique_lock<std::mutex>(controller.callback_mutex_);
+  }
+
+  static std::size_t queuedInputs(RollingTrajectoryController & controller)
+  {
+    return controller.queued_input_count_;
+  }
+
+  static std::size_t queuedInputPoints(RollingTrajectoryController & controller)
+  {
+    return controller.queued_input_point_count_;
+  }
+
+  static bool hasQueuedCandidate(RollingTrajectoryController & controller)
+  {
+    return controller.queued_pending_ && controller.queued_candidate_;
+  }
+
+  static void reclaimLifecycle(RollingTrajectoryController & controller)
+  {
+    std::lock_guard<std::mutex> lock(controller.callback_mutex_);
+    controller.synchronizeQueuedLifecycle();
+  }
+
+  static void failQueuedWorker(RollingTrajectoryController & controller)
+  {
+    controller.stopQueuedWorker();
+    controller.queued_worker_failed_.store(true, std::memory_order_release);
+    controller.stop_requested_.store(true, std::memory_order_release);
   }
 };
 
@@ -848,6 +946,24 @@ TEST_F(ControllerBatchTest, StaleRtStateCannotAdmitUntilAnUpdatePublishesAgain)
   EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
 }
 
+TEST_F(ControllerBatchTest, UnpublishedHoldCannotAnchorTheNextSession)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.5, 0.0));
+  run(start, 20U);
+  Peer::stageCompletion(*controller_, true);
+  auto next = move(2U, now() + rclcpp::Duration::from_seconds(0.1), 0.4, 0.0);
+  Peer::submit(*controller_, next);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::NOT_ACCEPTING);
+  EXPECT_EQ(Peer::rejectionReason(*controller_), "hold_not_published");
+  Peer::publishState(*controller_);
+  next.sequence = 3U;
+  Peer::submit(*controller_, next);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  run(rclcpp::Time(next.replace_from), 1U);
+  EXPECT_EQ(Peer::state(*controller_).state, State::RUNNING);
+}
+
 TEST_F(ControllerBatchTest, CommitUsesTheLiveBoundaryWhileTheNextStateIsUnpublished)
 {
   const auto start = now() + rclcpp::Duration::from_seconds(0.1);
@@ -925,6 +1041,418 @@ TEST_F(ControllerBatchTest, UpdatePathDoesNotAllocate)
 }
 
 #include "rolling_lift_cases.hpp"
+#include "rolling_large_input_cases.hpp"
+class QueuedControllerBatchTest : public ControllerBatchTest,
+                                  public ::testing::WithParamInterface<bool>
+{
+protected:
+  void SetUp() override
+  {
+    ControllerBatchTest::SetUp();
+    ASSERT_EQ(
+      controller_->on_cleanup(rclcpp_lifecycle::State()),
+      controller_interface::CallbackReturn::SUCCESS);
+    const auto configured = controller_->get_node()->set_parameters(
+      {rclcpp::Parameter("queued_source_enabled", true),
+       rclcpp::Parameter("queued_source_async", GetParam()),
+       rclcpp::Parameter("queued_source_capacity", std::int64_t{8192}),
+       rclcpp::Parameter("queued_source_high_water", std::int64_t{128}),
+       rclcpp::Parameter("queued_source_samples_per_cycle", std::int64_t{32}),
+       rclcpp::Parameter("queued_source_work_units_per_cycle", std::int64_t{96}),
+       rclcpp::Parameter("queued_source_input_point_capacity", std::int64_t{16}),
+       rclcpp::Parameter("queued_source_worker_period_us", std::int64_t{100}),
+       rclcpp::Parameter("queued_source_ready_guard_ms", std::int64_t{16})});
+    for (const auto & parameter : configured) {
+      ASSERT_TRUE(parameter.successful) << parameter.reason;
+    }
+    ASSERT_EQ(
+      controller_->on_configure(rclcpp_lifecycle::State()),
+      controller_interface::CallbackReturn::SUCCESS);
+    activate();
+  }
+
+  bool waitFor(std::uint64_t sequence, const rclcpp::Time & time)
+  {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (update(time) != controller_interface::return_type::OK) {
+        return false;
+      }
+      const auto state = Peer::state(*controller_);
+      if (state.last_sequence == sequence) {
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::microseconds(250));
+    }
+    return false;
+  }
+
+  rclcpp::Time runQueued(rclcpp::Time time, std::size_t cycles)
+  {
+    for (std::size_t cycle = 0U; cycle < cycles; ++cycle) {
+      EXPECT_EQ(update(time), controller_interface::return_type::OK);
+      time += rclcpp::Duration::from_nanoseconds(kCycleNs);
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+    return time;
+  }
+};
+
+TEST_P(QueuedControllerBatchTest, FinalOffGridTrajectoryWaitsForPrefillAndCompletes)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  auto batch = move(1U, start, 0.200123456, 0.02);
+  batch.final = true;
+  const auto target = batch.points.back().positions;
+  Peer::submit(*controller_, batch);
+  if (!GetParam()) {
+    // Without a producer cycle, the synchronous backend must not ACK this request.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    EXPECT_EQ(Peer::state(*controller_).last_sequence, 0U);
+  }
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 53U);
+  EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  EXPECT_EQ(Peer::executionTime(*controller_), 200'123'456U);
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    EXPECT_NEAR(command_positions_[axis], target[axis], 1.0e-12);
+  }
+}
+
+TEST_P(QueuedControllerBatchTest, MultiplePrestartInputsUseLatestAcceptedPrefix)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.2, 0.0));
+  auto suffix = move(2U, start + rclcpp::Duration::from_seconds(0.2), 0.2, 0.0);
+  suffix.final = true;
+  Peer::submit(*controller_, suffix);
+  ASSERT_TRUE(waitFor(2U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 102U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  EXPECT_EQ(Peer::executionTime(*controller_), 400U * 1'000'000U);
+}
+
+TEST_P(QueuedControllerBatchTest, RunningReplacementAcceptsANonGridSplice)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.6, 0.0));
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = runQueued(start, 10U);
+  auto replacement = move(2U, start + rclcpp::Duration::from_nanoseconds(100'123'456), 0.2, 0.02);
+  replacement.final = true;
+  Peer::submit(*controller_, replacement);
+  ASSERT_TRUE(waitFor(2U, time));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(time, 85U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  EXPECT_EQ(Peer::executionTime(*controller_), 300'123'456U);
+}
+
+TEST_P(QueuedControllerBatchTest, ReadyWatermarkStopsEvenWhenSourceHorizonRemains)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.6, 0.03));
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = runQueued(start, 10U);
+  const auto ready = Peer::queuedStatus(*controller_);
+  EXPECT_LT(ready.ready_until_ns, ready.source_until_ns);
+  Peer::pauseQueuedProducer(*controller_);
+  runQueued(time, 120U);
+  EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_BUFFER_END);
+  EXPECT_LT(Peer::executionTime(*controller_), ready.source_until_ns);
+}
+
+TEST_P(QueuedControllerBatchTest, PrefillCommitRechecksTheLiveReplacementBoundary)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.6, 0.0));
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 10U);
+  Peer::pauseQueuedProducer(*controller_);
+  auto replacement = move(2U, start + rclcpp::Duration::from_seconds(0.1), 0.3, 0.0);
+  Peer::submit(*controller_, replacement);
+  Peer::prepareQueuedWithoutWorker(*controller_);
+  EXPECT_EQ(Peer::state(*controller_).last_sequence, 1U);
+  Peer::advanceBoundary(*controller_, 300'000'000U);
+  Peer::finishQueuedWithoutWorker(*controller_);
+  EXPECT_EQ(Peer::state(*controller_).last_sequence, 2U);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::LATE_REPLACE);
+  EXPECT_EQ(Peer::state(*controller_).state, State::RUNNING);
+}
+
+TEST_P(QueuedControllerBatchTest, DeactivateKeepsWorkerAndCleanupJoinsIt)
+{
+  ASSERT_TRUE(Peer::queuedWorkerJoinable(*controller_));
+  const auto held = command_positions_;
+  ASSERT_EQ(
+    controller_->on_deactivate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_TRUE(Peer::queuedWorkerJoinable(*controller_));
+  EXPECT_EQ(command_positions_, held);
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_FALSE(Peer::queuedWorkerJoinable(*controller_));
+  EXPECT_EQ(command_positions_, held);
+}
+
+TEST_P(QueuedControllerBatchTest, FinalToNonFinalReplacementRestoresTheUpdateTimeout)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  auto first = move(1U, start, 0.6, 0.0);
+  first.final = true;
+  Peer::submit(*controller_, first);
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = runQueued(start, 10U);
+  Peer::expireAcceptedUpdate(*controller_);
+  ASSERT_EQ(update(time), controller_interface::return_type::OK);
+  EXPECT_EQ(Peer::state(*controller_).state, State::RUNNING);
+  auto replacement = move(2U, start + rclcpp::Duration::from_seconds(0.1), 0.3, 0.0);
+  Peer::submit(*controller_, replacement);
+  ASSERT_TRUE(waitFor(2U, time));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  ASSERT_EQ(update(time), controller_interface::return_type::OK);
+  Peer::expireAcceptedUpdate(*controller_);
+  ASSERT_EQ(update(time), controller_interface::return_type::OK);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_UPDATE_TIMEOUT);
+  EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
+}
+
+TEST_P(QueuedControllerBatchTest, InputOverflowNeverAcknowledgesUncommittedRequests)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.6, 0.0));
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 10U);
+  Peer::limitQueuedInputToOne(*controller_);
+  for (std::uint64_t sequence = 2U; sequence <= 4U; ++sequence) {
+    Peer::submit(
+      *controller_, move(sequence, start + rclcpp::Duration::from_seconds(0.2), 0.3, 0.0));
+  }
+  Peer::prepareQueuedWithoutWorker(*controller_);
+  auto state = Peer::state(*controller_);
+  EXPECT_EQ(state.last_sequence, 3U);
+  EXPECT_EQ(state.last_result, State::NOT_ACCEPTING);
+  EXPECT_EQ(state.state, State::RUNNING);
+  Peer::finishQueuedWithoutWorker(*controller_);
+  state = Peer::state(*controller_);
+  EXPECT_EQ(state.last_sequence, 4U);
+  EXPECT_EQ(state.last_result, State::ACCEPTED);
+}
+
+TEST_P(QueuedControllerBatchTest, QueuedUpdateAndIndependentBrakeDoNotAllocate)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  auto batch = move(1U, start, 0.6, 0.03);
+  batch.final = true;
+  Peer::submit(*controller_, batch);
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 4U);
+  const auto allocations = tracked_allocation_count;
+  bool succeeded = true;
+  track_allocations = true;
+  for (std::size_t cycle = 0U; cycle < 12U; ++cycle) {
+    succeeded = update(start) == controller_interface::return_type::OK && succeeded;
+  }
+  succeeded = controller_->update(start, rclcpp::Duration::from_nanoseconds(0)) ==
+                controller_interface::return_type::OK &&
+              succeeded;
+  for (std::size_t cycle = 0U; cycle < 50U; ++cycle) {
+    succeeded = update(start) == controller_interface::return_type::OK && succeeded;
+  }
+  track_allocations = false;
+  EXPECT_TRUE(succeeded);
+  EXPECT_EQ(tracked_allocation_count, allocations);
+  EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
+}
+
+TEST_P(QueuedControllerBatchTest, RapidReactivationPreservesNewInputDuringOldRetirement)
+{
+  Peer::stopQueuedWorker(*controller_);
+  ASSERT_EQ(
+    controller_->on_deactivate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  activate();
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  auto batch = move(1U, start, 0.2, 0.0);
+  batch.final = true;
+  Peer::submit(*controller_, batch);
+  Peer::restartQueuedWorker(*controller_);
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  runQueued(start, 52U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+}
+
+TEST_P(QueuedControllerBatchTest, DeactivateDefersEmptyFullAndCandidatePayloadReclamation)
+{
+  Peer::stopQueuedWorker(*controller_);
+  std::uint64_t activate_allocations = 0, activate_releases = 0;
+  for (unsigned scenario = 0; scenario < 3; ++scenario) {
+    if (scenario > 0) activate();
+    const auto start = now() + rclcpp::Duration::from_seconds(.1);
+    if (scenario == 1) {
+      for (std::uint64_t sequence = 1; sequence <= 8; ++sequence) {
+        Peer::submit(*controller_, move(sequence, start, .6, 0.0));
+      }
+      ASSERT_EQ(Peer::queuedInputs(*controller_), 8U);
+    } else if (scenario == 2) {
+      Peer::submit(*controller_, move(1, start, .6, 0.0));
+      Peer::prepareQueuedWithoutWorker(*controller_);
+      ASSERT_TRUE(Peer::hasQueuedCandidate(*controller_));
+    }
+    const rclcpp_lifecycle::State previous_state;
+    const auto allocated = tracked_allocation_count;
+    const auto released = tracked_deallocation_count;
+    track_allocations = true;
+    const auto result = controller_->on_deactivate(previous_state);
+    track_allocations = false;
+    EXPECT_EQ(result, controller_interface::CallbackReturn::SUCCESS);
+    EXPECT_EQ(tracked_allocation_count, allocated);
+    EXPECT_EQ(tracked_deallocation_count, released);
+    if (scenario == 1) {
+      EXPECT_EQ(Peer::queuedInputs(*controller_), 8U);
+    }
+    if (scenario == 2) {
+      EXPECT_TRUE(Peer::hasQueuedCandidate(*controller_));
+    }
+    const auto before_activate_allocations = tracked_allocation_count;
+    const auto before_activate_releases = tracked_deallocation_count;
+    track_allocations = true;
+    const auto reactivated = controller_->on_activate(previous_state);
+    track_allocations = false;
+    EXPECT_EQ(reactivated, controller_interface::CallbackReturn::SUCCESS);
+    EXPECT_EQ(tracked_allocation_count, before_activate_allocations);
+    EXPECT_EQ(tracked_deallocation_count, before_activate_releases);
+    if (scenario == 0) {
+      activate_allocations = tracked_allocation_count - before_activate_allocations;
+      activate_releases = tracked_deallocation_count - before_activate_releases;
+    } else {
+      EXPECT_EQ(tracked_allocation_count - before_activate_allocations, activate_allocations);
+      EXPECT_EQ(tracked_deallocation_count - before_activate_releases, activate_releases);
+    }
+    if (scenario == 1) {
+      EXPECT_EQ(Peer::queuedInputs(*controller_), 8U);
+    }
+    if (scenario == 2) {
+      EXPECT_TRUE(Peer::hasQueuedCandidate(*controller_));
+    }
+    EXPECT_EQ(
+      controller_->on_deactivate(previous_state), controller_interface::CallbackReturn::SUCCESS);
+    const auto before_reclaim = tracked_deallocation_count;
+    track_allocations = true;
+    Peer::reclaimLifecycle(*controller_);
+    track_allocations = false;
+    if (scenario > 0) {
+      EXPECT_GT(tracked_deallocation_count, before_reclaim);
+    }
+    EXPECT_EQ(Peer::queuedInputs(*controller_), 0U);
+    EXPECT_FALSE(Peer::hasQueuedCandidate(*controller_));
+  }
+}
+
+TEST_P(QueuedControllerBatchTest, LongInterfaceNamesDoNotAllocateOnActivation)
+{
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  controller_->release_interfaces();
+  command_handles_.clear();
+  state_handles_.clear();
+  std::vector<std::string> names;
+  for (std::size_t j = 0; j < kAxisCount; ++j) {
+    names.push_back(std::string(96, 'j') + std::to_string(j));
+    command_handles_.emplace_back(names.back(), "position", &command_positions_[j]);
+    state_handles_.emplace_back(names.back(), "position", &actual_positions_[j]);
+  }
+  const std::string prefix(96, 's'), field(64, 'a');
+  state_handles_.emplace_back(prefix, field, &feedback_age_ms_);
+  for (const auto & result : controller_->get_node()->set_parameters(
+         {rclcpp::Parameter("joints", names),
+          rclcpp::Parameter("feedback_age_state_interface", prefix + "/" + field)})) {
+    ASSERT_TRUE(result.successful) << result.reason;
+  }
+  ASSERT_EQ(
+    controller_->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  activate();
+  Peer::stopQueuedWorker(*controller_);
+  const rclcpp_lifecycle::State previous_state;
+  ASSERT_EQ(
+    controller_->on_deactivate(previous_state), controller_interface::CallbackReturn::SUCCESS);
+  const auto allocated = tracked_allocation_count;
+  const auto released = tracked_deallocation_count;
+  track_allocations = true;
+  const auto activated = controller_->on_activate(previous_state);
+  const auto deactivated = controller_->on_deactivate(previous_state);
+  track_allocations = false;
+  EXPECT_EQ(activated, controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(deactivated, controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(tracked_allocation_count, allocated);
+  EXPECT_EQ(tracked_deallocation_count, released);
+}
+
+TEST_P(QueuedControllerBatchTest, LifecycleDoesNotWaitForPreparationMutex)
+{
+  Peer::stopQueuedWorker(*controller_);
+  auto held = Peer::holdCallback(*controller_);
+  auto deactivate = std::async(
+    std::launch::async, [this] { return controller_->on_deactivate(rclcpp_lifecycle::State()); });
+  const auto deactivated = deactivate.wait_for(std::chrono::seconds(1));
+  if (deactivated != std::future_status::ready) held.unlock();
+  EXPECT_EQ(deactivated, std::future_status::ready);
+  EXPECT_EQ(deactivate.get(), controller_interface::CallbackReturn::SUCCESS);
+  if (!held.owns_lock()) held.lock();
+  auto reactivate = std::async(
+    std::launch::async, [this] { return controller_->on_activate(rclcpp_lifecycle::State()); });
+  const auto activated = reactivate.wait_for(std::chrono::seconds(1));
+  held.unlock();
+  EXPECT_EQ(activated, std::future_status::ready);
+  EXPECT_EQ(reactivate.get(), controller_interface::CallbackReturn::SUCCESS);
+  Peer::reclaimLifecycle(*controller_);
+  const auto start = now() + rclcpp::Duration::from_seconds(.1);
+  auto batch = move(1U, start, .2, 0.0);
+  batch.final = true;
+  Peer::submit(*controller_, batch);
+  Peer::restartQueuedWorker(*controller_);
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+}
+
+TEST_P(QueuedControllerBatchTest, FailedWorkerStopsAndRejectsFurtherInputUntilReconfiguration)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.6, 0.03));
+  ASSERT_TRUE(waitFor(1U, start - rclcpp::Duration::from_nanoseconds(1)));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = runQueued(start, 10U);
+  Peer::failQueuedWorker(*controller_);
+  runQueued(time, 60U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_INTERNAL);
+  EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
+  Peer::submit(*controller_, move(2U, now() + rclcpp::Duration::from_seconds(0.1), 0.3, 0.0));
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::NOT_ACCEPTING);
+  EXPECT_EQ(Peer::state(*controller_).last_sequence, 2U);
+  EXPECT_EQ(Peer::rejectionReason(*controller_), "queued_worker_failed");
+  ASSERT_EQ(
+    controller_->on_deactivate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+}
+
+INSTANTIATE_TEST_SUITE_P(SyncAndAsync, QueuedControllerBatchTest, ::testing::Bool());
 
 }  // namespace
 TEST_F(ControllerBatchTest, RejectionTopicCarriesTheExactRejectedBatchAndLimit)
