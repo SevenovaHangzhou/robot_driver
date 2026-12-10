@@ -76,12 +76,15 @@ private:
     std::uint64_t state_publish_period_ns{0U};
     std::uint64_t nominal_controller_period_ns{0U};
     std::uint64_t maximum_controller_period_ns{0U};
-    SchedulingGuard scheduling_guard{};
     double feedback_age_limit_ms{0.0};
     std::string feedback_age_state_interface{};
     std::array<double, kAxisCount> takeover_tolerances{};
     std::array<double, kAxisCount> splice_position_tolerances{};
     std::array<double, kAxisCount> splice_velocity_tolerances{};
+    std::array<double, kAxisCount> stop_deceleration{};
+    std::array<double, kAxisCount> stop_jerk{};
+    std::array<bool, kAxisCount> stop_lift{};
+    std::uint64_t low_water_guard_ns{0U};
     JointNames joints{};
     bool queued_source_enabled{false};
     bool queued_source_async{true};

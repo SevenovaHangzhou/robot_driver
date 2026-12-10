@@ -14,33 +14,18 @@ bool RollingExecution::configure(
   if (active_.load(std::memory_order_acquire)) {
     return false;
   }
-  const auto & guard = configuration.scheduling_guard;
   StopTrajectory stop;
   if (
     configuration.nominal_period_ns == 0U ||
     configuration.maximum_period_ns < configuration.nominal_period_ns ||
     configuration.update_timeout_ns < configuration.maximum_period_ns ||
-    configuration.replace_lead_ns == 0U || guard.one_cycle_detection_ns == 0U ||
-    guard.stop_time_growth_ns == 0U || guard.non_rt_to_rt_visibility_ns == 0U ||
-    guard.period_quantization_ns == 0U || !stop.configure(envelope)) {
-    return false;
-  }
-  long double growth = 1.0L;
-  for (const auto & axis : envelope.axes) {
-    growth = std::max(
-      growth, static_cast<long double>(axis.acceleration_positive) /
-                static_cast<long double>(axis.stop_acceleration_positive));
-    growth = std::max(
-      growth, static_cast<long double>(axis.acceleration_negative) /
-                static_cast<long double>(axis.stop_acceleration_negative));
-  }
-  if (!std::isfinite(growth)) {
+    configuration.replace_lead_ns == 0U || configuration.low_water_guard_ns == 0U ||
+    !stop.configure(envelope, configuration.stop_envelope)) {
     return false;
   }
   configuration_ = configuration;
   envelope_ = envelope;
   source_ = source;
-  stop_time_growth_ratio_ = growth;
   configured_ = true;
   return true;
 }
@@ -61,7 +46,7 @@ bool RollingExecution::activate(
     }
   }
   StopTrajectory stop;
-  if (!stop.configure(envelope_)) {
+  if (!stop.configure(envelope_, configuration_.stop_envelope)) {
     return false;
   }
   // Keep the internal epoch monotonic across activations so a previous completed publication
@@ -108,7 +93,7 @@ bool RollingExecution::startSession(
     return false;
   }
   StopTrajectory stop;
-  if (!stop.configure(envelope_)) {
+  if (!stop.configure(envelope_, configuration_.stop_envelope)) {
     return false;
   }
   const auto hold = view_.desired;
@@ -185,18 +170,9 @@ bool RollingExecution::tick(
     } else if (elapsedExceeds(steady_now_ns, last_arrival_ns_, configuration_.update_timeout_ns)) {
       success = beginStop(StopReason::kUpdateTimeout);
     } else {
-      std::uint64_t stop_duration_ns = 0U;
-      if (!stopDuration(view_.desired, stop_duration_ns)) {
+      success = advanceTrajectory(period_ns, false);
+      if (!success) {
         success = beginStop(StopReason::kInternalInvariant);
-      } else if (!hasSufficientStoppingHorizon(
-                   view_.execution_time_ns, view_.buffered_until_ns, stop_duration_ns,
-                   configuration_.scheduling_guard)) {
-        success = beginStop(StopReason::kLowWater);
-      } else {
-        success = advanceTrajectory(period_ns, false);
-        if (!success) {
-          success = beginStop(StopReason::kInternalInvariant);
-        }
       }
     }
   } else if (view_.session_state == SessionState::kStopping) {
@@ -339,6 +315,16 @@ bool RollingExecution::advanceTrajectory(std::int64_t period_ns, bool final) noe
   if (!sample(*active_trajectory_, next_ns, sampling_cursor_, candidate)) {
     return false;
   }
+  if (!final) {
+    if (
+      view_.buffered_until_ns < next_ns ||
+      view_.buffered_until_ns - next_ns < configuration_.low_water_guard_ns) {
+      return beginStop(StopReason::kLowWater);
+    }
+    if (!positionGuardAllows(candidate)) {
+      return beginStop(StopReason::kPositionGuard);
+    }
+  }
   view_.desired = candidate;
   view_.execution_time_ns = next_ns;
   if (completed) {
@@ -426,32 +412,10 @@ bool RollingExecution::readAdmissionContext(
   if (elapsedExceeds(steady_now_ns, published.published_at_ns, configuration_.maximum_period_ns)) {
     return fail("snapshot_stale");
   }
-  std::uint64_t stop_duration_ns = 0U;
-  if (!stopDuration(published.desired, stop_duration_ns)) {
-    return fail("invalid_desired");
-  }
   context.execution_time_ns =
     std::max(published.execution_time_ns, live_execution_ns_.load(std::memory_order_acquire));
-  // The production envelope uses the same acceleration for motion and braking, hence a ratio
-  // of one. Keep the proof conservative if another validated envelope supplies weaker braking.
-  const long double growth_ns = std::ceil(
-    static_cast<long double>(context.execution_time_ns - published.execution_time_ns) *
-    stop_time_growth_ratio_);
-  if (
-    !std::isfinite(growth_ns) ||
-    growth_ns > static_cast<long double>(std::numeric_limits<std::uint64_t>::max()) ||
-    !addTime(stop_duration_ns, static_cast<std::uint64_t>(growth_ns), stop_duration_ns)) {
-    return fail("time_overflow");
-  }
-  const auto & guard = configuration_.scheduling_guard;
-  if (
-    !addTime(stop_duration_ns, guard.one_cycle_detection_ns, stop_duration_ns) ||
-    !addTime(stop_duration_ns, guard.stop_time_growth_ns, stop_duration_ns) ||
-    !addTime(stop_duration_ns, guard.non_rt_to_rt_visibility_ns, stop_duration_ns) ||
-    !addTime(stop_duration_ns, guard.period_quantization_ns, stop_duration_ns)) {
-    return fail("time_overflow");
-  }
-  context.minimum_horizon_ns = stop_duration_ns;
+  // Admission no longer reserves the entire braking duration. Local RT position guards
+  // and the configured low-water guard own the decision to start braking.
   context.replaceable_from_ns =
     std::max(published.replaceable_from_ns, live_replaceable_ns_.load(std::memory_order_acquire));
   context.active_generation =
@@ -468,6 +432,7 @@ bool RollingExecution::desiredIsValid(const JointPoint & point) const noexcept
     const auto & axis = envelope_.axes[index];
     if (
       !std::isfinite(point.positions[index]) || !std::isfinite(point.velocities[index]) ||
+      !std::isfinite(point.accelerations[index]) ||
       point.positions[index] < axis.position_lower + axis.position_margin_lower ||
       point.positions[index] > axis.position_upper - axis.position_margin_upper ||
       point.velocities[index] > axis.velocity_positive ||
@@ -478,31 +443,39 @@ bool RollingExecution::desiredIsValid(const JointPoint & point) const noexcept
   return true;
 }
 
-bool RollingExecution::stopDuration(
-  const JointPoint & point, std::uint64_t & duration_ns) const noexcept
+bool RollingExecution::positionGuardAllows(const JointPoint & candidate) const noexcept
 {
-  if (!desiredIsValid(point)) {
+  std::array<StopAxis, kAxisCount> axes{};
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    axes[axis] = StopAxis{
+      candidate.positions[axis],
+      candidate.velocities[axis],
+      candidate.accelerations[axis],
+      configuration_.stop_envelope.deceleration[axis],
+      configuration_.stop_envelope.jerk[axis],
+      configuration_.stop_envelope.lift[axis]};
+  }
+  std::array<StopProfile, kAxisCount> profiles{};
+  if (!groupStop(axes.data(), kAxisCount, profiles.data())) {
     return false;
   }
-  long double seconds = 0.0L;
-  for (std::size_t index = 0U; index < kAxisCount; ++index) {
-    const double velocity = point.velocities[index];
-    const auto & axis = envelope_.axes[index];
-    const double acceleration =
-      velocity >= 0.0 ? axis.stop_acceleration_positive : axis.stop_acceleration_negative;
-    seconds = std::max(
-      seconds, static_cast<long double>(stoppingDurationSeconds(std::abs(velocity), acceleration)));
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    double position = 0.0;
+    double velocity = 0.0;
+    double acceleration = 0.0;
+    if (!ctrl_rolling_trajectory::sample(
+          profiles[axis], candidate.positions[axis], candidate.velocities[axis],
+          candidate.accelerations[axis], profiles[axis].duration(), position, velocity,
+          acceleration)) {
+      return false;
+    }
+    const AxisEnvelope & limits = envelope_.axes[axis];
+    const double safe_lower = limits.position_lower + limits.position_margin_lower;
+    const double safe_upper = limits.position_upper - limits.position_margin_upper;
+    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
+      return false;
+    }
   }
-  double conservative_seconds = 0.0;
-  if (!conservativeStopDuration(static_cast<double>(seconds), conservative_seconds)) return false;
-  const long double nanoseconds =
-    std::ceil(static_cast<long double>(conservative_seconds) * 1.0e9L);
-  if (
-    !std::isfinite(nanoseconds) || nanoseconds < 0.0L ||
-    nanoseconds > static_cast<long double>(std::numeric_limits<std::uint64_t>::max())) {
-    return false;
-  }
-  duration_ns = static_cast<std::uint64_t>(nanoseconds);
   return true;
 }
 

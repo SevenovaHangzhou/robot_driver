@@ -75,7 +75,10 @@ protected:
     configuration.maximum_period_ns = 2U * kMs;
     configuration.replace_lead_ns = 10U * kMs;
     configuration.update_timeout_ns = 5'000U * kMs;
-    configuration.scheduling_guard = {kMs, kMs, kMs, kMs};
+    configuration.low_water_guard_ns = 2U * kMs;
+    configuration.stop_envelope.deceleration.fill(4.0);
+    configuration.stop_envelope.jerk.fill(100.0);
+    configuration.stop_envelope.lift.back() = true;
     buffer_configuration.capacity = 64U;
     buffer_configuration.max_horizon_ns = 5'000U * kMs;
     buffer_configuration.splice_position_tolerance.fill(1.0e-9);
@@ -164,7 +167,7 @@ TEST_F(RollingExecutionTest, RequiresUsableExplicitConfiguration)
   invalid.update_timeout_ns = configuration.maximum_period_ns - 1U;
   EXPECT_FALSE(execution.configure(invalid, envelope));
   invalid = configuration;
-  invalid.scheduling_guard.stop_time_growth_ns = 0U;
+  invalid.low_water_guard_ns = 0U;
   EXPECT_FALSE(execution.configure(invalid, envelope));
   activate();
   EXPECT_FALSE(execution.configure(configuration, envelope));
@@ -293,12 +296,12 @@ TEST_F(RollingExecutionTest, TimeoutEqualityPassesThenBrakesFromDesiredWithoutAJ
   EXPECT_EQ(execution.desired().velocities, braking_start.velocities);
   EXPECT_EQ(execution.view().session_state, SessionState::kStopping);
   EXPECT_EQ(execution.view().stop_reason, StopReason::kUpdateTimeout);
-  const double duration = braking_start.velocities[0] / 4.0;
+  EXPECT_EQ(execution.desired().accelerations, braking_start.accelerations);
   advance(100U);
   EXPECT_EQ(execution.view().session_state, SessionState::kHolding);
-  EXPECT_NEAR(
-    execution.desired().positions[0],
-    braking_start.positions[0] + 0.5 * braking_start.velocities[0] * duration, 1.0e-15);
+  EXPECT_GT(execution.desired().positions[0], braking_start.positions[0]);
+  EXPECT_LE(execution.desired().positions[0], envelope.axes[0].position_upper);
+  EXPECT_DOUBLE_EQ(execution.desired().accelerations[0], 0.0);
   EXPECT_DOUBLE_EQ(execution.desired().velocities[0], 0.0);
 }
 
@@ -319,7 +322,12 @@ TEST_F(RollingExecutionTest, ClockAnomalyBrakesUsingNominalPeriodEvenWhenLaterPe
   EXPECT_EQ(execution.view().stop_reason, StopReason::kClockAnomaly);
   EXPECT_EQ(execution.desired().positions, previous.positions);
   ASSERT_TRUE(execution.tick(kStartRos, steady, 1'750'000));
-  EXPECT_NEAR(execution.desired().velocities[0], previous.velocities[0] - 4.0 * 0.001, 1.0e-15);
+  constexpr double dt = 0.001;
+  const double jerk = configuration.stop_envelope.jerk[0];
+  EXPECT_NEAR(
+    execution.desired().velocities[0],
+    previous.velocities[0] + previous.accelerations[0] * dt - 0.5 * jerk * dt * dt, 1.0e-15);
+  EXPECT_NEAR(execution.desired().accelerations[0], previous.accelerations[0] - jerk * dt, 1.0e-15);
   EXPECT_EQ(execution.view().execution_time_ns, 101U * kMs);
 }
 
@@ -334,7 +342,7 @@ TEST_F(RollingExecutionTest, PeriodAboveMaximumAndNegativePeriodAreInvalid)
   EXPECT_EQ(execution.view().execution_time_ns, time_before + kMs);
 }
 
-TEST_F(RollingExecutionTest, NoInitialHorizonRequirementButNonFinalEqualityStops)
+TEST_F(RollingExecutionTest, NoInitialHorizonRequirementAndNonFinalStopsBelowLowWaterGuard)
 {
   activate();
   start();
@@ -342,8 +350,32 @@ TEST_F(RollingExecutionTest, NoInitialHorizonRequirementButNonFinalEqualityStops
   ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
   EXPECT_EQ(execution.view().session_state, SessionState::kRunning);
   ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
+  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
+  EXPECT_EQ(execution.view().session_state, SessionState::kRunning);  // Equality is allowed.
+  EXPECT_EQ(execution.view().execution_time_ns, 2U * kMs);
+  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
   EXPECT_EQ(execution.view().session_state, SessionState::kHolding);
   EXPECT_EQ(execution.view().stop_reason, StopReason::kLowWater);
+}
+
+TEST_F(RollingExecutionTest, AdmittedStreamStopsLocallyBeforeThePositionLimit)
+{
+  envelope.axes[0].position_upper = 0.095;
+  ASSERT_TRUE(buffer.configure(buffer_configuration, envelope));
+  ASSERT_TRUE(buffer.reset(JointPoint{}));
+  activate();
+  start();
+  admit({point(0U), point(100U, 0.01, 0.2), point(500U, 0.09, 0.2)}, false);
+  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
+  for (std::size_t cycle = 0;
+       cycle < 1500U && execution.view().session_state != SessionState::kHolding; ++cycle) {
+    advance(1U);
+    EXPECT_LE(execution.desired().positions[0], envelope.axes[0].position_upper);
+  }
+  EXPECT_EQ(execution.view().session_state, SessionState::kHolding);
+  EXPECT_EQ(execution.view().stop_reason, StopReason::kPositionGuard);
+  EXPECT_DOUBLE_EQ(execution.desired().velocities[0], 0.0);
+  EXPECT_DOUBLE_EQ(execution.desired().accelerations[0], 0.0);
 }
 
 TEST_F(RollingExecutionTest, FinalAtRestDoesNotUseTheNonFinalWatermark)
@@ -396,7 +428,6 @@ TEST_F(RollingExecutionTest, PublishedStateRemainsCoherentWhileLiveAdmissionFenc
   EXPECT_EQ(execution.readPublishedState().execution_time_ns, completed.execution_time_ns);
   EXPECT_EQ(context.execution_time_ns, kMs);
   EXPECT_EQ(context.replaceable_from_ns, configuration.replace_lead_ns + kMs);
-  EXPECT_EQ(context.minimum_horizon_ns, 5U * kMs);
   execution.publishState(kArrival + kMs);
   EXPECT_EQ(execution.readPublishedState().execution_time_ns, kMs);
 }
@@ -447,7 +478,7 @@ TEST_F(RollingExecutionTest, AdmissionRejectsStalePublicationUntilExecutionPubli
   EXPECT_TRUE(execution.readAdmissionContext(kArrival + 3U * kMs, context));
 }
 
-TEST_F(RollingExecutionTest, WeakerBrakingReservesConservativeUnpublishedStopTimeGrowth)
+TEST_F(RollingExecutionTest, AdmissionUsesExecutionFenceWithoutOldBrakingHorizon)
 {
   for (auto & axis : envelope.axes) {
     axis.stop_acceleration_positive = 2.0;
@@ -459,7 +490,6 @@ TEST_F(RollingExecutionTest, WeakerBrakingReservesConservativeUnpublishedStopTim
   ASSERT_TRUE(execution.tick(kStartRos, kArrival + kMs, static_cast<std::int64_t>(kMs)));
   AdmissionContext context;
   ASSERT_TRUE(execution.readAdmissionContext(kArrival + kMs, context));
-  EXPECT_EQ(context.minimum_horizon_ns, 6U * kMs);
 }
 
 struct TestSampleSource

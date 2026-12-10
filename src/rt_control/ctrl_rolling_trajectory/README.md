@@ -36,7 +36,7 @@ interface upgrade for this source candidate.
 
 `~/rejection` publishes a standard `diagnostic_msgs/DiagnosticArray` only when
 a batch is rejected. The reliable, transient-local, depth-one report identifies
-the batch epoch, sequence and public result. Dynamic-limit and stopping-viability
+the batch epoch, sequence and public result. Dynamic-limit
 failures from buffer admission also identify the joint, batch-relative segment,
 session-relative interval in nanoseconds, quantity, value and configured limit.
 Other failures carry no guessed numerical explanation. Consumers must match
@@ -65,7 +65,7 @@ position_margins with 15 native-unit values; scalar position_margin is rejected.
 The lift uses the model's nominal range without an additional position margin,
 with 0.002 m takeover tolerance, 0.04 m splice position tolerance and 0.004 m/s
 splice velocity tolerance. Its physical hard-stop clearance is outside that range.
-Full-curve position, velocity, acceleration and stopping-viability checks remain
+Full-curve position, velocity and acceleration checks remain
 active. Existing main machine facts supply the limits; no new measurement is claimed.
 
 Build Motion, the Rolling sender and RT-Control against the same updated public
@@ -81,19 +81,23 @@ are unchanged. The message point sequence is unbounded. Admission and queue
 capacities are configured separately. The Advantech source has `buffer_capacity=0`, disabling the optional source point-count
 limit; the receiving queue and ready queue have independent budgets below.
 
-## Controlled stop duration rounding
+## Local controlled stop policy
 
-Admission, the stopping-horizon budget and actual braking share the same
-upward-rounded `speed / deceleration` duration. If reversing a rounded division
-would exceed the acceleration limit by one representable value, the duration
-advances to the next representable value. The acceleration limit stays strict.
-This prevents a valid moving state from failing to enter STOPPING while the
-published stop reason has already changed.
+The executor uses the main branch's jerk-limited `StopTrajectory` from the current
+commanded q/v/a. The 14 arm axes share their longest stopping duration; the lift
+stops independently. `stop_deceleration`, `stop_jerk` and `stop_groups` come from
+the composed policy. The former constant-deceleration duration-rounding helper
+and admission-time stopping proof are superseded by this implementation.
 
-A non-final window must retain more than the current synchronous stopping time
-plus the configured scheduling guards. `STOP_BUFFER_END` can therefore occur
-before the last buffered point. Replenishment frequency alone does not guarantee
-continuity: the sender must provide sufficient future trajectory as well.
+Admission still checks continuous q/v/a limits and splicing, but does not reject
+an entire window because one future point could not stop. During non-final
+playback RT checks whether stopping from the next commanded point would leave
+the configured position margin; it stops from the current point and reports
+`STOP_POSITION_GUARD` if so. A non-final source also stops when the remaining
+source horizon after the next step is below `low_water_guard_ms` (2 ms in the
+Advantech policy). Equality is allowed. The asynchronous ready-queue guard is a
+separate 4 ms resource/production guard. Neither requires the entire braking
+trajectory to be present in the source queue.
 
 ## Reusable execution policy
 
@@ -105,7 +109,7 @@ returns `JointPoint` and never writes a command interface. A shared controller c
 therefore remain the only hardware writer while selecting whole-trajectory or
 Rolling execution. The old duplicated runtime strategy has been removed.
 
-The adapter calls `configure` with explicit model limits and timing guards, then
+The adapter calls `configure` with explicit model and jerk-limited stop limits and a low-water guard, then
 `activate` with the persisted stationary command, observed positions and takeover
 tolerances. Activation checks every axis before changing the command. Feedback
 freshness and the public epoch/sequence contract remain the adapter's responsibility.
@@ -146,7 +150,7 @@ the adapter's query-state eligibility or feedback-freshness checks.
 The default source evaluates the original cubic with a monotonic segment cursor
 and binary knot lookup when the requested time crosses knots.
 `RollingSampleSource` replaces it with a bounded, non-blocking `noexcept` function
-pointer and context. A provider must return the requested timestamp and generation,
+pointer and context. A provider must return q/v/a at the requested timestamp and generation,
 including its preserved prefix. The optional source below implements budgeted
 queue prefill; the default source uses direct evaluation.
 A source failure brakes from the last valid desired state. A queue adapter can
@@ -157,7 +161,7 @@ replacement, steady-clock update timeout, actual-period progress, nominal-period
 braking after a clock anomaly, and first-stop-reason retention. Final completion
 means the reference reached its zero-velocity endpoint; it is not measured goal
 convergence. Braking reuses the synchronous `StopTrajectory` and its model envelope;
-it preserves q/v and does not impose a jerk bound. Deactivation preserves the last
+it preserves q/v/a and applies the configured jerk bound. Deactivation preserves the last
 command and is not a controlled stop.
 
 `test_rolling_execution` covers these behaviors, stale publication/live commit
@@ -247,7 +251,7 @@ also cover repeated version retirement with separate producer and RT owners.
 
 The pure interpolation and pipeline libraries were taken from `d9c8f19d`;
 `RollingExecution` and the optional queue adapter were taken from `88676d28`,
-then merged with this branch's fixed-15, lift travel and stopping-rounding fixes.
+then integrated with fixed-15/lift travel and main's local jerk-limited stopping policy.
 This does not add the separate receiver ROS node, dynamics constraints or the
 Whole-trajectory controller from the other historical versions.
 

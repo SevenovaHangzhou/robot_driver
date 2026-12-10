@@ -35,7 +35,6 @@ struct AdmissionContext
 {
   std::uint64_t execution_time_ns{0U};
   std::uint64_t replaceable_from_ns{0U};
-  std::uint64_t minimum_horizon_ns{0U};
   std::uint64_t active_generation{0U};
   bool priming{false};
 };
@@ -47,9 +46,7 @@ enum class LimitQuantity : std::uint8_t {
   kVelocityPositive,
   kVelocityNegative,
   kAccelerationPositive,
-  kAccelerationNegative,
-  kStoppingLower,
-  kStoppingUpper
+  kAccelerationNegative
 };
 
 // Optional non-RT admission evidence. It never changes rejection or acceptance.

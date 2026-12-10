@@ -15,7 +15,7 @@ TEST_F(BufferFixture, InteriorSplicePreservesThePrefixAndHasOneContinuousKnot)
   auto requested = splice;
   requested.positions[0] += 0.005;
   requested.velocities[0] += 0.01;
-  AdmissionContext context{0U, 16U * kMs, 0U, 1U, false};
+  AdmissionContext context{0U, 16U * kMs, 1U, false};
   ASSERT_EQ(admit({requested, point(550U, 0.55)}, context), RejectCode::kNone);
   EXPECT_EQ(buffer.image().point_count, 4U);
   for (std::uint64_t time = 0U; time <= 250U * kMs; time += kMs) {
@@ -64,7 +64,7 @@ TEST_F(BufferFixture, CompactionKeepsLongStreamsBounded)
   for (std::uint64_t cycle = 1U; cycle <= 500U; ++cycle) {
     const auto elapsed = cycle * 20U;
     AdmissionContext context{
-      elapsed * kMs, (elapsed + 16U) * kMs, 0U, buffer.image().generation, false};
+      elapsed * kMs, (elapsed + 16U) * kMs, buffer.image().generation, false};
     ASSERT_EQ(admit({point(elapsed + 100U), point(elapsed + 500U)}, context), RejectCode::kNone);
     EXPECT_LE(buffer.image().point_count, 8U);
     JointPoint sampled;
@@ -79,8 +79,8 @@ TEST_F(BufferFixture, HorizonTracksExecutionTimeAndRejectedUpdatesDoNotChangeThe
   configure();
   EXPECT_EQ(admit({point(0U), point(601U)}), RejectCode::kHorizonExceeded);
   ASSERT_EQ(admit({point(0U), point(500U)}), RejectCode::kNone);
-  AdmissionContext context{200U * kMs, 216U * kMs, 100U * kMs, 1U, false};
-  EXPECT_EQ(admit({point(250U), point(300U)}, context), RejectCode::kInsufficientHorizon);
+  AdmissionContext context{200U * kMs, 216U * kMs, 1U, false};
+  EXPECT_EQ(admit({point(250U), point(300U)}, context), RejectCode::kNone);
   EXPECT_EQ(admit({point(215U), point(800U)}, context), RejectCode::kLateReplace);
   EXPECT_EQ(admit({point(501U), point(800U)}, context), RejectCode::kTimeGap);
   ASSERT_EQ(admit({point(250U), point(800U)}, context), RejectCode::kNone);

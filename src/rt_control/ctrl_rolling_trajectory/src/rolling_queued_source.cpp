@@ -341,11 +341,10 @@ bool RollingQueuedSource::sample(
       continue;
     }
     JointPoint point;
-    std::array<double, kAxisCount> acceleration;
     if (
       payload.windows->take_at_ns(
-        static_cast<std::int64_t>(time_ns),
-        {point.positions.data(), point.velocities.data(), acceleration.data(), kAxisCount}) !=
+        static_cast<std::int64_t>(time_ns), {point.positions.data(), point.velocities.data(),
+                                             point.accelerations.data(), kAxisCount}) !=
       cp::WindowPlayback::Sample) {
       return false;
     }

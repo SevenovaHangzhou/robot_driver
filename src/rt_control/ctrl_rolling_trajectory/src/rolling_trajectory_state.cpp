@@ -121,6 +121,8 @@ std::uint8_t RollingTrajectoryController::publicStopReason(StopReason reason) no
       return StateMessage::STOP_UPDATE_TIMEOUT;
     case StopReason::kLowWater:
       return StateMessage::STOP_BUFFER_END;
+    case StopReason::kPositionGuard:
+      return StateMessage::STOP_POSITION_GUARD;
     case StopReason::kControllerDeactivated:
       return StateMessage::STOP_DEACTIVATED;
     case StopReason::kCompleted:

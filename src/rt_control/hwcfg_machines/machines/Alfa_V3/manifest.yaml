@@ -114,7 +114,7 @@ policy_refs:
     file: machines/Alfa_V3/policies/Alfa_V3_advantech_arms_motion.yaml
     schema_package: ctrl_rolling_trajectory
     schema: base_motion.schema.json
-  # Fixed 15-axis Rolling, including the lift.
+  # Both arms and the lift: the 15-axis rolling values.
   advantech_arm_rolling:
     package: hwcfg_machines
     file: machines/Alfa_V3/policies/Alfa_V3_advantech_rolling_motion.yaml

@@ -18,7 +18,8 @@ struct RollingExecutionConfiguration
   std::uint64_t maximum_period_ns{0U};
   std::uint64_t replace_lead_ns{0U};
   std::uint64_t update_timeout_ns{0U};
-  SchedulingGuard scheduling_guard{};
+  std::uint64_t low_water_guard_ns{0U};
+  StopEnvelope stop_envelope{};
 };
 
 // Called only by the execution thread. The function must be bounded, allocation-free and
@@ -128,7 +129,7 @@ private:
   bool sample(
     const TrajectoryImage & image, std::uint64_t time_ns, MonotonicTrajectoryCursor & cursor,
     JointPoint & point) noexcept;
-  bool stopDuration(const JointPoint & point, std::uint64_t & duration_ns) const noexcept;
+  bool positionGuardAllows(const JointPoint & candidate) const noexcept;
   bool validPeriod(std::int64_t period_ns) const noexcept;
   bool updateReplaceableBoundary() noexcept;
   void storeLiveProgress() noexcept;
@@ -140,7 +141,6 @@ private:
   RollingExecutionConfiguration configuration_{};
   DynamicEnvelope envelope_{};
   RollingSampleSource source_{};
-  long double stop_time_growth_ratio_{1.0L};
   RollingSnapshotExchange trajectory_exchange_{};
   LatestSnapshotExchange<RollingExecutionView> state_exchange_{};
   RollingExecutionView confirmed_view_{};

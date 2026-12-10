@@ -1,10 +1,3 @@
-# Advantech Rolling: right arm, left arm, updown; native SI units (rad, m).
-# Existing arm policy; lift takeover 0.002 m from the Advantech motion policy.
-# The lift's hard stops are outside the model range by hard_stop_margin_m;
-# that external clearance must not be deducted from nominal travel a second time.
-# Lift splice limits confirmed by user
-# 2026-12-08: 40 mm position and 4 mm/s velocity. JTC/mode checks retain their
-# existing qualification status; this file does not claim new hardware validation.
 mode_service: arms_control_mode
 joints:
 - right_joint1
@@ -94,7 +87,16 @@ enable_manager:
   - 0.008726646259971648
   - 0.002
 rolling:
-  buffer_capacity: 0  # no fixed point-count limit on the admitted non-RT source
+  buffer_capacity: 0
+  queued_source_enabled: true
+  queued_source_async: true
+  queued_source_capacity: 8192
+  queued_source_high_water: 8192
+  queued_source_samples_per_cycle: 8
+  queued_source_work_units_per_cycle: 32
+  queued_source_input_point_capacity: 65536
+  queued_source_worker_period_us: 1000
+  queued_source_ready_guard_ms: 4
   max_horizon_ms: 600
   update_timeout_ms: 200
   replace_lead_ms: 4
@@ -154,29 +156,70 @@ rolling:
   - 0.1
   - 0.1
   - 0.004
+  # No extra margin: the per-cycle stop guard keeps commands inside the model limits, and the
+  # rolling limits equal the JTC limits so any JTC hold is a valid takeover (user 2026-12-10).
   position_margins:
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
   - 0.0
-
-  queued_source_enabled: true
-  queued_source_async: true
-  queued_source_capacity: 8192
-  queued_source_high_water: 8192
-  queued_source_samples_per_cycle: 8
-  queued_source_work_units_per_cycle: 32
-  queued_source_input_point_capacity: 65536
-  queued_source_worker_period_us: 1000
-  queued_source_ready_guard_ms: 4
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  stop_deceleration:
+  - 6.511125307490046
+  - 6.511125307490046
+  - 6.511125307490046
+  - 8.698895524864938
+  - 15.62680545773123
+  - 15.62680545773123
+  - 15.62680545773123
+  - 6.511125307490046
+  - 6.511125307490046
+  - 6.511125307490046
+  - 8.698895524864938
+  - 15.62680545773123
+  - 15.62680545773123
+  - 15.62680545773123
+  - 0.8
+  stop_jerk:
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 250.0
+  - 20.0
+  stop_groups:
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - arms
+  - lift
+  low_water_guard_ms: 2

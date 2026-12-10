@@ -41,6 +41,7 @@ bool sampleSegment(
     }
     point.positions[axis] = state.position;
     point.velocities[axis] = state.velocity;
+    point.accelerations[axis] = state.acceleration;
   }
   return true;
 }
@@ -48,7 +49,7 @@ bool sampleSegment(
 void describeLimit(
   BufferRejection * rejection, const SegmentCheckResult & result, std::size_t segment,
   const JointPoint & start, const JointPoint & end, const DynamicEnvelope & envelope,
-  const SegmentExtrema & extrema, const StoppingEnvelope * stopping = nullptr) noexcept
+  const SegmentExtrema & extrema) noexcept
 {
   if (rejection == nullptr || result.axis >= kAxisCount) {
     return;
@@ -87,15 +88,6 @@ void describeLimit(
         set(
           LimitQuantity::kAccelerationNegative, values.acceleration_negative,
           bounds.acceleration_negative);
-      }
-      break;
-    case RejectCode::kNotStoppingViable:
-      if (stopping != nullptr) {
-        if (stopping->lower_positions[result.axis] < lower) {
-          set(LimitQuantity::kStoppingLower, stopping->lower_positions[result.axis], lower);
-        } else {
-          set(LimitQuantity::kStoppingUpper, stopping->upper_positions[result.axis], upper);
-        }
       }
       break;
     default:
@@ -284,14 +276,6 @@ RejectCode RollingBuffer::prepare(
         candidate.points[index + 1U], limit_checker_.envelope(), extrema);
       return direct.code;
     }
-    StoppingEnvelope stopping;
-    const auto viable = limit_checker_.checkStoppingViability(extrema, stopping);
-    if (viable.code != RejectCode::kNone) {
-      describeLimit(
-        rejection, viable, index - prefix_count, candidate.points[index],
-        candidate.points[index + 1U], limit_checker_.envelope(), extrema, &stopping);
-      return viable.code;
-    }
   }
   return RejectCode::kNone;
 }
@@ -329,9 +313,6 @@ RejectCode RollingBuffer::validateHorizon(
   }
   const auto horizon =
     candidate.points[candidate.point_count - 1U].time_ns - context.execution_time_ns;
-  if (!context.priming && horizon <= context.minimum_horizon_ns) {
-    return RejectCode::kInsufficientHorizon;
-  }
   return horizon > configuration_.max_horizon_ns ? RejectCode::kHorizonExceeded : RejectCode::kNone;
 }
 
@@ -366,6 +347,19 @@ bool sampleTrajectoryImageMonotonic(
   }
   if (time_ns == image.points[index].time_ns) {
     point = image.points[index];
+    JointPoint acceleration_source;
+    if (index + 1U < image.point_count) {
+      if (!sampleSegment(
+            image.points[index], image.points[index + 1U], time_ns, acceleration_source)) {
+        return false;
+      }
+    } else if (index > 0U) {
+      if (!sampleSegment(
+            image.points[index - 1U], image.points[index], time_ns, acceleration_source)) {
+        return false;
+      }
+    }
+    point.accelerations = acceleration_source.accelerations;
   } else if (
     index + 1U >= image.point_count ||
     !sampleSegment(image.points[index], image.points[index + 1U], time_ns, point)) {

@@ -75,7 +75,9 @@ bool near(const rt::JointPoint & a, const rt::JointPoint & b)
   for (std::size_t j = 0; j < rt::kAxisCount; ++j) {
     if (
       std::abs(a.positions[j] - b.positions[j]) > 1e-12 ||
-      std::abs(a.velocities[j] - b.velocities[j]) > 1e-10) {
+      std::abs(a.velocities[j] - b.velocities[j]) > 1e-10 ||
+      std::abs(a.accelerations[j] - b.accelerations[j]) >
+        1e-7 * std::max(1.0, std::abs(b.accelerations[j]))) {
       return false;
     }
   }

@@ -27,6 +27,10 @@
 | control-20261107-02 | 底盘 `/rt/base/set_control_mode`：静止时在舵轮控制器（行走轮 CSV）与 `base_wheel_jtc`（行走轮 CSP）间切换，驱动器回读确认后才成功，超时失能；JTC 限值取导航配置与驱动器范围 | [底盘 CSV/CSP 切换](records/2026-11-07-base-control-mode.md) | PARTIAL（研华实车切换、轨迹、准入、失能再使能通过；cmd_vel 行驶未测） |
 | control-20261105-01 | rolling 会话随模式切换与首个批次开始；批次 ROS 时间；状态 5 字段；限值取 robot_description（位置内缩 0.05 rad、30°/s、60°/s²） | [精简 rolling](records/2026-11-05-rolling-slim.md) | PARTIAL（本机单元测试；未上台架） |
 | control-20261109-01#F1–F3 | Rolling 补窗与状态发布消费一致的完整 RT 摘要，准入保留新鲜度、最新边界及停车时间增长余量 | [Rolling 状态摘要](records/2026-11-09-rolling-state-snapshot.md) | PARTIAL（T0；实机待验） |
+| control-20261210-01 | Rolling 固定 15 轴（含 updown）；升降用模型限位且位置余量 0，臂 0.05 rad；预采样队列不进主线 | [Rolling 15 轴](records/2026-12-10-rolling-15-axis.md) | PARTIAL（T0；本机单元/组合测试通过，实机未验） |
+| control-20261210-02 | Rolling 停车参数:臂/升降减速度、加加速度、arms/lift 分组、2 ms 低水位保护;本 PR 未接线 | [Rolling 停车参数](records/2026-12-10-rolling-stop-limits.md) | PARTIAL(T0;本机单元/组合测试通过,实机未验) |
+| control-20261210-03 | Rolling 本地 jerk-limited 停车、每拍位置守卫、低水位;接收不再做停车可行性 | [Rolling 本地停车](records/2026-12-10-rolling-local-stop.md) | PARTIAL(T0;本机单元/实批回放/IPC mock 通过,实机未验) |
+| control-20261210-05 | 研华 Rolling 手臂位置余量 0.05 rad 改为 0，与 JTC 同限位；取代 11-05 的 0.05 rad 约定 | [Rolling 余量归零](records/2026-12-10-rolling-margin-zero.md) | PARTIAL（T3；研华现场按此运行 Rolling，用户确认测试通过） |
 | integration-20261014-03#F1–F4 | 控制包只依赖共享HeadPhase；控制器集合/参数保持，D-b不准入新真实头部 | [第四步记录](../integration/records/2026-10-14-head-force-composition.md) | PARTIAL（头部T1等价；实机未验） |
 | lifecycle/20261009-03#F1 | 模式切换成功路径测试持续提供 JTC 状态，保留生产新鲜度与停稳门禁 | [CI 源状态刷新修复](../../areas-archive/lifecycle/records/2026-10-09-mode-switch-ci-source-freshness.md)#F1-F2 | PARTIAL（65用例及30次延迟回归通过；全仓CI待验） |
 | lifecycle/01#F1 | /rt/disable 挂起症状真实（4 例日志）；病因指向服务端 waitForResult 30s 自旋+RT 循环未填槽，非串行预算叠加 | [lifecycle-20260814-01](../../areas-archive/lifecycle/records/2026-08-14-rt-disable-log-forensics.md)#F1 | 有效 |
@@ -74,3 +78,5 @@
 [arm-control-20261210-02](records/2026-12-10-rolling-fixed-fifteen-pr.md)#F1–F3：固定15轴、公共接口锁定、升降行程对齐JTC，Rolling与客户端10个CTest目标通过；基线BMS/JTC测试问题另列，未部署（PARTIAL，T0）。
 
 [arm-control-20261210-03](records/2026-12-10-rolling-execution-queues-pr.md)#F1–F4：执行器/接收与就绪队列分离，M-09无界点序列，21个CTest目标与4097点三模式通过；预算与生产实时性分开，未部署（PARTIAL，T0）。
+
+[control-20261210-rolling-main-integration](records/2026-12-10-rolling-main-integration.md)：三步重构保留主线jerk停车、位置守卫与15轴契约，补齐队列加速度；22个CTest目标通过，整机两项既有配置校验失败在干净main复现（PARTIAL，T0）。

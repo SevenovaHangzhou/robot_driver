@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 
 namespace ctrl_rolling_trajectory
 {
@@ -42,21 +41,6 @@ bool validEnvelope(const DynamicEnvelope & envelope) noexcept
 }
 
 }  // namespace
-
-bool conservativeStopDuration(double minimum_seconds, double & duration_seconds) noexcept
-{
-  if (!std::isfinite(minimum_seconds) || minimum_seconds < 0.0) {
-    return false;
-  }
-  const double upper = minimum_seconds == 0.0
-                         ? 0.0
-                         : std::nextafter(minimum_seconds, std::numeric_limits<double>::infinity());
-  if (!std::isfinite(upper)) {
-    return false;
-  }
-  duration_seconds = upper;
-  return true;
-}
 
 bool LimitChecker::configure(const DynamicEnvelope & envelope) noexcept
 {
@@ -128,75 +112,6 @@ SegmentCheckResult LimitChecker::checkSegment(
       candidate.axes[axis].acceleration_positive > limits.acceleration_positive ||
       candidate.axes[axis].acceleration_negative > limits.acceleration_negative) {
       return SegmentCheckResult{RejectCode::kAccelerationLimit, axis};
-    }
-  }
-  return SegmentCheckResult{};
-}
-
-double stoppingDurationSeconds(double speed, double deceleration) noexcept
-{
-  if (speed == 0.0) {
-    return 0.0;
-  }
-  const double duration = speed / deceleration;
-  // v / (v / a) can exceed a by one ULP. Keep the acceleration bound exact
-  // and use the same conservative duration in admission and real-time braking.
-  return duration == 0.0 || speed / duration > deceleration
-           ? std::nextafter(duration, std::numeric_limits<double>::infinity())
-           : duration;
-}
-
-SegmentCheckResult LimitChecker::checkStoppingViability(
-  const SegmentExtrema & extrema, StoppingEnvelope & stopping_envelope) const noexcept
-{
-  if (!configured_) {
-    return SegmentCheckResult{RejectCode::kSessionNotAccepting, kAxisCount};
-  }
-
-  StoppingEnvelope candidate;
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const ScalarKinematicExtrema & axis_extrema = extrema.axes[axis];
-    if (
-      !std::isfinite(axis_extrema.position_min) || !std::isfinite(axis_extrema.position_max) ||
-      !std::isfinite(axis_extrema.velocity_positive) ||
-      !std::isfinite(axis_extrema.velocity_negative) || axis_extrema.velocity_positive < 0.0 ||
-      axis_extrema.velocity_negative < 0.0) {
-      return SegmentCheckResult{RejectCode::kNonFinite, axis};
-    }
-    candidate.duration_seconds = std::max(
-      candidate.duration_seconds,
-      stoppingDurationSeconds(axis_extrema.velocity_positive, limits.stop_acceleration_positive));
-    candidate.duration_seconds = std::max(
-      candidate.duration_seconds,
-      stoppingDurationSeconds(axis_extrema.velocity_negative, limits.stop_acceleration_negative));
-  }
-  if (!conservativeStopDuration(candidate.duration_seconds, candidate.duration_seconds)) {
-    return SegmentCheckResult{RejectCode::kNonFinite, kAxisCount};
-  }
-
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const ScalarKinematicExtrema & axis_extrema = extrema.axes[axis];
-    candidate.lower_positions[axis] =
-      axis_extrema.position_min - 0.5 * axis_extrema.velocity_negative * candidate.duration_seconds;
-    candidate.upper_positions[axis] =
-      axis_extrema.position_max + 0.5 * axis_extrema.velocity_positive * candidate.duration_seconds;
-    if (
-      !std::isfinite(candidate.lower_positions[axis]) ||
-      !std::isfinite(candidate.upper_positions[axis])) {
-      return SegmentCheckResult{RejectCode::kNonFinite, axis};
-    }
-  }
-  stopping_envelope = candidate;
-
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (
-      candidate.lower_positions[axis] < safe_lower ||
-      candidate.upper_positions[axis] > safe_upper) {
-      return SegmentCheckResult{RejectCode::kNotStoppingViable, axis};
     }
   }
   return SegmentCheckResult{};

@@ -65,6 +65,7 @@ enum class StopReason : std::uint8_t {
   kNone,
   kUpdateTimeout,
   kLowWater,
+  kPositionGuard,
   kClockAnomaly,
   kInternalInvariant,
   kControllerDeactivated,
@@ -76,6 +77,7 @@ struct JointPoint
   std::uint64_t time_ns{0U};
   std::array<double, kAxisCount> positions{};
   std::array<double, kAxisCount> velocities{};
+  std::array<double, kAxisCount> accelerations{};
 };
 
 struct TrajectoryImage

@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # M-09 fixed-15 Rolling local candidate; publish this interface SHA before fetching.
-    version: 1538c11e53a88ff77881e00acece4dfcabff4497
+    # M-09 unbounded points + main 15-axis/local-stop contract, robot_interfaces #35.
+    version: fb44c678593dd0c9fa6df4613a50b05095c01c6a
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git

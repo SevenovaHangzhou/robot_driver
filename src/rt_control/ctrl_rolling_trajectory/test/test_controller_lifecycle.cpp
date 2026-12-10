@@ -48,6 +48,28 @@ void replaceParameter(
   }
 }
 
+void removeParameter(std::vector<rclcpp::Parameter> & parameters, const std::string & name)
+{
+  parameters.erase(
+    std::remove_if(
+      parameters.begin(), parameters.end(),
+      [&name](const auto & parameter) { return parameter.get_name() == name; }),
+    parameters.end());
+}
+
+controller_interface::CallbackReturn configureWith(std::vector<rclcpp::Parameter> parameters)
+{
+  auto options = rclcpp::NodeOptions();
+  options.parameter_overrides(std::move(parameters));
+  RollingTrajectoryController controller;
+  if (
+    controller.init("test_stop_parameter_controller", "", options) !=
+    controller_interface::return_type::OK) {
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  return controller.on_configure(rclcpp_lifecycle::State());
+}
+
 class ControllerLifecycleTest : public ::testing::Test
 {
 protected:
@@ -174,6 +196,42 @@ TEST_F(ControllerLifecycleTest, ConfigurationRequiresEveryParameterFromTheArtifa
     implicit.on_configure(rclcpp_lifecycle::State()), controller_interface::CallbackReturn::ERROR);
 }
 
+TEST_F(ControllerLifecycleTest, StopParametersRejectMissingOrInvalidValues)
+{
+  auto parameters = makeValidParameters();
+  replaceParameter(
+    parameters, rclcpp::Parameter("stop_deceleration", std::vector<double>(kAxisCount - 1U, 10.0)));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  replaceParameter(
+    parameters, rclcpp::Parameter("stop_deceleration", std::vector<double>(kAxisCount, 0.0)));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  replaceParameter(
+    parameters, rclcpp::Parameter("stop_deceleration", std::vector<double>(kAxisCount, 9.0)));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  replaceParameter(
+    parameters, rclcpp::Parameter("stop_jerk", std::vector<double>(kAxisCount, 0.0)));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  replaceParameter(
+    parameters, rclcpp::Parameter("stop_groups", std::vector<std::string>(kAxisCount, "other")));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  replaceParameter(parameters, rclcpp::Parameter("low_water_guard_ms", std::int64_t{0}));
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+
+  parameters = makeValidParameters();
+  removeParameter(parameters, "stop_deceleration");
+  EXPECT_EQ(configureWith(parameters), controller_interface::CallbackReturn::ERROR);
+}
+
 TEST_F(ControllerLifecycleTest, RuntimeParametersAreFrozenAfterConfigure)
 {
   const auto result =
@@ -202,7 +260,6 @@ TEST_F(ControllerLifecycleTest, InvalidRuntimeParameterMatrixFailsConfigureWitho
     rclcpp::Parameter("nominal_controller_period_ms", std::int64_t{0}),
     rclcpp::Parameter("maximum_controller_period_ms", std::int64_t{3}),
     rclcpp::Parameter("update_timeout_ms", std::int64_t{7}),
-    rclcpp::Parameter("one_cycle_detection_guard_ms", std::int64_t{0}),
     rclcpp::Parameter("feedback_age_limit_ms", std::numeric_limits<double>::quiet_NaN()),
     rclcpp::Parameter("takeover_tolerances", std::vector<double>(kAxisCount - 1U, 0.1))};
 

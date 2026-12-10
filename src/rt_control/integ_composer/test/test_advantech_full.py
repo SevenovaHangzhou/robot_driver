@@ -87,16 +87,15 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
     assert rolling["joints"] == ARMS + ["updown"]
-    assert rolling["joint_position_lower"][-1] == pytest.approx(-1.033)
-    assert rolling["joint_position_upper"][-1] == pytest.approx(0.017)
-    assert rolling["joint_velocity_limits"][-1] == pytest.approx(0.1666)
-    assert rolling["joint_acceleration_limits"][-1] == pytest.approx(0.4)
-    assert rolling["position_margins"] == [0.05] * 14 + [0.0]
+    assert rolling["buffer_capacity"] == 0
+    assert rolling["position_margins"] == [0.0] * 15
     assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
     assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
     assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)
-    assert "position_margin" not in rolling
-    assert rolling["buffer_capacity"] == 0
+    assert rolling["stop_deceleration"][-1] == pytest.approx(0.8)
+    assert rolling["stop_jerk"][-1] == pytest.approx(20.0)
+    assert rolling["stop_groups"] == ["arms"] * 14 + ["lift"]
+    assert rolling["low_water_guard_ms"] == 2
     assert rolling["queued_source_enabled"] is True
     assert rolling["queued_source_async"] is True
     assert rolling["queued_source_capacity"] == 8192
@@ -183,8 +182,17 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tm
             outputs["right_vacuum_valve"]["do_address"]) == (8, 5, 4)
     sensors = parameters["analog"]["inputs"]
     assert (sensors["left_vacuum_sensor"]["register"], sensors["right_vacuum_sensor"]["register"]) == (0, 1)
+    # 4–20 mA transmitters read in uA: 4 mA ~ 0 kPa, +16 mA = -101 kPa, open loop (< 3.6 mA) invalid.
+    for sensor in (sensors["left_vacuum_sensor"], sensors["right_vacuum_sensor"]):
+        assert 3900 < sensor["raw_at_zero_kpa"] < 4300
+        assert sensor["raw_at_full_scale"] - sensor["raw_at_zero_kpa"] == pytest.approx(16000)
+        assert sensor["full_scale_kpa"] == -101.0
+        assert (sensor["valid_raw_min"], sensor["valid_raw_max"]) == (3600, 21000)
     # DO1/DO2 are the right/left battery pack Key pulses (ELECTRI-270): no output may use them.
     assert not {1, 2} & {item["do_address"] for item in outputs.values()}
+    keys = parameters["battery_keys"]
+    assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
+    assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
     assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
     assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
 

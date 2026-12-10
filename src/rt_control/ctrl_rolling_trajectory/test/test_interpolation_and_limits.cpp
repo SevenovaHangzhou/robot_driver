@@ -345,7 +345,15 @@ TEST(LimitChecker, LiftNominalTravelAllowsStationaryEndpointsAndRejectsOutsidePo
       buffer.prepare({0U, points, 2U, true}, AdmissionContext{}, candidate), RejectCode::kNone);
     ASSERT_EQ(buffer.commit(candidate, AdmissionContext{}), RejectCode::kNone);
     StopTrajectory stop;
-    ASSERT_TRUE(stop.configure(envelope));
+    ASSERT_TRUE(stop.configure(envelope, [&] {
+      StopEnvelope limits;
+      limits.deceleration.fill(4.0);
+      limits.deceleration.back() = 0.4;
+      limits.jerk.fill(250.0);
+      limits.jerk.back() = 20.0;
+      limits.lift.back() = true;
+      return limits;
+    }()));
     EXPECT_TRUE(stop.begin(start));
   }
 
@@ -361,7 +369,15 @@ TEST(LimitChecker, LiftNominalTravelAllowsStationaryEndpointsAndRejectsOutsidePo
     EXPECT_EQ(result.axis, kAxisCount - 1U);
     EXPECT_FALSE(buffer.reset(start));
     StopTrajectory stop;
-    ASSERT_TRUE(stop.configure(envelope));
+    ASSERT_TRUE(stop.configure(envelope, [&] {
+      StopEnvelope limits;
+      limits.deceleration.fill(4.0);
+      limits.deceleration.back() = 0.4;
+      limits.jerk.fill(250.0);
+      limits.jerk.back() = 20.0;
+      limits.lift.back() = true;
+      return limits;
+    }()));
     EXPECT_FALSE(stop.begin(start));
   }
 }
@@ -381,12 +397,16 @@ TEST(LimitChecker, LiftWithNoExtraMarginStillRequiresStoppingRoomAtBothTravelEnd
     start.velocities.back() = end.velocities.back() = upward ? 0.02 : -0.02;
     SegmentExtrema extrema;
     ASSERT_EQ(checker.checkSegment(start, end, extrema).code, RejectCode::kNone);
-    StoppingEnvelope stopping;
-    const auto result = checker.checkStoppingViability(extrema, stopping);
-    EXPECT_EQ(result.code, RejectCode::kNotStoppingViable);
-    EXPECT_EQ(result.axis, kAxisCount - 1U);
     StopTrajectory stop;
-    ASSERT_TRUE(stop.configure(envelope));
+    ASSERT_TRUE(stop.configure(envelope, [&] {
+      StopEnvelope limits;
+      limits.deceleration.fill(4.0);
+      limits.deceleration.back() = 0.4;
+      limits.jerk.fill(250.0);
+      limits.jerk.back() = 20.0;
+      limits.lift.back() = true;
+      return limits;
+    }()));
     EXPECT_FALSE(stop.begin(end));
   }
 }
