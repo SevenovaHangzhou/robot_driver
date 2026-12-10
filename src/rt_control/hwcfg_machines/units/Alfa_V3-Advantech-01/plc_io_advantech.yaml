@@ -39,23 +39,26 @@ plc_io_modbus:
         port: 502
         unit_id: 1
         timeout_ms: 1000
+      # 4–20 mA vacuum transmitters, 0 / -101 kPa (peripheral-control-20261210-01). The MT3A-AE0830
+      # channels must be set to current mode, min 0, max 20000 in the module web page: raw = uA,
+      # so below 3.6 mA (open loop) and above 21 mA are rejected as invalid.
       inputs:
         left_vacuum_sensor:
           sensor_id: TBD
           register: 0
-          raw_at_zero_kpa: 1903.2
-          raw_at_full_scale: 5958.84
+          raw_at_zero_kpa: 4058.1
+          raw_at_full_scale: 20058.1
           full_scale_kpa: -101.0
-          valid_raw_min: 1300
-          valid_raw_max: 8300
+          valid_raw_min: 3600
+          valid_raw_max: 21000
         right_vacuum_sensor:
           sensor_id: TBD
           register: 1
-          raw_at_zero_kpa: 1876.8
-          raw_at_full_scale: 5932.44
+          raw_at_zero_kpa: 4123.8
+          raw_at_full_scale: 20123.8
           full_scale_kpa: -101.0
-          valid_raw_min: 1300
-          valid_raw_max: 8300
+          valid_raw_min: 3600
+          valid_raw_max: 21000
     vacuum_system:
       configured: true
     poll_period: 0.2
