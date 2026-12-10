@@ -283,3 +283,5 @@
 | 2026-12-08 | platform | [研华固定 timer_migration=0](docs/areas/platform/records/2026-12-08-advantech-timer-migration.md) | PARTIAL（T2）：为 0 时 RT 唤醒回到 CPU6、导航启动最长睡眠 1.318→0.980 ms；sysctl.d 安装后重启未复查 |
 | 2026-12-09 | peripheral-control | [研华电池包 Key 的 PLC 输出](docs/areas/peripheral-control/records/2026-12-09-advantech-battery-key-do.md) | PARTIAL（T2）：DO2 单次 500 ms 脉冲关断右电池（用户操作），DO1 左由排除法；登记为保留地址，驱动不写；换电功能待设计 |
 | 2026-12-08 | platform | [RT 循环改用缓存的生命周期 ID](docs/areas/platform/records/2026-12-08-lifecycle-id-cache.md) | PASS（T3）：vendor ros2_control 2.54.2 移植上游 #2884；研华 12-09 起现场运行，导航启动复测 RT 等锁 0 次、最长睡眠 0.982 ms |
+| 2026-12-10 | peripheral-control | [研华电池 Key 断电服务](docs/areas/peripheral-control/records/2026-12-10-advantech-battery-key-power-off.md) | PARTIAL（T2）：单块关断、锁存到人工确认更换、不能两块同断；研华部署服务在线，实际断电换电待操作员 |
+| 2026-12-10 | peripheral-control | [研华真空传感器改 4–20 mA](docs/areas/peripheral-control/records/2026-12-10-advantech-vacuum-4-20ma.md) | PASS（T2）：模块 AI0/AI1 切电流 0–20000，零点左 4058.1、右 4123.8，16 mA = −101 kPa，有效 3600–21000；现场泵关 ≈ 0、吸附正常；断线未试 |
