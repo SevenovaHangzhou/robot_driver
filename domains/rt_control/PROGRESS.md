@@ -283,3 +283,4 @@
 | 2026-12-08 | peripheral-control | [研华左右真空阀 DO 地址更正](docs/areas/peripheral-control/records/2026-12-08-advantech-valve-swap.md) | UNVERIFIED：用户现场发现左右阀反了，改为左 DO5、右 DO4；现场方向待确认 |
 | 2026-12-08 | platform | [研华固定 timer_migration=0](docs/areas/platform/records/2026-12-08-advantech-timer-migration.md) | PARTIAL（T2）：为 0 时 RT 唤醒回到 CPU6、导航启动最长睡眠 1.318→0.980 ms；sysctl.d 安装后重启未复查 |
 | 2026-12-09 | peripheral-control | [研华电池包 Key 的 PLC 输出](docs/areas/peripheral-control/records/2026-12-09-advantech-battery-key-do.md) | PARTIAL（T2）：DO2 单次 500 ms 脉冲关断右电池（用户操作），DO1 左由排除法；登记为保留地址，驱动不写；换电功能待设计 |
+| 2026-12-08 | platform | [RT 循环改用缓存的生命周期 ID](docs/areas/platform/records/2026-12-08-lifecycle-id-cache.md) | PASS（T3）：vendor ros2_control 2.54.2 移植上游 #2884；研华 12-09 起现场运行，导航启动复测 RT 等锁 0 次、最长睡眠 0.982 ms |
