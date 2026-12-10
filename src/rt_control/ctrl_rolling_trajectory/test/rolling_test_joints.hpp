@@ -14,7 +14,7 @@ namespace ctrl_rolling_trajectory
 inline const JointNames kTestJointNames = {
   "right_joint1", "right_joint2", "right_joint3", "right_joint4", "right_joint5",
   "right_joint6", "right_joint7", "left_joint1",  "left_joint2",  "left_joint3",
-  "left_joint4",  "left_joint5",  "left_joint6",  "left_joint7"};
+  "left_joint4",  "left_joint5",  "left_joint6",  "left_joint7",  "updown"};
 
 }  // namespace ctrl_rolling_trajectory
 
@@ -43,7 +43,7 @@ inline std::vector<rclcpp::Parameter> testControllerParameters()
     rclcpp::Parameter("joint_position_upper", std::vector<double>(axes, 10.0)),
     rclcpp::Parameter("joint_velocity_limits", std::vector<double>(axes, 10.0)),
     rclcpp::Parameter("joint_acceleration_limits", std::vector<double>(axes, 10.0)),
-    rclcpp::Parameter("position_margin", 0.01),
+    rclcpp::Parameter("position_margins", std::vector<double>(axes, 0.01)),
     rclcpp::Parameter("buffer_capacity", std::int64_t{64}),
     rclcpp::Parameter("max_horizon_ms", std::int64_t{600}),
     rclcpp::Parameter("update_timeout_ms", std::int64_t{200}),

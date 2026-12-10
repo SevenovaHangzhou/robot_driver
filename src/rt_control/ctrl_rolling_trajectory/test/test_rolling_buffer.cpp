@@ -161,4 +161,18 @@ TEST_F(BufferFixture, LimitEvidenceMatchesTheRejectedAxisAndCubicWithoutChanging
   }
 }
 
+TEST_F(BufferFixture, LiftAxisUsesItsOwnPositionLimits)
+{
+  envelope.axes[14] = AxisEnvelope{-1.033, 0.017, 0.1666, 0.1666, 0.4, 0.4, 0.4, 0.4, 0.0, 0.0};
+  configure();
+
+  std::vector<JointPoint> accepted{point(0U), point(2000U)};
+  accepted[1].positions[14] = -0.1;
+  EXPECT_EQ(admit(accepted), RejectCode::kNone);
+
+  std::vector<JointPoint> rejected{point(0U), point(2000U)};
+  rejected[1].positions[14] = 0.02;
+  EXPECT_EQ(admit(rejected), RejectCode::kPositionLimit);
+}
+
 }  // namespace ctrl_rolling_trajectory::test
