@@ -30,6 +30,7 @@
         "allow_nonzero_velocity_at_trajectory_end": {
           "const": false
         },
+        "bounded_path_cancel": {"type": "boolean"},
         "open_loop_control": {
           "type": "boolean"
         },

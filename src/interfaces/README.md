@@ -11,9 +11,7 @@ including `robot_rt_control_interfaces`, `robot_system_interfaces`, and
 for repository gates and release evidence. Change the upstream contract first,
 then update the pin and all producers/consumers in one coordinated release.
 
-The current 0.7.0 pin is the immutable upstream commit
-`9aa2693d7d3235958369272b7ce8c48592dd7e83`. It preserves the previous V3
-authority commit and adds the public rolling-control messages, services, and
-QoS profiles. The V3 arm runtime freezes the 14-axis order as
-`right_joint1..7,left_joint1..7`. Every producer and consumer
-must use this same SHA and V3 axis contract in one coordinated release.
+The public FJT and trajectory stream use the `v3_dual_arm_updown` set from
+`contract/endpoints.yaml`. Consumers include `updown` in metres and both arms
+in radians, and identify each axis by name. Rolling uses the `v3_dual_arm`
+14-axis set. See the commit pinned in `source-lock.yaml` for both contracts.

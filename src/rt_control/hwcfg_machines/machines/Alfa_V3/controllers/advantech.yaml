@@ -41,6 +41,16 @@ controllers:
     - model_limits:
         policy: motion
         path: joints
+        attribute: lower
+        as: joint_position_limits_lower
+    - model_limits:
+        policy: motion
+        path: joints
+        attribute: upper
+        as: joint_position_limits_upper
+    - model_limits:
+        policy: motion
+        path: joints
         attribute: velocity
         as: joint_velocity_limits
     - yaml:
