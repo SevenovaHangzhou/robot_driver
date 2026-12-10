@@ -142,6 +142,9 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tm
     assert (sensors["left_vacuum_sensor"]["register"], sensors["right_vacuum_sensor"]["register"]) == (0, 1)
     # DO1/DO2 are the right/left battery pack Key pulses (ELECTRI-270): no output may use them.
     assert not {1, 2} & {item["do_address"] for item in outputs.values()}
+    keys = parameters["battery_keys"]
+    assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
+    assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
     assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
     assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
 

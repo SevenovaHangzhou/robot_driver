@@ -9,8 +9,8 @@
 # days and ~0.21 V within 2.5 h on 12/02; readings are indicative only until 4-20 mA sensors replace these.
 # Battery Key outputs (ELECTRI-270): DO2 right battery pack Key (a 500 ms pulse switched the right pack
 # off on 2026-12-09), DO1 left pack Key (by elimination, not pulsed); each pulse toggles the pack.
-# Reserved: periph_plc_io never writes DO1/DO2
-# and no output above may use address 1 or 2.
+# Only the guarded battery_keys power-off services below write DO1/DO2; no vacuum output may use
+# address 1 or 2.
 plc_io_modbus:
   ros__parameters:
     digital:
@@ -32,6 +32,16 @@ plc_io_modbus:
           do_address: 5
         right_vacuum_valve:
           do_address: 4
+    # Power-off only (user 2026-12-09): a new pack switches itself on when inserted. Guards: a powered-off
+    # pack stays latched until <side>/replaced (persisted), never both packs, every pulse released.
+    battery_keys:
+      enabled: true
+      left:
+        do_address: 1
+      right:
+        do_address: 2
+      pulse_ms: 500
+      latch_file: /home/sev_v3/Robot_sev/runtime/state/battery_key_latch.json
     analog:
       module:
         host: 192.168.1.13
