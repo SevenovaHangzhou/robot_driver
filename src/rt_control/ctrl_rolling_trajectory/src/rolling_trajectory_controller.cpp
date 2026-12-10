@@ -81,7 +81,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
     state_interfaces_.size() != kAxisCount + 1U) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
-      "Rolling controller requires 14 position command/state pairs and feedback age");
+      "Rolling controller requires 15 position command/state pairs and feedback age");
     return controller_interface::CallbackReturn::ERROR;
   }
 

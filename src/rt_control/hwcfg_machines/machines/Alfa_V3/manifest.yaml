@@ -114,10 +114,10 @@ policy_refs:
     file: machines/Alfa_V3/policies/Alfa_V3_advantech_arms_motion.yaml
     schema_package: ctrl_rolling_trajectory
     schema: base_motion.schema.json
-  # The same two arms as the bench: its 14-axis rolling values.
+  # Fixed 15-axis Rolling, including the lift.
   advantech_arm_rolling:
     package: hwcfg_machines
-    file: machines/Alfa_V3/policies/Alfa_V3_bench_dual_arm_motion.yaml
+    file: machines/Alfa_V3/policies/Alfa_V3_advantech_rolling_motion.yaml
     schema_package: ctrl_rolling_trajectory
     schema: arm_tolerances.schema.json
   bench_suspension_enable:

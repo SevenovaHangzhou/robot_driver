@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # R-IN-02 full-machine 15-axis FJT, robot_interfaces #28.
-    version: f7eb9d9f2c9c17190249616094aed5c98e6349cd
+    # M-09 fixed-15 Rolling local candidate; publish this interface SHA before fetching.
+    version: 3e477ab90570b4ef6937f466eafed7fe8bbe48c6
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git

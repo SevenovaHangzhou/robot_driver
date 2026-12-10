@@ -48,9 +48,49 @@ callback, after releasing the initial-handoff gate. The RT update path and publi
 Rolling schemas are unchanged. This topic provides diagnostics, not command
 admission, execution acknowledgement or a motion transport.
 
-## Conservative stop duration rounding
+## Fixed 15-axis Rolling input
 
-Admission, runtime horizon budgets and StopTrajectory share an outward-rounded stop duration.
-Legal fractional deceleration is not rejected because v/(v/a) rounds above a. Position and
-directional deceleration bounds stay strict. The repair does not change watermarks, timeout,
-final completion or introduce a public stop command.
+Every point has exactly 15 positions and 15 velocities: right_joint1..7,
+left_joint1..7, then updown. Arm values use rad and rad/s; updown uses m and m/s.
+The public RollingJointPoint message uses float64[15] arrays. All axes must be
+explicitly included, including stationary axes. There is no 14-axis compatibility,
+axis omission, or automatic lift padding.
+
+The controller, buffer, interpolation, limits and controlled stop share the same
+fixed axis count. The main execution path and session ownership remain unchanged.
+The compiler checks that the public point arrays have exactly 15 elements.
+
+The Advantech profile binds all 15 position interfaces. Mixed-unit limits require
+position_margins with 15 native-unit values; scalar position_margin is rejected.
+The lift uses the model's nominal range without an additional position margin,
+with 0.002 m takeover tolerance, 0.04 m splice position tolerance and 0.004 m/s
+splice velocity tolerance. Its physical hard-stop clearance is outside that range.
+Full-curve position, velocity, acceleration and stopping-viability checks remain
+active. Existing main machine facts supply the limits; no new measurement is claimed.
+
+Build Motion, the Rolling sender and RT-Control against the same updated public
+interface, then switch them together. Old fixed-14 binaries are incompatible.
+The local candidate pins the matching public-interface commit in deps.repos and
+src/interfaces/source-lock.yaml. Publish that interface commit before downstream
+consumers fetch this driver revision; all consumers must upgrade or roll back together.
+
+This candidate targets Alfa_V3-Advantech-01 / advantech_full. Old 14-axis bench
+Rolling configurations cannot configure this fixed-15 controller; their JTC paths
+are unchanged. The input window remains bounded to 256 points (configured cache 64).
+
+## Controlled stop duration rounding
+
+Admission, the stopping-horizon budget and actual braking share the same
+upward-rounded `speed / deceleration` duration. If reversing a rounded division
+would exceed the acceleration limit by one representable value, the duration
+advances to the next representable value. The acceleration limit stays strict.
+This prevents a valid moving state from failing to enter STOPPING while the
+published stop reason has already changed.
+
+A non-final window must retain more than the current synchronous stopping time
+plus the configured scheduling guards. `STOP_BUFFER_END` can therefore occur
+before the last buffered point. Replenishment frequency alone does not guarantee
+continuity: the sender must provide sufficient future trajectory as well.
+
+Admission, real-time braking and horizon estimation use the same outward bound;
+zero velocity still holds immediately. Position and deceleration checks remain strict.

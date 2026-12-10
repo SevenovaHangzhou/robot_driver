@@ -1,0 +1,172 @@
+# Advantech Rolling: right arm, left arm, updown; native SI units (rad, m).
+# Existing arm policy; lift takeover 0.002 m from the Advantech motion policy.
+# The lift's hard stops are outside the model range by hard_stop_margin_m;
+# that external clearance must not be deducted from nominal travel a second time.
+# Lift splice limits confirmed by user
+# 2026-12-08: 40 mm position and 4 mm/s velocity. JTC/mode checks retain their
+# existing qualification status; this file does not claim new hardware validation.
+mode_service: arms_control_mode
+joints:
+- right_joint1
+- right_joint2
+- right_joint3
+- right_joint4
+- right_joint5
+- right_joint6
+- right_joint7
+- left_joint1
+- left_joint2
+- left_joint3
+- left_joint4
+- left_joint5
+- left_joint6
+- left_joint7
+- updown
+jtc:
+  command_interfaces:
+  - position
+  state_interfaces:
+  - position
+  allow_partial_joints_goal: false
+  allow_nonzero_velocity_at_trajectory_end: false
+  open_loop_control: true
+  set_last_command_interface_value_as_state_on_activation: false
+  trajectory_start_consistency_check:
+    enabled: true
+    position_tolerances:
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.017453292519943295
+    - 0.005
+    feedback_age_state_interface: ethercat_domain/process_data_age_ms
+    max_feedback_age_ms: 500.0
+  state_publish_rate: 50.0
+  constraints:
+    goal_time: 0.5
+    stopped_velocity_tolerance: 0.01
+enable_manager:
+  mode_switch_source_state_max_age_ms: 100
+  mode_switch_stable_interval_count: 20
+  mode_switch_maximum_sample_period_ms: 2
+  mode_switch_timeout_ms: 500
+  mode_switch_feedback_age_limit_ms: 500.0
+  mode_switch_stable_velocity_thresholds:
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.002
+  mode_switch_takeover_tolerances:
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.002
+rolling:
+  buffer_capacity: 64
+  max_horizon_ms: 600
+  update_timeout_ms: 200
+  replace_lead_ms: 4
+  state_publish_period_ms: 20
+  nominal_controller_period_ms: 1
+  maximum_controller_period_ms: 2
+  one_cycle_detection_guard_ms: 1
+  stop_time_growth_guard_ms: 1
+  non_rt_to_rt_visibility_guard_ms: 1
+  period_quantization_guard_ms: 1
+  feedback_age_limit_ms: 500.0
+  takeover_tolerances:
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.008726646259971648
+  - 0.002
+  splice_position_tolerances:
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.04
+  splice_velocity_tolerances:
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.1
+  - 0.004
+  position_margins:
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.05
+  - 0.0

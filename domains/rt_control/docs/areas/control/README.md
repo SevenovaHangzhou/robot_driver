@@ -70,3 +70,5 @@
 [chassis-control-20261125-01](records/2026-11-25-navigation-compatibility.md)#F1–F3：取代前条错误反馈布局，恢复FollowMPPI的27+4×16协议，补真实舵速观测与预测恢复状态；用户批准参考撤权整形。实际消费端4用例和逐步回放5用例通过，包级126独立用例最终通过；接口发布、映射联调及仿真/实车待验（UNVERIFIED，T0）。
 
 [arm-control-20261210-01](records/2026-12-10-rolling-stop-rounding-pr.md)#F1–F2：基于#387+#388，Rolling停车时长保守舍入，8个CTest目标通过；本地验证，未部署（PARTIAL，T0）。
+
+[arm-control-20261210-02](records/2026-12-10-rolling-fixed-fifteen-pr.md)#F1–F3：固定15轴、公共接口锁定、升降行程对齐JTC，Rolling与客户端10个CTest目标通过；基线BMS/JTC测试问题另列，未部署（PARTIAL，T0）。

@@ -1,7 +1,7 @@
 # Part of controllers.yaml (merged by integ_composer read_with_parts): Advantech full machine
 # (ELECTRI-239, user 2026-11-22). The arms group switches between a 15-axis trajectory controller
-# (both arms and the lift, sent as one goal) and the 14-axis rolling controller; the lift holds
-# while rolling runs.
+# (both arms and the lift, sent as one goal) and the 15-axis Rolling controller.
+# Rolling requires all 15 axes in every point.
 controllers:
   advantech_arms_jtc:
     module: advantech_dual_arm
@@ -78,7 +78,6 @@ controllers:
         name: arm_rolling
         path: joints
         as: joints
-        match: actuator_groups
     - policy:
         name: arm_rolling
         path: rolling

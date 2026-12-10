@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "rclcpp/subscription_options.hpp"
@@ -25,13 +26,14 @@ constexpr std::uint64_t kNanosecondsPerMillisecond = 1'000'000U;
 
 // Every value comes from the composed artifact (motion policy and robot model); a missing one
 // leaves its sentinel here and is rejected at configure.
-constexpr std::array<std::string_view, 21> kManagedParameterNames = {
+constexpr std::array<std::string_view, 22> kManagedParameterNames = {
   "joints",
   "joint_position_lower",
   "joint_position_upper",
   "joint_velocity_limits",
   "joint_acceleration_limits",
   "position_margin",
+  "position_margins",
   "buffer_capacity",
   "max_horizon_ms",
   "update_timeout_ms",
@@ -75,7 +77,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_init()
   for (const char * name :
        {"joint_position_lower", "joint_position_upper", "joint_velocity_limits",
         "joint_acceleration_limits", "takeover_tolerances", "splice_position_tolerances",
-        "splice_velocity_tolerances"}) {
+        "splice_velocity_tolerances", "position_margins"}) {
     auto_declare<std::vector<double>>(name, {});
   }
   for (const char * name :
@@ -114,6 +116,13 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
         get_node()->get_parameter("joints").as_string_array(), candidate.joints, error)) {
     return false;
   }
+  BatchMessage::_points_type::value_type wire_point;
+  static_assert(
+    std::tuple_size_v<decltype(wire_point.positions)> == kAxisCount,
+    "Rolling requires the fixed 15-axis public interface");
+  static_assert(
+    std::tuple_size_v<decltype(wire_point.velocities)> == kAxisCount,
+    "Rolling requires the fixed 15-axis public interface");
   const std::int64_t capacity = get_node()->get_parameter("buffer_capacity").as_int();
   if (capacity < 2 || capacity > static_cast<std::int64_t>(kTransportMaxPoints)) {
     error = "buffer_capacity must be in [2, 256]";
@@ -162,7 +171,7 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
                                   const char * name, std::array<double, kAxisCount> & destination) {
     const std::vector<double> values = get_node()->get_parameter(name).as_double_array();
     if (values.size() != kAxisCount) {
-      error = std::string(name) + " must contain exactly 14 values in protocol axis order";
+      error = std::string(name) + " must contain exactly 15 values in protocol axis order";
       return false;
     }
     std::copy(values.begin(), values.end(), destination.begin());
@@ -187,9 +196,17 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
     !read_axis_values("joint_acceleration_limits", acceleration)) {
     return false;
   }
-  const double margin = get_node()->get_parameter("position_margin").as_double();
+  std::array<double, kAxisCount> margins{};
+  if (
+    !read_axis_values("position_margins", margins) ||
+    get_node()->get_parameter("position_margin").as_double() != -1.0) {
+    error =
+      "provide exactly 15 position_margins in native units; scalar position_margin is unsupported";
+    return false;
+  }
   DynamicEnvelope envelope;
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    const double margin = margins[axis];
     envelope.axes[axis] = AxisEnvelope{lower[axis],
                                        upper[axis],
                                        velocity[axis],

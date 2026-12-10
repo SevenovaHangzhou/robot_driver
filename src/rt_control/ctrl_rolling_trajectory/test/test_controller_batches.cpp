@@ -313,6 +313,8 @@ protected:
       command_handles_.emplace_back(kTestJointNames[axis], "position", &command_positions_[axis]);
       state_handles_.emplace_back(kTestJointNames[axis], "position", &actual_positions_[axis]);
     }
+    actual_positions_.back() = -0.5;
+    command_positions_.back() = -0.5;
     feedback_age_ms_ = 12.0;
     state_handles_.emplace_back("ethercat_domain", "process_data_age_ms", &feedback_age_ms_);
     auto options = rclcpp::NodeOptions();
@@ -921,6 +923,8 @@ TEST_F(ControllerBatchTest, UpdatePathDoesNotAllocate)
   track_allocations = false;
   EXPECT_EQ(tracked_allocation_count, before);
 }
+
+#include "rolling_lift_cases.hpp"
 
 }  // namespace
 TEST_F(ControllerBatchTest, RejectionTopicCarriesTheExactRejectedBatchAndLimit)

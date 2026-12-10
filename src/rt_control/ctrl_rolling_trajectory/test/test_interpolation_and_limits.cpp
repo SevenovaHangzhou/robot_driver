@@ -11,6 +11,7 @@
 #include "ctrl_rolling_trajectory/cubic_hermite.hpp"
 #include "ctrl_rolling_trajectory/limit_checker.hpp"
 #include "ctrl_rolling_trajectory/rolling_buffer.hpp"
+#include "ctrl_rolling_trajectory/session_core.hpp"
 
 namespace ctrl_rolling_trajectory
 {
@@ -294,6 +295,100 @@ TEST(LimitChecker, RotaryAndPrismaticLimitsRemainAxisLocal)
   const SegmentCheckResult result = checker.checkSegment(start, end, extrema);
   EXPECT_EQ(result.code, RejectCode::kVelocityLimit);
   EXPECT_EQ(result.axis, 13U);
+}
+
+TEST(FixedAxisShape, FourteenAxisViewIsRejectedWithoutChangingTheWindow)
+{
+  auto envelope = makeTestOnlyEnvelope();
+  RollingBuffer buffer;
+  BufferConfiguration configuration;
+  configuration.capacity = 64U;
+  configuration.max_horizon_ns = kSecondNs;
+  ASSERT_TRUE(buffer.configure(configuration, envelope));
+  JointPoint anchor;
+  ASSERT_TRUE(buffer.reset(anchor));
+  const double values[14] = {};
+  const PointView points[] = {
+    {0U, values, 14U, values, 14U}, {100'000'000U, values, 14U, values, 14U}};
+  TrajectoryImage candidate;
+  const BatchView batch{0U, points, 2U, true};
+  const auto before = buffer.image().generation;
+  EXPECT_EQ(buffer.prepare(batch, AdmissionContext{}, candidate), RejectCode::kInvalidShape);
+  EXPECT_EQ(buffer.image().generation, before);
+}
+
+TEST(LimitChecker, LiftNominalTravelAllowsStationaryEndpointsAndRejectsOutsidePositions)
+{
+  auto envelope = makeTestOnlyEnvelope();
+  envelope.axes.back() = AxisEnvelope{-1.033, 0.017, 0.1666, 0.1666, 0.4, 0.4, 0.4, 0.4, 0.0, 0.0};
+  LimitChecker checker;
+  ASSERT_TRUE(checker.configure(envelope));
+  RollingBuffer buffer;
+  BufferConfiguration configuration;
+  configuration.capacity = 64U;
+  configuration.max_horizon_ns = kSecondNs;
+  ASSERT_TRUE(buffer.configure(configuration, envelope));
+
+  // Includes q=0 and both strips that the erroneous 20 mm deduction excluded.
+  for (const double position : {-1.033, -1.03, -0.003, 0.0, 0.017}) {
+    SCOPED_TRACE(position);
+    JointPoint start = makeJointPoint(0U, 0.0, 0.0);
+    start.positions.back() = position;
+    JointPoint end = start;
+    end.time_ns = 100'000'000U;
+    ASSERT_TRUE(buffer.reset(start));
+    const PointView points[] = {
+      {start.time_ns, start.positions.data(), kAxisCount, start.velocities.data(), kAxisCount},
+      {end.time_ns, end.positions.data(), kAxisCount, end.velocities.data(), kAxisCount}};
+    TrajectoryImage candidate;
+    ASSERT_EQ(
+      buffer.prepare({0U, points, 2U, true}, AdmissionContext{}, candidate), RejectCode::kNone);
+    ASSERT_EQ(buffer.commit(candidate, AdmissionContext{}), RejectCode::kNone);
+    StopTrajectory stop;
+    ASSERT_TRUE(stop.configure(envelope));
+    EXPECT_TRUE(stop.begin(start));
+  }
+
+  for (const double position : {-1.033 - 1e-6, 0.017 + 1e-6}) {
+    SCOPED_TRACE(position);
+    JointPoint start = makeJointPoint(0U, 0.0, 0.0);
+    start.positions.back() = position;
+    JointPoint end = start;
+    end.time_ns = 100'000'000U;
+    SegmentExtrema extrema;
+    const auto result = checker.checkSegment(start, end, extrema);
+    EXPECT_EQ(result.code, RejectCode::kPositionLimit);
+    EXPECT_EQ(result.axis, kAxisCount - 1U);
+    EXPECT_FALSE(buffer.reset(start));
+    StopTrajectory stop;
+    ASSERT_TRUE(stop.configure(envelope));
+    EXPECT_FALSE(stop.begin(start));
+  }
+}
+
+TEST(LimitChecker, LiftWithNoExtraMarginStillRequiresStoppingRoomAtBothTravelEnds)
+{
+  auto envelope = makeTestOnlyEnvelope();
+  envelope.axes.back() = AxisEnvelope{-1.033, 0.017, 0.1666, 0.1666, 0.4, 0.4, 0.4, 0.4, 0.0, 0.0};
+  LimitChecker checker;
+  ASSERT_TRUE(checker.configure(envelope));
+  for (const bool upward : {true, false}) {
+    SCOPED_TRACE(upward);
+    JointPoint start = makeJointPoint(0U, 0.0, 0.0);
+    JointPoint end = makeJointPoint(10'000'000U, 0.0, 0.0);
+    start.positions.back() = upward ? 0.0167 : -1.0327;
+    end.positions.back() = upward ? 0.0169 : -1.0329;
+    start.velocities.back() = end.velocities.back() = upward ? 0.02 : -0.02;
+    SegmentExtrema extrema;
+    ASSERT_EQ(checker.checkSegment(start, end, extrema).code, RejectCode::kNone);
+    StoppingEnvelope stopping;
+    const auto result = checker.checkStoppingViability(extrema, stopping);
+    EXPECT_EQ(result.code, RejectCode::kNotStoppingViable);
+    EXPECT_EQ(result.axis, kAxisCount - 1U);
+    StopTrajectory stop;
+    ASSERT_TRUE(stop.configure(envelope));
+    EXPECT_FALSE(stop.begin(end));
+  }
 }
 
 }  // namespace

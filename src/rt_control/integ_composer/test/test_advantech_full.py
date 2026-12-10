@@ -86,7 +86,16 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert jtc["joint_acceleration_limits"][-1] == pytest.approx(0.4)
     assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
-    assert rolling["joints"] == ARMS
+    assert rolling["joints"] == ARMS + ["updown"]
+    assert rolling["joint_position_lower"][-1] == pytest.approx(-1.033)
+    assert rolling["joint_position_upper"][-1] == pytest.approx(0.017)
+    assert rolling["joint_velocity_limits"][-1] == pytest.approx(0.1666)
+    assert rolling["joint_acceleration_limits"][-1] == pytest.approx(0.4)
+    assert rolling["position_margins"] == [0.05] * 14 + [0.0]
+    assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
+    assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
+    assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)
+    assert "position_margin" not in rolling
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"
@@ -95,6 +104,25 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
         "right_wrist_force_sensor_broadcaster",
         "wheel_observation_broadcaster",
     } <= set(result.controller_order["active"])
+
+
+@pytest.mark.parametrize("mock", [True, False])
+def test_lift_rolling_uses_nominal_travel_without_deducting_external_hard_stop_clearance(
+    shares, tmp_path, mock
+):
+    result = full(shares, tmp_path, mock)
+    rolling = result.controllers["arms_rolling"]["ros__parameters"]
+    jtc = result.controllers["arms_jtc"]["ros__parameters"]
+    axis = rolling["joints"].index("updown")
+    jtc_axis = jtc["joints"].index("updown")
+    assert rolling["joint_position_lower"][axis] + rolling["position_margins"][axis] == pytest.approx(
+        -1.033
+    )
+    assert rolling["joint_position_upper"][axis] - rolling["position_margins"][axis] == pytest.approx(
+        0.017
+    )
+    for name in ("joint_velocity_limits", "joint_acceleration_limits"):
+        assert rolling[name][axis] == jtc[name][jtc_axis]
 
 
 def test_one_ethercat_system_covers_the_scanned_bus(shares, tmp_path):

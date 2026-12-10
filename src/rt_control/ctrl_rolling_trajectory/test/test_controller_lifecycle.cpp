@@ -149,7 +149,7 @@ protected:
   std::unique_ptr<RollingTrajectoryController> controller_{};
 };
 
-TEST_F(ControllerLifecycleTest, ClaimsFourteenPositionPairsAndTheSharedFeedbackAge)
+TEST_F(ControllerLifecycleTest, ClaimsFifteenPositionPairsAndTheSharedFeedbackAge)
 {
   const auto command_configuration = controller_->command_interface_configuration();
   const auto state_configuration = controller_->state_interface_configuration();

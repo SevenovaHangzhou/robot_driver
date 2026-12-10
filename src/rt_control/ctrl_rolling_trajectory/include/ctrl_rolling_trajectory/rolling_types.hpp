@@ -10,7 +10,7 @@
 namespace ctrl_rolling_trajectory
 {
 
-inline constexpr std::size_t kAxisCount = 14U;
+inline constexpr std::size_t kAxisCount = 15U;
 inline constexpr std::size_t kTransportMaxPoints = 256U;
 
 enum class RejectCode : std::uint8_t {
