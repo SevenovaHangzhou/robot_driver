@@ -117,62 +117,6 @@ SegmentCheckResult LimitChecker::checkSegment(
   return SegmentCheckResult{};
 }
 
-SegmentCheckResult LimitChecker::checkStoppingViability(
-  const SegmentExtrema & extrema, StoppingEnvelope & stopping_envelope) const noexcept
-{
-  if (!configured_) {
-    return SegmentCheckResult{RejectCode::kSessionNotAccepting, kAxisCount};
-  }
-
-  StoppingEnvelope candidate;
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const ScalarKinematicExtrema & axis_extrema = extrema.axes[axis];
-    if (
-      !std::isfinite(axis_extrema.position_min) || !std::isfinite(axis_extrema.position_max) ||
-      !std::isfinite(axis_extrema.velocity_positive) ||
-      !std::isfinite(axis_extrema.velocity_negative) || axis_extrema.velocity_positive < 0.0 ||
-      axis_extrema.velocity_negative < 0.0) {
-      return SegmentCheckResult{RejectCode::kNonFinite, axis};
-    }
-    candidate.duration_seconds = std::max(
-      candidate.duration_seconds,
-      axis_extrema.velocity_positive / limits.stop_acceleration_positive);
-    candidate.duration_seconds = std::max(
-      candidate.duration_seconds,
-      axis_extrema.velocity_negative / limits.stop_acceleration_negative);
-  }
-  if (!std::isfinite(candidate.duration_seconds)) {
-    return SegmentCheckResult{RejectCode::kNonFinite, kAxisCount};
-  }
-
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const ScalarKinematicExtrema & axis_extrema = extrema.axes[axis];
-    candidate.lower_positions[axis] =
-      axis_extrema.position_min - 0.5 * axis_extrema.velocity_negative * candidate.duration_seconds;
-    candidate.upper_positions[axis] =
-      axis_extrema.position_max + 0.5 * axis_extrema.velocity_positive * candidate.duration_seconds;
-    if (
-      !std::isfinite(candidate.lower_positions[axis]) ||
-      !std::isfinite(candidate.upper_positions[axis])) {
-      return SegmentCheckResult{RejectCode::kNonFinite, axis};
-    }
-  }
-  stopping_envelope = candidate;
-
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (
-      candidate.lower_positions[axis] < safe_lower ||
-      candidate.upper_positions[axis] > safe_upper) {
-      return SegmentCheckResult{RejectCode::kNotStoppingViable, axis};
-    }
-  }
-  return SegmentCheckResult{};
-}
-
 RejectCode checkSpliceContinuity(
   const JointPoint & expected, const JointPoint & replacement,
   const std::array<double, kAxisCount> & position_tolerance,

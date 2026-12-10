@@ -77,7 +77,6 @@ private:
     std::uint64_t state_publish_period_ns{0U};
     std::uint64_t nominal_controller_period_ns{0U};
     std::uint64_t maximum_controller_period_ns{0U};
-    SchedulingGuard scheduling_guard{};
     double feedback_age_limit_ms{0.0};
     std::array<double, kAxisCount> takeover_tolerances{};
     std::array<double, kAxisCount> splice_position_tolerances{};
@@ -120,8 +119,7 @@ private:
   bool updateRtReplaceableBoundary() noexcept;
   bool writeRtDesired() noexcept;
   bool desiredIsValid(const JointPoint & desired) const noexcept;
-  bool calculateStopDurationNs(
-    const JointPoint & desired, std::uint64_t & duration_ns) const noexcept;
+  bool positionGuardAllows(const JointPoint & candidate) const noexcept;
 
   // Realtime writers and service readers share these; the doubles must stay lock-free.
   static_assert(std::atomic<double>::is_always_lock_free);
@@ -129,6 +127,7 @@ private:
   std::array<std::atomic<double>, kAxisCount> desired_positions_{};
   std::atomic<double> observed_feedback_age_ms_{0.0};
   DynamicEnvelope envelope_{};
+  StopEnvelope stop_envelope_{};
   RuntimeConfiguration runtime_configuration_{};
   RollingBuffer buffer_{};
   BufferRejection batch_rejection_{};

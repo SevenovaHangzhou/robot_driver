@@ -147,21 +147,23 @@ rolling:
   - 0.1
   - 0.1
   - 0.004
+  # No extra margin: the per-cycle stop guard keeps commands inside the model limits, and the
+  # rolling limits equal the JTC limits so any JTC hold is a valid takeover (user 2026-12-10).
   position_margins:
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
-  - 0.05
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
   - 0.0
   stop_deceleration:
   - 6.511125307490046

@@ -133,7 +133,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
   rt_desired_.positions = source_commands;
   rt_desired_.velocities.fill(0.0);
   rt_stop_trajectory_ = StopTrajectory{};
-  if (!rt_stop_trajectory_.configure(envelope_)) {
+  if (!rt_stop_trajectory_.configure(envelope_, stop_envelope_)) {
     RCLCPP_ERROR(get_node()->get_logger(), "Failed to reset rolling stop trajectory");
     return controller_interface::CallbackReturn::ERROR;
   }
@@ -261,33 +261,30 @@ controller_interface::return_type RollingTrajectoryController::update(
                      runtime_configuration_.update_timeout_ns)) {
           update_succeeded = beginRtStop(StopReason::kUpdateTimeout);
         } else {
-          std::uint64_t stop_duration_ns = 0U;
+          std::uint64_t next_execution_ns = 0U;
+          JointPoint candidate;
           const std::uint64_t execution_ns = execution_time_ns_.load(std::memory_order_relaxed);
           const std::uint64_t buffered_until_ns =
             buffered_until_ns_.load(std::memory_order_relaxed);
-          if (!calculateStopDurationNs(rt_desired_, stop_duration_ns)) {
+          const std::uint64_t increment_ns = static_cast<std::uint64_t>(period_ns);
+          if (
+            !addTime(execution_ns, increment_ns, next_execution_ns) ||
+            !sampleTrajectoryImageMonotonic(
+              *rt_active_trajectory_, next_execution_ns, rt_sampling_cursor_, candidate) ||
+            !desiredIsValid(candidate)) {
             update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-          } else if (!hasSufficientStoppingHorizon(
-                       execution_ns, buffered_until_ns, stop_duration_ns,
-                       runtime_configuration_.scheduling_guard)) {
+          } else if (
+            !rt_active_trajectory_->final &&
+            buffered_until_ns < next_execution_ns + runtime_configuration_.low_water_guard_ns) {
             update_succeeded = beginRtStop(StopReason::kLowWater);
+          } else if (!positionGuardAllows(candidate)) {
+            update_succeeded = beginRtStop(StopReason::kPositionGuard);
           } else {
-            std::uint64_t next_execution_ns = 0U;
-            JointPoint candidate;
-            const std::uint64_t increment_ns = static_cast<std::uint64_t>(period_ns);
-            if (
-              !addTime(execution_ns, increment_ns, next_execution_ns) ||
-              !sampleTrajectoryImageMonotonic(
-                *rt_active_trajectory_, next_execution_ns, rt_sampling_cursor_, candidate) ||
-              !desiredIsValid(candidate)) {
+            rt_desired_ = candidate;
+            execution_time_ns_.store(next_execution_ns, std::memory_order_release);
+            update_succeeded = updateRtReplaceableBoundary();
+            if (!update_succeeded) {
               update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-            } else {
-              rt_desired_ = candidate;
-              execution_time_ns_.store(next_execution_ns, std::memory_order_release);
-              update_succeeded = updateRtReplaceableBoundary();
-              if (!update_succeeded) {
-                update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-              }
             }
           }
         }
@@ -351,7 +348,7 @@ bool RollingTrajectoryController::resetRtEpoch(std::uint64_t epoch) noexcept
   }
 
   StopTrajectory stop_trajectory;
-  if (!stop_trajectory.configure(envelope_)) {
+  if (!stop_trajectory.configure(envelope_, stop_envelope_)) {
     return false;
   }
 
@@ -605,28 +602,39 @@ bool RollingTrajectoryController::desiredIsValid(const JointPoint & desired) con
   return true;
 }
 
-bool RollingTrajectoryController::calculateStopDurationNs(
-  const JointPoint & desired, std::uint64_t & duration_ns) const noexcept
+bool RollingTrajectoryController::positionGuardAllows(const JointPoint & candidate) const noexcept
 {
-  if (!desiredIsValid(desired)) {
-    return false;
-  }
-  long double duration_seconds = 0.0L;
+  std::array<StopAxis, kAxisCount> axes{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const double velocity = desired.velocities[axis];
-    const double limit = velocity >= 0.0 ? envelope_.axes[axis].stop_acceleration_positive
-                                         : envelope_.axes[axis].stop_acceleration_negative;
-    const long double axis_duration =
-      std::abs(static_cast<long double>(velocity)) / static_cast<long double>(limit);
-    duration_seconds = std::max(duration_seconds, axis_duration);
+    axes[axis] = StopAxis{
+      candidate.positions[axis],
+      candidate.velocities[axis],
+      candidate.accelerations[axis],
+      runtime_configuration_.stop_deceleration[axis],
+      runtime_configuration_.stop_jerk[axis],
+      runtime_configuration_.stop_lift[axis]};
   }
-  const long double nanoseconds = std::ceil(duration_seconds * 1.0e9L);
-  if (
-    !std::isfinite(nanoseconds) || nanoseconds < 0.0L ||
-    nanoseconds > static_cast<long double>(std::numeric_limits<std::uint64_t>::max())) {
+  std::array<StopProfile, kAxisCount> profiles{};
+  if (!groupStop(axes.data(), kAxisCount, profiles.data())) {
     return false;
   }
-  duration_ns = static_cast<std::uint64_t>(nanoseconds);
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    double position = 0.0;
+    double velocity = 0.0;
+    double acceleration = 0.0;
+    if (!ctrl_rolling_trajectory::sample(
+          profiles[axis], candidate.positions[axis], candidate.velocities[axis],
+          candidate.accelerations[axis], profiles[axis].duration(), position, velocity,
+          acceleration)) {
+      return false;
+    }
+    const AxisEnvelope & limits = envelope_.axes[axis];
+    const double safe_lower = limits.position_lower + limits.position_margin_lower;
+    const double safe_upper = limits.position_upper - limits.position_margin_upper;
+    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
+      return false;
+    }
+  }
   return true;
 }
 

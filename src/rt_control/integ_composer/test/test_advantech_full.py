@@ -88,7 +88,7 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
     assert rolling["joints"] == ARMS + ["updown"]
     assert rolling["buffer_capacity"] == 64
-    assert rolling["position_margins"] == [0.05] * 14 + [0.0]
+    assert rolling["position_margins"] == [0.0] * 15
     assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
     assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
     assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)

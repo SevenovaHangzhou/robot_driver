@@ -41,13 +41,6 @@ struct SegmentCheckResult
   std::size_t axis{kAxisCount};
 };
 
-struct StoppingEnvelope
-{
-  double duration_seconds{0.0};
-  std::array<double, kAxisCount> lower_positions{};
-  std::array<double, kAxisCount> upper_positions{};
-};
-
 class LimitChecker
 {
 public:
@@ -57,8 +50,6 @@ public:
 
   SegmentCheckResult checkSegment(
     const JointPoint & start, const JointPoint & end, SegmentExtrema & extrema) const noexcept;
-  SegmentCheckResult checkStoppingViability(
-    const SegmentExtrema & extrema, StoppingEnvelope & stopping_envelope) const noexcept;
 
 private:
   DynamicEnvelope envelope_{};

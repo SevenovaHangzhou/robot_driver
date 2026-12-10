@@ -10,15 +10,6 @@ namespace ctrl_rolling_trajectory
 namespace
 {
 
-bool addWithoutOverflow(std::uint64_t value, std::uint64_t increment, std::uint64_t & sum) noexcept
-{
-  if (increment > std::numeric_limits<std::uint64_t>::max() - value) {
-    return false;
-  }
-  sum = value + increment;
-  return true;
-}
-
 bool durationToNanoseconds(double duration_seconds, std::uint64_t & duration_ns) noexcept
 {
   if (!std::isfinite(duration_seconds) || duration_seconds < 0.0) {
@@ -36,12 +27,24 @@ bool durationToNanoseconds(double duration_seconds, std::uint64_t & duration_ns)
 
 }  // namespace
 
-bool StopTrajectory::configure(const DynamicEnvelope & envelope) noexcept
+bool StopTrajectory::configure(
+  const DynamicEnvelope & envelope, const StopEnvelope & stop_envelope) noexcept
 {
   if (state_ != StopTrajectoryState::kIdle) {
     return false;
   }
-  return limit_checker_.configure(envelope);
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    if (
+      !std::isfinite(stop_envelope.deceleration[axis]) || stop_envelope.deceleration[axis] <= 0.0 ||
+      !std::isfinite(stop_envelope.jerk[axis]) || stop_envelope.jerk[axis] <= 0.0) {
+      return false;
+    }
+  }
+  if (!limit_checker_.configure(envelope)) {
+    return false;
+  }
+  stop_envelope_ = stop_envelope;
+  return true;
 }
 
 bool StopTrajectory::begin(const JointPoint & desired) noexcept
@@ -49,51 +52,54 @@ bool StopTrajectory::begin(const JointPoint & desired) noexcept
   if (!limit_checker_.configured() || state_ != StopTrajectoryState::kIdle) {
     return false;
   }
-
-  double duration_seconds = 0.0;
-  const DynamicEnvelope & envelope = limit_checker_.envelope();
+  std::array<StopAxis, kAxisCount> axes{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    if (!std::isfinite(desired.positions[axis]) || !std::isfinite(desired.velocities[axis])) {
+    if (
+      !std::isfinite(desired.positions[axis]) || !std::isfinite(desired.velocities[axis]) ||
+      !std::isfinite(desired.accelerations[axis])) {
       return false;
     }
-    const double velocity = desired.velocities[axis];
-    const double stop_acceleration = velocity >= 0.0
-                                       ? envelope.axes[axis].stop_acceleration_positive
-                                       : envelope.axes[axis].stop_acceleration_negative;
-    duration_seconds = std::max(duration_seconds, std::abs(velocity) / stop_acceleration);
-  }
-  if (!std::isfinite(duration_seconds)) {
-    return false;
+    axes[axis] = StopAxis{desired.positions[axis],     desired.velocities[axis],
+                          desired.accelerations[axis], stop_envelope_.deceleration[axis],
+                          stop_envelope_.jerk[axis],   stop_envelope_.lift[axis]};
   }
 
+  std::array<StopProfile, kAxisCount> profiles{};
+  double arm_duration = 0.0;
+  if (!groupStop(axes.data(), kAxisCount, profiles.data(), &arm_duration)) {
+    return false;
+  }
+  double duration_seconds = arm_duration;
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    duration_seconds = std::max(duration_seconds, profiles[axis].duration());
+  }
   std::uint64_t duration_ns = 0U;
   if (!durationToNanoseconds(duration_seconds, duration_ns)) {
     return false;
   }
 
-  std::array<double, kAxisCount> accelerations{};
   std::array<double, kAxisCount> terminal_positions{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const double velocity = desired.velocities[axis];
-    accelerations[axis] = duration_seconds == 0.0 ? 0.0 : -velocity / duration_seconds;
-    terminal_positions[axis] = desired.positions[axis] + 0.5 * velocity * duration_seconds;
-    const AxisEnvelope & limits = envelope.axes[axis];
+    double position = 0.0;
+    double velocity = 0.0;
+    double acceleration = 0.0;
+    if (!ctrl_rolling_trajectory::sample(
+          profiles[axis], desired.positions[axis], desired.velocities[axis],
+          desired.accelerations[axis], profiles[axis].duration(), position, velocity,
+          acceleration)) {
+      return false;
+    }
+    const AxisEnvelope & limits = limit_checker_.envelope().axes[axis];
     const double safe_lower = limits.position_lower + limits.position_margin_lower;
     const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (
-      !std::isfinite(accelerations[axis]) || !std::isfinite(terminal_positions[axis]) ||
-      terminal_positions[axis] < safe_lower || terminal_positions[axis] > safe_upper) {
+    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
       return false;
     }
-    const double directional_limit =
-      velocity >= 0.0 ? limits.stop_acceleration_positive : limits.stop_acceleration_negative;
-    if (std::abs(accelerations[axis]) > directional_limit) {
-      return false;
-    }
+    terminal_positions[axis] = position;
   }
 
   start_ = desired;
-  accelerations_ = accelerations;
+  profiles_ = profiles;
   terminal_positions_ = terminal_positions;
   duration_seconds_ = duration_seconds;
   duration_ns_ = duration_ns;
@@ -116,16 +122,21 @@ bool StopTrajectory::sample(std::uint64_t elapsed_ns, JointPoint & desired) noex
   if (completed) {
     candidate.positions = terminal_positions_;
     candidate.velocities.fill(0.0);
+    candidate.accelerations.fill(0.0);
   } else {
     const double elapsed_seconds = static_cast<double>(elapsed_ns) * 1.0e-9;
     for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-      candidate.positions[axis] = start_.positions[axis] +
-                                  start_.velocities[axis] * elapsed_seconds +
-                                  0.5 * accelerations_[axis] * elapsed_seconds * elapsed_seconds;
-      candidate.velocities[axis] = start_.velocities[axis] + accelerations_[axis] * elapsed_seconds;
-      if (!std::isfinite(candidate.positions[axis]) || !std::isfinite(candidate.velocities[axis])) {
+      double position = 0.0;
+      double velocity = 0.0;
+      double acceleration = 0.0;
+      if (!ctrl_rolling_trajectory::sample(
+            profiles_[axis], start_.positions[axis], start_.velocities[axis],
+            start_.accelerations[axis], elapsed_seconds, position, velocity, acceleration)) {
         return false;
       }
+      candidate.positions[axis] = position;
+      candidate.velocities[axis] = velocity;
+      candidate.accelerations[axis] = acceleration;
     }
   }
 
@@ -156,32 +167,9 @@ std::uint64_t StopTrajectory::durationNs() const noexcept
   return duration_ns_;
 }
 
-const std::array<double, kAxisCount> & StopTrajectory::accelerations() const noexcept
-{
-  return accelerations_;
-}
-
 const std::array<double, kAxisCount> & StopTrajectory::terminalPositions() const noexcept
 {
   return terminal_positions_;
-}
-
-bool hasSufficientStoppingHorizon(
-  std::uint64_t execution_time_ns, std::uint64_t buffered_until_ns, std::uint64_t stop_duration_ns,
-  const SchedulingGuard & guard) noexcept
-{
-  if (buffered_until_ns < execution_time_ns) {
-    return false;
-  }
-  std::uint64_t required = stop_duration_ns;
-  if (
-    !addWithoutOverflow(required, guard.one_cycle_detection_ns, required) ||
-    !addWithoutOverflow(required, guard.stop_time_growth_ns, required) ||
-    !addWithoutOverflow(required, guard.non_rt_to_rt_visibility_ns, required) ||
-    !addWithoutOverflow(required, guard.period_quantization_ns, required)) {
-    return false;
-  }
-  return buffered_until_ns - execution_time_ns > required;
 }
 
 }  // namespace ctrl_rolling_trajectory

@@ -77,11 +77,10 @@ TEST_F(BufferFixture, NoInitialHorizonRequirementSurvivesTheOldProtocol)
 {
   AdmissionContext context;
   context.priming = true;
-  context.minimum_horizon_ns = 20U * kMs;
   EXPECT_EQ(admit({point(0U), point(5U)}, context), RejectCode::kNone);
 }
 
-TEST_F(BufferFixture, CubicInteriorAndStoppingDistanceAreBothChecked)
+TEST_F(BufferFixture, CubicInteriorAndLimitsAreChecked)
 {
   envelope.axes[0].velocity_positive = 1.4;
   configure();
@@ -91,13 +90,9 @@ TEST_F(BufferFixture, CubicInteriorAndStoppingDistanceAreBothChecked)
   configure();
   EXPECT_EQ(admit({point(0U), point(1000U, 1.0)}), RejectCode::kAccelerationLimit);
   envelope.axes[0].acceleration_positive = 1.0e6;
-  envelope.axes[0].position_upper = 1.0;
-  envelope.axes[0].stop_acceleration_positive = 1.0;
   configure();
-  EXPECT_EQ(
-    admit({point(0U), point(500U, 0.4, 0.8), point(1000U, 0.8, 0.8)}),
-    RejectCode::kNotStoppingViable);
-  EXPECT_EQ(buffer.image().point_count, 0U);
+  EXPECT_EQ(admit({point(0U), point(500U, 0.4, 0.8), point(1000U, 0.8, 0.8)}), RejectCode::kNone);
+  EXPECT_EQ(buffer.image().point_count, 3U);
 }
 
 TEST_F(BufferFixture, CapacityIncludesTheRetainedPrefix)
@@ -112,21 +107,18 @@ TEST_F(BufferFixture, CapacityIncludesTheRetainedPrefix)
   EXPECT_EQ(buffer.image().generation, 1U);
 }
 
-TEST_F(BufferFixture, CommitRechecksTheBoundaryAndHorizonAfterValidation)
+TEST_F(BufferFixture, CommitRechecksTheBoundaryAfterValidation)
 {
   ASSERT_EQ(admit({point(0U), point(500U, 0.2)}), RejectCode::kNone);
   JointPoint splice;
   ASSERT_TRUE(sampleTrajectoryImage(buffer.image(), 200U * kMs, splice));
-  AdmissionContext context{100U * kMs, 150U * kMs, 0U, 1U, false};
+  AdmissionContext context{100U * kMs, 150U * kMs, 1U, false};
   TrajectoryImage candidate;
   ASSERT_EQ(prepare({splice, point(600U, 0.3)}, context, candidate), RejectCode::kNone);
   context.replaceable_from_ns = 201U * kMs;
   EXPECT_EQ(buffer.commit(candidate, context), RejectCode::kLateReplace);
-  context.replaceable_from_ns = 200U * kMs;
-  context.minimum_horizon_ns = 500U * kMs;
-  EXPECT_EQ(buffer.commit(candidate, context), RejectCode::kInsufficientHorizon);
   EXPECT_EQ(buffer.image().generation, 1U);
-  context.minimum_horizon_ns = 0U;
+  context.replaceable_from_ns = 200U * kMs;
   EXPECT_EQ(buffer.commit(candidate, context), RejectCode::kNone);
   EXPECT_EQ(buffer.image().generation, 2U);
 }
