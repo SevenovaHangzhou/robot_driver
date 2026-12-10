@@ -63,8 +63,11 @@ class FakeDio:
 
     def pulses(self, address):
         events = [(t, on) for t, a, on in self.writes if a == address]
-        return [(events[i][0], events[i + 1][0]) for i in range(len(events) - 1)
-                if events[i][1] and not events[i + 1][1]]
+        return [
+            (events[i][0], events[i + 1][0])
+            for i in range(len(events) - 1)
+            if events[i][1] and not events[i + 1][1]
+        ]
 
 
 # One node per parameter set: a fresh start, a start with a persisted latch, and a stuck output.
@@ -94,14 +97,21 @@ def keys(request, tmp_path_factory):
     try:
         peer = rclpy.create_node("battery_key_test_peer")
         states = []
-        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
         peer.create_subscription(
-            String, "/plc_io_modbus/battery/power_off_state",
-            lambda m: states.append(json.loads(m.data)), qos)
+            String,
+            "/plc_io_modbus/battery/power_off_state",
+            lambda m: states.append(json.loads(m.data)),
+            qos,
+        )
         clients = {
             (side, action): peer.create_client(Trigger, f"/plc_io_modbus/battery/{side}/{action}")
-            for side in ("left", "right") for action in ("power_off", "replaced")
+            for side in ("left", "right")
+            for action in ("power_off", "replaced")
         }
 
         def call(side, action):

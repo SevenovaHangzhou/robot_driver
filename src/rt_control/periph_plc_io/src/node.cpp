@@ -386,11 +386,9 @@ private:
     return (reply[2] & 0x01) != 0;
   }
 
-  // ---- Battery pack Key (ELECTRI-270) -------------------------------------------------------
-  // A pulse on a Key output toggles the pack. With no usable BMS feedback, three software guards
-  // apply: a powered-off pack stays latched until `replaced` (persisted, never automatic), the
-  // other pack cannot be powered off while one is latched, and every pulse is released and
-  // verified. The latch is persisted before the pulse so a crash cannot forget it.
+  // Battery pack Key (ELECTRI-270/273): a pulse toggles the pack. Guards without BMS feedback: a
+  // powered-off pack stays latched until `replaced` (persisted before the pulse, never automatic),
+  // never both packs, and every pulse is released and verified.
   static constexpr std::array<const char *, 2> kBatterySides{"left", "right"};
 
   void validate_battery_keys() const
@@ -402,8 +400,8 @@ private:
     }
     if (vacuum_configured_) {
       for (const char * name : {"vacuum_pump_relay", "left_vacuum_valve", "right_vacuum_valve"}) {
-        const int output = read_integer_parameter(
-          std::string("digital.outputs.") + name + ".do_address", 0, 65535);
+        const int output =
+          read_integer_parameter(std::string("digital.outputs.") + name + ".do_address", 0, 65535);
         if (output == left || output == right) {
           throw std::invalid_argument("battery Key outputs must not share a vacuum output");
         }
@@ -421,8 +419,8 @@ private:
     battery_key_address_ = {
       read_integer_parameter("battery_keys.left.do_address", 0, 65535),
       read_integer_parameter("battery_keys.right.do_address", 0, 65535)};
-    battery_pulse_ = std::chrono::milliseconds(
-      read_integer_parameter("battery_keys.pulse_ms", 100, 2000));
+    battery_pulse_ =
+      std::chrono::milliseconds(read_integer_parameter("battery_keys.pulse_ms", 100, 2000));
     battery_latch_file_ = get_parameter("battery_keys.latch_file").as_string();
     load_battery_latch();
     battery_state_publisher_ = create_publisher<std_msgs::msg::String>(
@@ -430,15 +428,17 @@ private:
     for (size_t side = 0; side < kBatterySides.size(); ++side) {
       const std::string prefix = std::string("~/battery/") + kBatterySides[side];
       battery_services_[2 * side] = create_service<std_srvs::srv::Trigger>(
-        prefix + "/power_off",
-        [this, side](
-          std_srvs::srv::Trigger::Request::SharedPtr, std_srvs::srv::Trigger::Response::SharedPtr
-                                                        response) { on_battery_power_off(side, *response); });
+        prefix + "/power_off", [this, side](
+                                 std_srvs::srv::Trigger::Request::SharedPtr,
+                                 std_srvs::srv::Trigger::Response::SharedPtr response) {
+          on_battery_power_off(side, *response);
+        });
       battery_services_[2 * side + 1] = create_service<std_srvs::srv::Trigger>(
-        prefix + "/replaced",
-        [this, side](
-          std_srvs::srv::Trigger::Request::SharedPtr, std_srvs::srv::Trigger::Response::SharedPtr
-                                                        response) { on_battery_replaced(side, *response); });
+        prefix + "/replaced", [this, side](
+                                std_srvs::srv::Trigger::Request::SharedPtr,
+                                std_srvs::srv::Trigger::Response::SharedPtr response) {
+          on_battery_replaced(side, *response);
+        });
     }
     publish_battery_state();
     RCLCPP_INFO(
@@ -484,14 +484,12 @@ private:
     const std::filesystem::path path(battery_latch_file_);
     std::filesystem::create_directories(path.parent_path());
     const auto temporary = path.string() + ".tmp";
-    {
-      std::ofstream output(temporary, std::ios::trunc);
-      output << "{\"left_powered_off\": " << (battery_latched_[0] ? "true" : "false")
-             << ", \"right_powered_off\": " << (battery_latched_[1] ? "true" : "false") << "}\n";
-      output.flush();
-      if (!output) {
-        throw std::runtime_error("cannot write " + temporary);
-      }
+    std::ofstream output(temporary, std::ios::trunc);
+    output << "{\"left_powered_off\": " << (battery_latched_[0] ? "true" : "false")
+           << ", \"right_powered_off\": " << (battery_latched_[1] ? "true" : "false") << "}\n";
+    output.close();
+    if (!output) {
+      throw std::runtime_error("cannot write " + temporary);
     }
     std::filesystem::rename(temporary, path);
   }
@@ -500,8 +498,8 @@ private:
   {
     std_msgs::msg::String message;
     message.data = std::string("{\"left_powered_off\": ") +
-                   (battery_latched_[0] ? "true" : "false") + ", \"right_powered_off\": " +
-                   (battery_latched_[1] ? "true" : "false") + "}";
+                   (battery_latched_[0] ? "true" : "false") +
+                   ", \"right_powered_off\": " + (battery_latched_[1] ? "true" : "false") + "}";
     battery_state_publisher_->publish(message);
   }
 
@@ -509,10 +507,10 @@ private:
   {
     const auto address = static_cast<uint16_t>(battery_key_address_[side]);
     const uint16_t value = on ? kCoilOn : kCoilOff;
-    const auto reply =
-      request(*digital_client_, digital_config_, kWriteSingleCoil, address, value);
-    if (reply.size() != 5 || read_uint16_be(reply.data() + 1) != address ||
-        read_uint16_be(reply.data() + 3) != value) {
+    const auto reply = request(*digital_client_, digital_config_, kWriteSingleCoil, address, value);
+    if (
+      reply.size() != 5 || read_uint16_be(reply.data() + 1) != address ||
+      read_uint16_be(reply.data() + 3) != value) {
       throw std::runtime_error("battery Key coil write echo mismatch");
     }
   }
@@ -562,7 +560,8 @@ private:
                          "/replaced after the new pack is inserted";
     } else if (battery_latched_[other]) {
       response.message = std::string(kBatterySides[other]) + " battery is powered off; call " +
-                         kBatterySides[other] + "/replaced before powering off the " + name + " pack";
+                         kBatterySides[other] + "/replaced before powering off the " + name +
+                         " pack";
     } else {
       battery_latched_[side] = true;
       try {
@@ -573,8 +572,8 @@ private:
       }
     }
     if (!battery_latched_[side] || !response.message.empty()) {
-      RCLCPP_WARN(get_logger(), "%s battery power-off refused: %s", name.c_str(),
-        response.message.c_str());
+      RCLCPP_WARN(
+        get_logger(), "%s battery power-off refused: %s", name.c_str(), response.message.c_str());
       return;
     }
     publish_battery_state();
@@ -594,7 +593,8 @@ private:
     }
     const bool released = release_battery_key(side);
     const auto held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now() - start).count();
+                           std::chrono::steady_clock::now() - start)
+                           .count();
     if (pressed && released) {
       response.success = true;
       response.message = name + " battery Key pulsed for " + std::to_string(held_ms) +
