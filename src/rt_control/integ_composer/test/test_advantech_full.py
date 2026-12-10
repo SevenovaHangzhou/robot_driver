@@ -92,6 +92,10 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
     assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
     assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)
+    assert rolling["stop_deceleration"][-1] == pytest.approx(0.8)
+    assert rolling["stop_jerk"][-1] == pytest.approx(20.0)
+    assert rolling["stop_groups"] == ["arms"] * 14 + ["lift"]
+    assert rolling["low_water_guard_ms"] == 2
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"

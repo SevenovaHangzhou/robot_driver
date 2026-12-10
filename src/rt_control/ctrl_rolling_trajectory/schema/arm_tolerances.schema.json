@@ -186,6 +186,34 @@
             "type": "number",
             "minimum": 0
           }
+        },
+        "stop_deceleration": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "stop_jerk": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "stop_groups": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "arms",
+              "lift"
+            ]
+          }
+        },
+        "low_water_guard_ms": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
