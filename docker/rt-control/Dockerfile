@@ -89,6 +89,7 @@ RUN git config --global http.version HTTP/1.1 \
     && vcs import --shallow --retry 5 --workers 1 /opt/rt_control_ws < src/robot/deps.repos \
     && test -d src/vendor/ecat_icube \
     && test -d src/vendor/ros2_canopen \
+    && test -d src/vendor/ros2_control \
     && test -d src/vendor/ros2_controllers \
     && test -d src/vendor/robot_interfaces/robot_rt_control_interfaces \
     && test -d src/vendor/robot_interfaces/robot_system_interfaces \
@@ -166,6 +167,10 @@ RUN git config --global http.version HTTP/1.1 \
       /opt/rt_control_ws/src/robot/patches/ros2_canopen/0007-expose-nmt-state-hook.patch \
     && git -C src/vendor/ros2_canopen apply \
       /opt/rt_control_ws/src/robot/patches/ros2_canopen/0007-expose-nmt-state-hook.patch \
+    && git -C src/vendor/ros2_control apply --check \
+      /opt/rt_control_ws/src/robot/patches/ros2_control/0001-cached-lifecycle-id.patch \
+    && git -C src/vendor/ros2_control apply \
+      /opt/rt_control_ws/src/robot/patches/ros2_control/0001-cached-lifecycle-id.patch \
     && git -C src/vendor/ros2_controllers apply --check \
       /opt/rt_control_ws/src/robot/patches/ros2_controllers/0001-jtc-start-consistency.patch \
     && git -C src/vendor/ros2_controllers apply \
@@ -193,7 +198,11 @@ RUN git config --global http.version HTTP/1.1 \
     && git -C src/vendor/ros2_controllers apply --check \
       /opt/rt_control_ws/src/robot/patches/ros2_controllers/0007-position-limit-admission.patch \
     && git -C src/vendor/ros2_controllers apply \
-      /opt/rt_control_ws/src/robot/patches/ros2_controllers/0007-position-limit-admission.patch
+      /opt/rt_control_ws/src/robot/patches/ros2_controllers/0007-position-limit-admission.patch \
+    && git -C src/vendor/ros2_controllers apply --check \
+      /opt/rt_control_ws/src/robot/patches/ros2_controllers/0008-cached-lifecycle-id.patch \
+    && git -C src/vendor/ros2_controllers apply \
+      /opt/rt_control_ws/src/robot/patches/ros2_controllers/0008-cached-lifecycle-id.patch
 
 ENV ROSDISTRO_INDEX_URL="https://mirrors.tuna.tsinghua.edu.cn/rosdistro/index-v4.yaml"
 ENV RT_CONTROL_ECAT_CONTINUOUS_HANDOFF="1"
