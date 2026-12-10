@@ -230,6 +230,9 @@ apply_frozen_patches()
     patches/ros2_canopen/0007-expose-nmt-state-hook.patch \
     src/vendor/ros2_canopen
   apply_patch_once \
+    patches/ros2_control/0001-cached-lifecycle-id.patch \
+    src/vendor/ros2_control
+  apply_patch_once \
     patches/ros2_controllers/0001-jtc-start-consistency.patch \
     src/vendor/ros2_controllers
   apply_patch_once \
@@ -249,6 +252,9 @@ apply_frozen_patches()
     src/vendor/ros2_controllers
   apply_patch_once \
     patches/ros2_controllers/0007-position-limit-admission.patch \
+    src/vendor/ros2_controllers
+  apply_patch_once \
+    patches/ros2_controllers/0008-cached-lifecycle-id.patch \
     src/vendor/ros2_controllers
 }
 
@@ -321,6 +327,8 @@ verify_frozen_vendor_trees()
     patches/ros2_canopen/0002-lely-preconfigured-txqlen.patch \
     patches/ros2_canopen/0006-expose-rpdo-receive-hook.patch \
     patches/ros2_canopen/0007-expose-nmt-state-hook.patch
+  verify_patched_vendor_tree src/vendor/ros2_control \
+    patches/ros2_control/0001-cached-lifecycle-id.patch
   verify_patched_vendor_tree src/vendor/ros2_controllers \
     patches/ros2_controllers/0001-jtc-start-consistency.patch \
     patches/ros2_controllers/0002-use-contract-qos-profiles.patch \
@@ -328,7 +336,8 @@ verify_frozen_vendor_trees()
     patches/ros2_controllers/0004-limit-trajectory-points.patch \
     patches/ros2_controllers/0005-public-action-name.patch \
     patches/ros2_controllers/0006-stream-topic-velocity-admission.patch \
-    patches/ros2_controllers/0007-position-limit-admission.patch
+    patches/ros2_controllers/0007-position-limit-admission.patch \
+    patches/ros2_controllers/0008-cached-lifecycle-id.patch
 }
 
 prepare_sources()
