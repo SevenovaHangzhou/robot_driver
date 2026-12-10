@@ -9,8 +9,8 @@
 # days and ~0.21 V within 2.5 h on 12/02; readings are indicative only until 4-20 mA sensors replace these.
 # Battery Key outputs (ELECTRI-270): DO2 right battery pack Key (a 500 ms pulse switched the right pack
 # off on 2026-12-09), DO1 left pack Key (by elimination, not pulsed); each pulse toggles the pack.
-# Reserved: periph_plc_io never writes DO1/DO2
-# and no output above may use address 1 or 2.
+# Only the guarded battery_keys power-off services below write DO1/DO2; no vacuum output may use
+# address 1 or 2.
 plc_io_modbus:
   ros__parameters:
     digital:
@@ -32,6 +32,16 @@ plc_io_modbus:
           do_address: 5
         right_vacuum_valve:
           do_address: 4
+    # Power-off only (user 2026-12-09): a new pack switches itself on when inserted. Guards: a powered-off
+    # pack stays latched until <side>/replaced (persisted), never both packs, every pulse released.
+    battery_keys:
+      enabled: true
+      left:
+        do_address: 1
+      right:
+        do_address: 2
+      pulse_ms: 500
+      latch_file: /home/sev_v3/Robot_sev/runtime/state/battery_key_latch.json
     analog:
       module:
         host: 192.168.1.13
@@ -39,23 +49,26 @@ plc_io_modbus:
         port: 502
         unit_id: 1
         timeout_ms: 1000
+      # 4–20 mA vacuum transmitters, 0 / -101 kPa (peripheral-control-20261210-01). The MT3A-AE0830
+      # channels must be set to current mode, min 0, max 20000 in the module web page: raw = uA,
+      # so below 3.6 mA (open loop) and above 21 mA are rejected as invalid.
       inputs:
         left_vacuum_sensor:
           sensor_id: TBD
           register: 0
-          raw_at_zero_kpa: 1903.2
-          raw_at_full_scale: 5958.84
+          raw_at_zero_kpa: 4058.1
+          raw_at_full_scale: 20058.1
           full_scale_kpa: -101.0
-          valid_raw_min: 1300
-          valid_raw_max: 8300
+          valid_raw_min: 3600
+          valid_raw_max: 21000
         right_vacuum_sensor:
           sensor_id: TBD
           register: 1
-          raw_at_zero_kpa: 1876.8
-          raw_at_full_scale: 5932.44
+          raw_at_zero_kpa: 4123.8
+          raw_at_full_scale: 20123.8
           full_scale_kpa: -101.0
-          valid_raw_min: 1300
-          valid_raw_max: 8300
+          valid_raw_min: 3600
+          valid_raw_max: 21000
     vacuum_system:
       configured: true
     poll_period: 0.2

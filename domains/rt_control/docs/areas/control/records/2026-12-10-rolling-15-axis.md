@@ -25,7 +25,7 @@ Home→camera 轨迹。按用户 2026-12-10 的裁决，以 Git 主线为底座�
 ## 改动
 
 - `ctrl_rolling_trajectory` 的 `kAxisCount` 改为 15；`RollingJointPoint` 的 15 轴数组由
-  `robot_interfaces` 契约提供（robot_interfaces #34，`deps.repos` 锁定其分支头 520483dd，合并后改锁合并提交）。
+  `robot_interfaces` 契约提供（robot_interfaces #34，合并提交 c21d4075）。
 - 新增 `Alfa_V3_advantech_rolling_motion.yaml`：15 个 joints、15 个 `position_margins`
   （14×0.05 rad，`updown` 0.0），`updown` takeover 0.002 m、splice 位置 0.04 m、速度 0.004 m/s。
   `updown` 限位 `[-1.033, 0.017] m`、速度 0.1666 m/s 来自 Robot Model，不在控制器写死。
