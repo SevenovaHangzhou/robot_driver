@@ -1,8 +1,8 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# robot_interfaces main after #27 (FollowMPPI compatibility correction).
-commit: 76082540f9642c1c7e7b86e16f9b7902ce93da64
-contract_version: 1.0.0
+# Full-machine R-IN-02, both arms and the lift (robot_interfaces #28).
+commit: f7eb9d9f2c9c17190249616094aed5c98e6349cd
+contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:
   - robot_rt_control_interfaces

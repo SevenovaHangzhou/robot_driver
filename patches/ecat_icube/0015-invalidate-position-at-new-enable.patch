@@ -1,0 +1,49 @@
+diff --git a/ethercat_generic_plugins/ethercat_generic_cia402_drive/src/generic_ec_cia402_drive.cpp b/ethercat_generic_plugins/ethercat_generic_cia402_drive/src/generic_ec_cia402_drive.cpp
+index b68c1eb..8b2ec59 100644
+--- a/ethercat_generic_plugins/ethercat_generic_cia402_drive/src/generic_ec_cia402_drive.cpp
++++ b/ethercat_generic_plugins/ethercat_generic_cia402_drive/src/generic_ec_cia402_drive.cpp
+@@ -153,6 +153,18 @@ void EcCiA402Drive::processData(size_t index, uint8_t * domain_address)
+     if (previous_state == STATE_OPERATION_ENABLED && state_ != STATE_OPERATION_ENABLED) {
+       reset_enable_session();
+     }
++    // A controller can write one more hold while the fault shutdown is being processed.
++    // Revoke that old-session value at the new enable edge, after the raw preload was sent.
++    if (!auto_state_transitions_ && previous_state != STATE_OPERATION_ENABLED &&
++      state_ == STATE_OPERATION_ENABLED && position_command_interface_index_ >= 0 &&
++      command_interface_ptr_ != nullptr &&
++      static_cast<size_t>(position_command_interface_index_) < command_interface_ptr_->size())
++    {
++      position_command_takeover_allowed_ = false;
++      position_command_synchronized_ = false;
++      command_interface_ptr_->at(position_command_interface_index_) =
++        std::numeric_limits<double>::quiet_NaN();
++    }
+     initialized_ = ((state_ == STATE_OPERATION_ENABLED) &&
+       (last_state_ == STATE_OPERATION_ENABLED)) ? true : false;
+ 
+diff --git a/ethercat_generic_plugins/ethercat_generic_cia402_drive/test/test_generic_ec_cia402_drive.cpp b/ethercat_generic_plugins/ethercat_generic_cia402_drive/test/test_generic_ec_cia402_drive.cpp
+index 2fe9612..028d35d 100644
+--- a/ethercat_generic_plugins/ethercat_generic_cia402_drive/test/test_generic_ec_cia402_drive.cpp
++++ b/ethercat_generic_plugins/ethercat_generic_cia402_drive/test/test_generic_ec_cia402_drive.cpp
+@@ -414,4 +414,21 @@ TEST_F(EcCiA402DriveTest, LeavingOperationEnabledClearsSessionState)
+   ASSERT_FALSE(plugin_->position_command_takeover_allowed_);
+   ASSERT_FALSE(plugin_->position_command_synchronized_);
+   ASSERT_TRUE(std::isnan(command_interface[0]));
++
++  // A still-active trajectory writer filled the slot again during emergency teardown.
++  // This is inside the existing handoff tolerance, as in the field re-enable capture.
++  EC_WRITE_S32(actual_position, 262144);
++  plugin_->processData(2, actual_position);
++  const auto fresh = state_interface[0];
++  command_interface[0] = fresh + 0.00538;
++  plugin_->processData(0, target_position);
++  plugin_->onPdoCycleSent();
++  EC_WRITE_U16(status_word, 0x0027);
++  plugin_->processData(3, status_word);
++  plugin_->processData(0, target_position);
++  ASSERT_EQ(EC_READ_S32(target_position), 262144);
++  ASSERT_TRUE(std::isnan(command_interface[0]));
++  command_interface[0] = fresh;
++  plugin_->processData(0, target_position);
++  ASSERT_TRUE(plugin_->position_command_takeover_allowed_);
+ }
