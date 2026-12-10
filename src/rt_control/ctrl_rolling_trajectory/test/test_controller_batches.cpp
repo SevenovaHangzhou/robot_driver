@@ -26,6 +26,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "robot_motion_interfaces/msg/rolling_joint_target_batch.hpp"
 #include "robot_rt_control_interfaces/msg/rolling_joint_control_state.hpp"
+#include "home_camera_fixture.hpp"
 #include "rolling_test_joints.hpp"
 #include "ctrl_rolling_trajectory/cubic_hermite.hpp"
 #include "ctrl_rolling_trajectory/rolling_trajectory_controller.hpp"
@@ -269,6 +270,12 @@ public:
     controller.execution_time_ns_.store(execution_ns, std::memory_order_release);
   }
 
+  static bool positionGuardAllows(
+    RollingTrajectoryController & controller, const JointPoint & candidate)
+  {
+    return controller.positionGuardAllows(candidate);
+  }
+
   static void consumePendingTrajectory(RollingTrajectoryController & controller)
   {
     EXPECT_EQ(
@@ -350,6 +357,35 @@ protected:
   }
 
   rclcpp::Time now() const { return controller_->get_node()->now(); }
+
+  void activateHome()
+  {
+    ASSERT_EQ(
+      controller_->on_deactivate(rclcpp_lifecycle::State()),
+      controller_interface::CallbackReturn::SUCCESS);
+    for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+      actual_positions_[axis] = kHomeCameraHome[axis];
+      command_positions_[axis] = actual_positions_[axis];
+    }
+    activate();
+  }
+
+  Batch replayBatch(const HomeCameraBatch & source, const rclcpp::Time & start) const
+  {
+    Batch batch;
+    batch.epoch = Peer::state(*controller_).epoch;
+    batch.sequence = source.sequence;
+    batch.replace_from = start + rclcpp::Duration::from_nanoseconds(source.replace_from_ns);
+    batch.final = source.final;
+    batch.points.resize(static_cast<std::size_t>(source.point_count));
+    for (std::size_t index = 0U; index < static_cast<std::size_t>(source.point_count); ++index) {
+      batch.points[index].time_from_start =
+        rclcpp::Duration::from_nanoseconds(static_cast<std::int64_t>(source.points[index].time_ns));
+      batch.points[index].positions = source.points[index].positions;
+      batch.points[index].velocities = source.points[index].velocities;
+    }
+    return batch;
+  }
 
   // Rest-to-rest move of every axis by `displacement` over `duration` from the held command.
   Batch move(
@@ -695,6 +731,66 @@ TEST_F(ControllerBatchTest, BufferEndWhileMovingBrakesWithinTheLimits)
   EXPECT_EQ(state.stop_reason, State::STOP_BUFFER_END);
 }
 
+TEST_F(ControllerBatchTest, PositionGuardRejectsAStopOutsideTheMargin)
+{
+  JointPoint candidate;
+  candidate.time_ns = 1'000'000U;
+  candidate.positions.fill(0.0);
+  candidate.velocities.fill(0.0);
+  candidate.accelerations.fill(0.0);
+  candidate.positions[0] = 9.98;
+  candidate.velocities[0] = 0.5;
+  EXPECT_FALSE(Peer::positionGuardAllows(*controller_, candidate));
+  candidate.velocities[0] = 0.1;
+  EXPECT_TRUE(Peer::positionGuardAllows(*controller_, candidate));
+}
+
+TEST_F(ControllerBatchTest, HomeCameraReplayCompletesWithoutStopping)
+{
+  const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
+  activateHome();
+  rclcpp::Time current = now();
+  for (const HomeCameraBatch & source : kHomeCameraBatches) {
+    const rclcpp::Time publish = start + rclcpp::Duration::from_nanoseconds(source.publish_ns);
+    while (current + rclcpp::Duration::from_nanoseconds(kCycleNs) <= publish) {
+      ASSERT_EQ(update(current), controller_interface::return_type::OK);
+      current += rclcpp::Duration::from_nanoseconds(kCycleNs);
+    }
+    Peer::submit(*controller_, replayBatch(source, start));
+    ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED) << source.sequence;
+  }
+  run(current, 450U);
+  const State state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_COMPLETED);
+  EXPECT_NEAR(command_positions_[14], -0.43, 1.0e-3);
+  EXPECT_NEAR(command_positions_[3], 2.007, 1.0e-2);
+  EXPECT_NEAR(command_positions_[10], -2.007, 1.0e-2);
+}
+
+TEST_F(ControllerBatchTest, HomeCameraHalfStreamStopsAtBufferEnd)
+{
+  const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
+  activateHome();
+  rclcpp::Time current = now();
+  for (const HomeCameraBatch & source : kHomeCameraBatches) {
+    if (source.publish_ns > 500'000'000LL) {
+      break;
+    }
+    const rclcpp::Time publish = start + rclcpp::Duration::from_nanoseconds(source.publish_ns);
+    while (current + rclcpp::Duration::from_nanoseconds(kCycleNs) <= publish) {
+      ASSERT_EQ(update(current), controller_interface::return_type::OK);
+      current += rclcpp::Duration::from_nanoseconds(kCycleNs);
+    }
+    Peer::submit(*controller_, replayBatch(source, start));
+    ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED) << source.sequence;
+  }
+  run(current, 250U);
+  const State state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_BUFFER_END);
+}
+
 TEST_F(ControllerBatchTest, ReactivationStartsANewEpoch)
 {
   const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.1);
@@ -840,23 +936,6 @@ TEST_F(ControllerBatchTest, UnpublishedConsumptionAcknowledgesThePreviousReplace
   Peer::consumePendingTrajectory(*controller_);
   Peer::advanceBoundary(*controller_, 96'000'000U);
   Peer::submit(*controller_, move(3U, start + rclcpp::Duration::from_seconds(0.25), 0.3, 0.0));
-  EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
-}
-
-TEST_F(ControllerBatchTest, UnpublishedExecutionReservesStopTimeGrowthUntilPublication)
-{
-  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
-  Peer::submit(*controller_, move(1U, start, 0.5, 0.0));
-  run(start, 20U);  // execution 76 ms
-  Peer::advanceExecution(*controller_, 80'000'000U);
-  Peer::advanceBoundary(*controller_, 96'000'000U);
-  auto replacement = move(2U, start + rclcpp::Duration::from_seconds(0.096), 0.000001, 0.0);
-  Peer::submit(*controller_, replacement);
-  // The end is just beyond the 16 ms guard, but not the 4 ms of possible stop-time growth.
-  EXPECT_EQ(Peer::state(*controller_).last_result, State::HORIZON_EXCEEDED);
-  Peer::publishState(*controller_);
-  replacement.sequence = 3U;
-  Peer::submit(*controller_, replacement);
   EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
 }
 

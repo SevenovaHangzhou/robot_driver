@@ -96,48 +96,12 @@ bool RollingTrajectoryController::buildAdmissionContext(
     return false;
   }
 
-  std::uint64_t stop_duration_ns = 0U;
-  if (!calculateStopDurationNs(view.desired, stop_duration_ns)) {
-    if (failure != nullptr) {
-      *failure = "invalid_desired";
-    }
-    return false;
-  }
-  const auto execution_ns =
+  context.execution_time_ns =
     std::max(view.execution_time_ns, execution_time_ns_.load(std::memory_order_acquire));
-  // Braking uses the model acceleration limit: stop time grows by at most the elapsed
-  // trajectory time. Reserve that growth when RT has advanced past the completed summary.
-  if (!addTime(stop_duration_ns, execution_ns - view.execution_time_ns, stop_duration_ns)) {
-    if (failure != nullptr) {
-      *failure = "time_overflow";
-    }
-    return false;
-  }
-  std::uint64_t minimum_horizon_ns = stop_duration_ns;
-  if (
-    !addTime(
-      minimum_horizon_ns, runtime_configuration_.scheduling_guard.one_cycle_detection_ns,
-      minimum_horizon_ns) ||
-    !addTime(
-      minimum_horizon_ns, runtime_configuration_.scheduling_guard.stop_time_growth_ns,
-      minimum_horizon_ns) ||
-    !addTime(
-      minimum_horizon_ns, runtime_configuration_.scheduling_guard.non_rt_to_rt_visibility_ns,
-      minimum_horizon_ns) ||
-    !addTime(
-      minimum_horizon_ns, runtime_configuration_.scheduling_guard.period_quantization_ns,
-      minimum_horizon_ns)) {
-    if (failure != nullptr) {
-      *failure = "time_overflow";
-    }
-    return false;
-  }
-  context.execution_time_ns = execution_ns;
   // A completed summary can lag the update currently in progress. This live monotonic fence
   // prevents commit from replacing a boundary already advanced by that update.
   context.replaceable_from_ns =
     std::max(view.replaceable_from_ns, replaceable_from_ns_.load(std::memory_order_acquire));
-  context.minimum_horizon_ns = minimum_horizon_ns;
   // Consumption acknowledges an older replacement even before its summary is published.
   context.active_generation =
     std::max(view.active_generation, active_generation_.load(std::memory_order_acquire));
@@ -187,6 +151,8 @@ std::uint8_t RollingTrajectoryController::publicStopReason(StopReason reason) no
       return StateMessage::STOP_UPDATE_TIMEOUT;
     case StopReason::kLowWater:
       return StateMessage::STOP_BUFFER_END;
+    case StopReason::kPositionGuard:
+      return StateMessage::STOP_POSITION_GUARD;
     case StopReason::kControllerDeactivated:
       return StateMessage::STOP_DEACTIVATED;
     case StopReason::kCompleted:

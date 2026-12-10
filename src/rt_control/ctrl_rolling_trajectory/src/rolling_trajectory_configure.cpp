@@ -25,7 +25,7 @@ constexpr std::uint64_t kNanosecondsPerMillisecond = 1'000'000U;
 
 // Every value comes from the composed artifact (motion policy and robot model); a missing one
 // leaves its sentinel here and is rejected at configure.
-constexpr std::array<std::string_view, 26> kManagedParameterNames = {
+constexpr std::array<std::string_view, 22> kManagedParameterNames = {
   "joints",
   "joint_position_lower",
   "joint_position_upper",
@@ -40,10 +40,6 @@ constexpr std::array<std::string_view, 26> kManagedParameterNames = {
   "state_publish_period_ms",
   "nominal_controller_period_ms",
   "maximum_controller_period_ms",
-  "one_cycle_detection_guard_ms",
-  "stop_time_growth_guard_ms",
-  "non_rt_to_rt_visibility_guard_ms",
-  "period_quantization_guard_ms",
   "feedback_age_limit_ms",
   "takeover_tolerances",
   "splice_position_tolerances",
@@ -87,8 +83,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_init()
   for (const char * name :
        {"buffer_capacity", "max_horizon_ms", "update_timeout_ms", "replace_lead_ms",
         "state_publish_period_ms", "nominal_controller_period_ms", "maximum_controller_period_ms",
-        "one_cycle_detection_guard_ms", "stop_time_growth_guard_ms",
-        "non_rt_to_rt_visibility_guard_ms", "period_quantization_guard_ms", "low_water_guard_ms"}) {
+        "low_water_guard_ms"}) {
     auto_declare<std::int64_t>(name, 0);
   }
   auto_declare<double>("position_margin", -1.0);
@@ -141,14 +136,7 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
     !read_duration("state_publish_period_ms", candidate.state_publish_period_ns) ||
     !read_duration("nominal_controller_period_ms", candidate.nominal_controller_period_ns) ||
     !read_duration("maximum_controller_period_ms", candidate.maximum_controller_period_ns) ||
-    !read_duration(
-      "one_cycle_detection_guard_ms", candidate.scheduling_guard.one_cycle_detection_ns) ||
-    !read_duration("stop_time_growth_guard_ms", candidate.scheduling_guard.stop_time_growth_ns) ||
-    !read_duration(
-      "non_rt_to_rt_visibility_guard_ms", candidate.scheduling_guard.non_rt_to_rt_visibility_ns) ||
-    !read_duration("low_water_guard_ms", candidate.low_water_guard_ns) ||
-    !read_duration(
-      "period_quantization_guard_ms", candidate.scheduling_guard.period_quantization_ns)) {
+    !read_duration("low_water_guard_ms", candidate.low_water_guard_ns)) {
     return false;
   }
   if (
@@ -247,12 +235,19 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
   buffer_configuration.max_horizon_ns = candidate.max_horizon_ns;
   buffer_configuration.splice_position_tolerance = candidate.splice_position_tolerances;
   buffer_configuration.splice_velocity_tolerance = candidate.splice_velocity_tolerances;
+  StopEnvelope stop_envelope;
+  stop_envelope.deceleration = candidate.stop_deceleration;
+  stop_envelope.jerk = candidate.stop_jerk;
+  stop_envelope.lift = candidate.stop_lift;
   StopTrajectory stop_trajectory;
-  if (!buffer_.configure(buffer_configuration, envelope) || !stop_trajectory.configure(envelope)) {
+  if (
+    !buffer_.configure(buffer_configuration, envelope) ||
+    !stop_trajectory.configure(envelope, stop_envelope)) {
     error = "buffer configuration or robot-model limits are invalid";
     return false;
   }
   envelope_ = envelope;
+  stop_envelope_ = stop_envelope;
   rt_stop_trajectory_ = stop_trajectory;
   runtime_configuration_ = candidate;
   return true;

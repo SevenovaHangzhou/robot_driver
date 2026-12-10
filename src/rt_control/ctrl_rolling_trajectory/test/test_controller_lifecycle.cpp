@@ -260,7 +260,6 @@ TEST_F(ControllerLifecycleTest, InvalidRuntimeParameterMatrixFailsConfigureWitho
     rclcpp::Parameter("nominal_controller_period_ms", std::int64_t{0}),
     rclcpp::Parameter("maximum_controller_period_ms", std::int64_t{3}),
     rclcpp::Parameter("update_timeout_ms", std::int64_t{7}),
-    rclcpp::Parameter("one_cycle_detection_guard_ms", std::int64_t{0}),
     rclcpp::Parameter("feedback_age_limit_ms", std::numeric_limits<double>::quiet_NaN()),
     rclcpp::Parameter("takeover_tolerances", std::vector<double>(kAxisCount - 1U, 0.1))};
 
