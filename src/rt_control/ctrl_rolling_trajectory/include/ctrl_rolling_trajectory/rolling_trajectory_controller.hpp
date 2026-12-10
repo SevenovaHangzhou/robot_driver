@@ -82,6 +82,10 @@ private:
     std::array<double, kAxisCount> takeover_tolerances{};
     std::array<double, kAxisCount> splice_position_tolerances{};
     std::array<double, kAxisCount> splice_velocity_tolerances{};
+    std::array<double, kAxisCount> stop_deceleration{};
+    std::array<double, kAxisCount> stop_jerk{};
+    std::array<bool, kAxisCount> stop_lift{};
+    std::uint64_t low_water_guard_ns{0U};
     JointNames joints{};
   };
 
