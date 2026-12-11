@@ -6,6 +6,7 @@
 #include <optional>
 #include "ctrl_swerve/body_velocity_shaper.hpp"
 #include "ctrl_swerve/swerve_odometry.hpp"
+#include "ctrl_swerve/coordinated_reference.hpp"
 
 namespace ctrl_swerve
 {
@@ -19,6 +20,7 @@ struct CoreConfig
   std::array<double, 4> steering_limit_tolerance{};
   double max_linear_speed{0.0}, max_angular_speed{0.0}, max_wheel_speed{0.0};
   double max_wheel_acceleration{0.0}, velocity_deadband{0.0};
+  double max_wheel_jerk{0.0};  // Required for either coordinated command mode.
   double max_encoder_difference{0.0}, max_update_period{0.0};
   double slip_residual_threshold{0.0};
   // External encoder monitor: invalid, out of range or > max_encoder_difference from the
@@ -29,6 +31,13 @@ struct CoreConfig
   double max_linear_acceleration{std::numeric_limits<double>::infinity()};
   double max_angular_acceleration{std::numeric_limits<double>::infinity()};
   double max_body_jerk{std::numeric_limits<double>::infinity()};
+  // Coordinated paths only (trajectory, governed): braking planar acceleration, stop jerk and
+  // the |omega| * |v| centripetal bound. The velocity S-curve path does not read them.
+  double max_linear_deceleration{std::numeric_limits<double>::infinity()};
+  double max_braking_jerk{std::numeric_limits<double>::infinity()};
+  double max_centripetal_acceleration{std::numeric_limits<double>::infinity()};
+  double max_steering_braking_acceleration{std::numeric_limits<double>::infinity()};
+  double max_steering_braking_jerk{std::numeric_limits<double>::infinity()};
   double max_rotation_speed{1.5}, max_rotation_acceleration{1.5};
   double rotation_stop_speed{0.01}, rotation_stop_hold{0.05};
   SwerveSetpointParameters setpoint{};
@@ -115,6 +124,10 @@ public:
   ControlOutput update(
     const ModuleFeedbackArray & feedback, ChassisSpeeds command, bool command_fresh, double dt,
     std::optional<YawSample> imu = std::nullopt, bool rotation_requested = false);
+  // An admitted trajectory bypasses shaping/branch selection, never feedback protection.
+  ControlOutput update_reference(
+    const ModuleFeedbackArray & feedback, const coordinated::Sample & reference, double dt,
+    bool permitted, std::optional<YawSample> imu = std::nullopt);
   const ExecutionSnapshot & execution_snapshot() const noexcept { return snapshot_; }
 
 private:
@@ -154,5 +167,12 @@ private:
   double yaw_{0.0}, last_imu_yaw_{0.0};
   bool active_{false}, imu_fallback_{true}, hold_fault_latched_{false};
 };
+
+// The coordinated planners' view of the configured chassis: geometry with steering limits,
+// and the body plus per-module motion limits. Shared by every coordinated command path.
+coordinated::Geometry coordinated_geometry(const CoreConfig & config);
+coordinated::Limits coordinated_limits(const CoreConfig & config);
+// Sufficient signed-wheel jerk bound, including the larger STOP derivatives.
+[[nodiscard]] bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept;
 }  // namespace ctrl_swerve
 #endif  // CTRL_SWERVE__CONTROL_CORE_HPP_

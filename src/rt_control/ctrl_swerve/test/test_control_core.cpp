@@ -853,5 +853,35 @@ TEST_F(ControlCoreTest, ADeadbandModuleDeviationStopsAllModulesAndLatches)
     EXPECT_DOUBLE_EQ(velocity, 0.0);
   }
 }
+TEST_F(ControlCoreTest, AdmittedReferenceIsNotReshapedOrCosineScaled)
+{
+  coordinated::Sample reference;
+  reference.velocity = {0.4, 0.0, 0.0};
+  reference.wheel_speed.fill(0.4);
+  reference.steering_angle.fill(0.1);
+  reference.steering_rate.fill(0.2);
+  reference.steering_acceleration.fill(0.3);
+  const auto output = core.update_reference(feedback, reference, 0.004, true);
+  ASSERT_EQ(output.status, ControlStatus::running);
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT_DOUBLE_EQ(output.steering_position[i], 0.1);
+    EXPECT_DOUBLE_EQ(output.drive_velocity[i], 4.0);
+    EXPECT_DOUBLE_EQ(core.execution_snapshot().modules[i].steering_rate, 0.2);
+  }
+}
+
+TEST_F(ControlCoreTest, AdmittedReferenceStillLatchesTrackingFailure)
+{
+  coordinated::Sample reference;
+  reference.wheel_speed.fill(0.1);
+  reference.steering_angle.fill(config.max_encoder_difference + 0.01);
+  auto output = core.update_reference(feedback, reference, 0.004, true);
+  EXPECT_EQ(output.status, ControlStatus::steering_hold_fault);
+  for (auto speed : output.drive_velocity) { EXPECT_DOUBLE_EQ(speed, 0.0); }
+  reference.steering_angle.fill(0.0);
+  output = core.update_reference(feedback, reference, 0.004, true);
+  EXPECT_EQ(output.status, ControlStatus::steering_hold_fault);
+}
+
 }  // namespace
 }  // namespace ctrl_swerve
