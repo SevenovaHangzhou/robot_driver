@@ -28,6 +28,9 @@ vendor_names:
 # DUP-1: one owner per extracted implementation; its signature anywhere else is reported.
 # owner "" marks an implementation that was deleted and must not return.
 duplicates:
+- name: 三槽最新值缓冲
+  owner: infra_triple_buffer
+  pattern: 'middle_\.exchange\('
 - name: SocketCAN 原始套接字
   owner: infra_socketcan
   pattern: '\b(?:PF_CAN|AF_CAN|CAN_RAW)\b'

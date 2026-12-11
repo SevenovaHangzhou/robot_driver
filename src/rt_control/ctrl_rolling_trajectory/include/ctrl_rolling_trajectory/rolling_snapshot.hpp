@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "ctrl_rolling_trajectory/latest_snapshot_exchange.hpp"
+#include "infra_triple_buffer/triple_buffer.hpp"
 #include "ctrl_rolling_trajectory/rolling_types.hpp"
 
 namespace ctrl_rolling_trajectory
@@ -33,7 +33,7 @@ public:
   std::uint64_t latestPublicationSequence() const noexcept { return publication_sequence_; }
 
 private:
-  LatestSnapshotExchange<RollingSnapshot> slots_{};
+  infra_triple_buffer::TripleBuffer<RollingSnapshot> slots_{};
   std::uint64_t publication_sequence_{0U};
 };
 
