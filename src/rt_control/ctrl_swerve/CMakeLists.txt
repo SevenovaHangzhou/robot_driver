@@ -16,7 +16,9 @@ endforeach()
 option(SWERVE_ENABLE_COVERAGE "Instrument swerve targets for GCC coverage" OFF)
 add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
-  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp)
+  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
+  src/coordinated_reference.cpp src/coordinated_stop.cpp
+  src/coordinated_trajectory.cpp src/twist_governor.cpp)
 target_link_libraries(swerve_math PUBLIC ruckig::ruckig)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/swerve_controller_inputs.cpp src/navigation_feedback.cpp
   src/steering_velocity_observer.cpp)
@@ -47,7 +49,8 @@ ament_export_dependencies(${dependencies} ruckig)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(controller_manager REQUIRED)
-  foreach(test kinematics odometry odometry_covariance control_core)
+  foreach(test kinematics odometry odometry_covariance control_core
+    coordinated_reference coordinated_trajectory twist_governor)
     ament_add_gtest(test_${test} test/test_${test}.cpp)
     target_link_libraries(test_${test} swerve_math)
   endforeach()

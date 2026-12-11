@@ -1,0 +1,221 @@
+#include "ctrl_swerve/coordinated_trajectory.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace ctrl_swerve::coordinated
+{
+namespace
+{
+bool same(double a, double b) noexcept
+{
+  constexpr double tolerance = 128.0 * std::numeric_limits<double>::epsilon();
+  return std::isfinite(a) && std::isfinite(b) &&
+         std::abs(a - b) <= tolerance * std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+// Body velocity and acceleration must be continuous at a seam; body jerk may step (a
+// jerk-limited S-curve is piecewise constant jerk). Steering angle, rate and acceleration are
+// checked on their own, so the steering motors never see an acceleration step.
+bool continuous(const ReferenceJet & left, const ReferenceJet & right) noexcept
+{
+  for (std::size_t axis = 0; axis < 3U; ++axis) {
+    if (!same(left.velocity[axis], right.velocity[axis]) ||
+      !same(left.velocity_d1[axis], right.velocity_d1[axis]))
+    {
+      return false;
+    }
+  }
+  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+    if (!same(left.modules[i].angle, right.modules[i].angle) ||
+      !same(left.modules[i].angle_d1, right.modules[i].angle_d1) ||
+      !same(left.modules[i].angle_d2, right.modules[i].angle_d2))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+void merge_bounds(ReferenceBounds & total, const ReferenceBounds & part) noexcept
+{
+  for (std::size_t order = 0; order < 3U; ++order) {
+    total.planar[order] = std::max(total.planar[order], part.planar[order]);
+    total.angular[order] = std::max(total.angular[order], part.angular[order]);
+    total.equivalent[order] = std::max(total.equivalent[order], part.equivalent[order]);
+  }
+  total.centripetal = std::max(total.centripetal, part.centripetal);
+  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+    auto & target = total.modules[i];
+    const auto & source = part.modules[i];
+    target.minimum_angle = std::min(target.minimum_angle, source.minimum_angle);
+    target.maximum_angle = std::max(target.maximum_angle, source.maximum_angle);
+    for (std::size_t order = 0; order < 3U; ++order) {
+      target.steering_derivatives[order] = std::max(
+        target.steering_derivatives[order], source.steering_derivatives[order]);
+    }
+    for (std::size_t order = 0; order < 2U; ++order) {
+      target.wheel_derivatives[order] = std::max(
+        target.wheel_derivatives[order], source.wheel_derivatives[order]);
+    }
+  }
+}
+
+// At a seam the following segment owns the phase; the final endpoint belongs to the last.
+bool locate_index(const Trajectory & trajectory, double phase_s, std::size_t & index) noexcept
+{
+  if (trajectory.count == 0U || trajectory.count > kMaximumTrajectorySegments ||
+    !std::isfinite(trajectory.duration_s) || trajectory.duration_s <= 0.0 ||
+    !std::isfinite(phase_s) || phase_s < 0.0 || phase_s > trajectory.duration_s)
+  {
+    return false;
+  }
+  for (std::size_t i = 0; i < trajectory.count; ++i) {
+    if (phase_s < trajectory.segment_end_s[i] || i + 1U == trajectory.count) {
+      index = i;
+      return true;
+    }
+  }
+  return false;
+}
+
+const Reference * locate(const Trajectory & trajectory, double phase_s, double & local_s) noexcept
+{
+  std::size_t index = 0U;
+  if (!locate_index(trajectory, phase_s, index)) {return nullptr;}
+  const double start = index == 0U ? 0.0 : trajectory.segment_end_s[index - 1U];
+  const double end = trajectory.segment_end_s[index];
+  const auto & segment = trajectory.segments[index];
+  // Cumulative addition/subtraction can round by an ulp at a boundary. The
+  // transmitted local duration remains the polynomial's normalization time.
+  local_s = phase_s == end ? segment.duration_s : std::min(phase_s - start, segment.duration_s);
+  return &segment;
+}
+
+bool stationary(const ReferenceJet & jet) noexcept
+{
+  for (std::size_t axis = 0; axis < 3U; ++axis) {
+    if (jet.velocity[axis] != 0.0 || jet.velocity_d1[axis] != 0.0) {return false;}
+  }
+  for (const auto & module : jet.modules) {
+    if (module.speed != 0.0 || module.speed_d1 != 0.0 || module.angle_d1 != 0.0 ||
+      module.angle_d2 != 0.0)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
+bool assemble_trajectory(
+  const Reference * segments, std::size_t count, double track_end_s,
+  Trajectory & output) noexcept
+{
+  if (segments == nullptr || count == 0U || count > kMaximumTrajectorySegments ||
+    !std::isfinite(track_end_s) || track_end_s < 0.0)
+  {
+    return false;
+  }
+  Trajectory result{};
+  result.count = count;
+  result.track_end_s = track_end_s;
+  for (std::size_t i = 0; i < count; ++i) {
+    result.segments[i] = segments[i];
+    const double end = result.duration_s + segments[i].duration_s;
+    if (!std::isfinite(end) || end <= result.duration_s) {return false;}
+    result.duration_s = end;
+    result.segment_end_s[i] = end;
+  }
+  if (track_end_s > result.duration_s) {return false;}
+  result.remaining[count - 1U] = segments[count - 1U].envelope;
+  for (std::size_t i = count - 1U; i > 0U; --i) {
+    result.remaining[i - 1U] = result.remaining[i];
+    merge_bounds(result.remaining[i - 1U], segments[i - 1U].envelope);
+  }
+  result.envelope = result.remaining[0];
+  output = result;
+  return true;
+}
+
+BuildStatus admit_trajectory(
+  const Geometry & geometry, const TrajectoryRequest & request,
+  const Limits & limits, Trajectory & output) noexcept
+{
+  if (request.count == 0U || request.count > kMaximumTrajectorySegments ||
+    !std::isfinite(request.track_end_s) || request.track_end_s < 0.0)
+  {
+    return BuildStatus::invalid_input;
+  }
+  std::array<Reference, kMaximumTrajectorySegments> segments{};
+  for (std::size_t i = 0; i < request.count; ++i) {
+    const auto status = admit_polynomial_reference(geometry, request.segments[i], limits, segments[i]);
+    if (status != BuildStatus::ready) {return status;}
+    if (i != 0U) {
+      ReferenceJet initial{};
+      if (!evaluate_reference(segments[i], 0.0, initial)) {return BuildStatus::unresolved_bounds;}
+      if (!continuous(segments[i - 1U].terminal, initial)) {
+        return BuildStatus::needs_reorientation;
+      }
+    }
+  }
+  Trajectory result{};
+  if (!assemble_trajectory(segments.data(), request.count, request.track_end_s, result)) {
+    return BuildStatus::invalid_input;
+  }
+  const auto stopping = conservative_stop_duration(result.envelope, limits);
+  if (!stopping || static_cast<long double>(*stopping) / 2.0L >
+    static_cast<long double>(result.duration_s) - result.track_end_s)
+  {
+    return BuildStatus::outside_stop_domain;
+  }
+  output = result;
+  return BuildStatus::ready;
+}
+
+bool evaluate_trajectory(
+  const Trajectory & trajectory, double phase_s, ReferenceJet & output) noexcept
+{
+  double local_s = 0.0;
+  const auto * segment = locate(trajectory, phase_s, local_s);
+  return segment && evaluate_reference(*segment, local_s, output);
+}
+
+bool sample_trajectory(
+  const Trajectory & trajectory, const Phase & phase, Sample & output) noexcept
+{
+  Phase local = phase;
+  const auto * segment = locate(trajectory, phase.position_s, local.position_s);
+  return segment && sample_reference(*segment, local, output);
+}
+
+StopResult begin_trajectory_stop(
+  const Trajectory & trajectory, double phase_s, const Limits & limits) noexcept
+{
+  ReferenceJet jet{};
+  std::size_t index = 0U;
+  if (!evaluate_trajectory(trajectory, phase_s, jet) ||
+    !locate_index(trajectory, phase_s, index))
+  {
+    return {};
+  }
+  // Only the domain from the current segment onward can still be reached while stopping.
+  const auto stopping = conservative_stop_duration(trajectory.remaining[index], limits);
+  if (!stopping) {return {StopStatus::outside_stop_domain, std::nullopt};}
+  if (stationary(jet)) {return {StopStatus::already_stopped, PhaseStop{phase_s, 0.0}};}
+  if (*stopping == 0.0 || static_cast<long double>(*stopping) / 2.0L >
+    static_cast<long double>(trajectory.duration_s) - phase_s)
+  {
+    return {StopStatus::outside_stop_domain, std::nullopt};
+  }
+  return {StopStatus::ready, PhaseStop{phase_s, *stopping}};
+}
+
+bool sample_trajectory_stop(
+  const Trajectory & trajectory, const PhaseStop & stop, double elapsed_s, Sample & output) noexcept
+{
+  const auto phase = evaluate_stop(stop, elapsed_s);
+  return phase && sample_trajectory(trajectory, *phase, output);
+}
+}  // namespace ctrl_swerve::coordinated
