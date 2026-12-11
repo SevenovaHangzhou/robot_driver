@@ -15,9 +15,9 @@ namespace ctrl_swerve
 std::string SwerveController::stage_steering_motion(const std::vector<rclcpp::Parameter> & changes)
 {
   // Non-RT (parameter service). Ranges against the hard caps are already checked by the caller.
-  const std::set<std::string> steering = {
-    "max_steering_slew", "max_steering_acceleration", "max_steering_jerk", "alignment_threshold",
-    "align_first_threshold", "align_first_release"};
+  const std::set<std::string> steering = {"max_steering_slew",     "max_steering_acceleration",
+                                          "max_steering_jerk",     "alignment_threshold",
+                                          "align_first_threshold", "align_first_release"};
   if (std::none_of(changes.begin(), changes.end(), [&](const rclcpp::Parameter & change) {
         return steering.count(change.get_name()) != 0U;
       })) {
@@ -69,7 +69,8 @@ std::string SwerveController::stage_steering_motion(const std::vector<rclcpp::Pa
     config.setpoint.maximum_steering_acceleration_radps2 * 180.0 / M_PI,
     config.setpoint.maximum_steering_jerk_radps3 * 180.0 / M_PI,
     config.setpoint.alignment_threshold_rad * 180.0 / M_PI,
-    (align_first ? config.setpoint.alignment_release_rad : config.setpoint.alignment_threshold_rad) *
+    (align_first ? config.setpoint.alignment_release_rad
+                 : config.setpoint.alignment_threshold_rad) *
       180.0 / M_PI);
   return {};
 }
@@ -88,13 +89,15 @@ void SwerveController::create_subscriptions()
     });
   rotation_subscription_ = get_node()->create_subscription<std_msgs::msg::Bool>(
     "/rt/base/terminal_rotation_request", robot_interfaces_qos::control(),
-    [this, received](std_msgs::msg::Bool::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
+    [this, received](
+      std_msgs::msg::Bool::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
       accept_rotation(message->data, received(info));
     });
   if (imu_enabled_) {
     imu_subscription_ = get_node()->create_subscription<sensor_msgs::msg::Imu>(
       "~/imu", robot_interfaces_qos::fast_state(),
-      [this, received](sensor_msgs::msg::Imu::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
+      [this, received](
+        sensor_msgs::msg::Imu::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
         accept_imu(*message, received(info));
       });
   }

@@ -619,8 +619,7 @@ CallbackReturn SwerveController::on_error(const rclcpp_lifecycle::State & state)
   return on_cleanup(state);
 }
 
-void SwerveController::accept_imu(
-  const sensor_msgs::msg::Imu & message, int64_t received_system_ns)
+void SwerveController::accept_imu(const sensor_msgs::msg::Imu & message, int64_t received_system_ns)
 {
   std::lock_guard<std::mutex> guard(lifecycle_mutex_);
   if (!active_.load() || received_system_ns <= accept_after_system_ns_) {
