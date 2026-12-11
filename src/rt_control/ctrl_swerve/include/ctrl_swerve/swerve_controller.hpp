@@ -64,8 +64,12 @@ private:
     const ModuleFeedbackArray & feedback, const rclcpp::Time & stamp, int64_t now, bool valid);
   [[nodiscard]] bool write_output(const ControlOutput & output);
   void stop_outputs();
-  void accept_command(const geometry_msgs::msg::Twist & message, uint64_t generation);
-  void accept_imu(const sensor_msgs::msg::Imu & message, uint64_t generation);
+  // received_system_ns: DDS reception time; samples received before the current activation are
+  // stale (subscriptions now outlive activations, ELECTRI-276).
+  void accept_command(const geometry_msgs::msg::Twist & message, int64_t received_system_ns);
+  void accept_imu(const sensor_msgs::msg::Imu & message, int64_t received_system_ns);
+  void accept_rotation(bool requested, int64_t received_system_ns);
+  void create_subscriptions();
   void publish_diagnostics();
 
   // Robot-model joint q -> chassis-plane steering heading (bound from the chassis renderer).
@@ -105,10 +109,16 @@ private:
   std::atomic<unsigned int> slipping_mask_{0U};
   std::mutex lifecycle_mutex_;
   // Operator-tunable steering motion (user 2026-10-18): checked against hard limits on set,
-  // applied at the next activation (the console only changes them while disabled).
+  // applied at the next activation (the console only changes them while disabled). The new core
+  // is built in the non-RT parameter callback; on_activate (RT thread) only swaps pointers.
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr steering_parameter_callback_;
-  bool apply_steering_motion_parameters();
+  [[nodiscard]] std::string stage_steering_motion(const std::vector<rclcpp::Parameter> & changes);
+  std::mutex staging_mutex_;
+  bool staging_configured_{false};
+  CoreConfig staged_config_;
+  std::unique_ptr<ControlCore> staged_core_, retired_core_;
   uint64_t generation_{0};
+  int64_t accept_after_system_ns_{0};
   int64_t block_before_ns_{0};
   double feedback_timeout_{0.0}, publish_elapsed_{0.0};
   double imu_timeout_{0.0}, max_imu_yaw_step_{0.0}, quaternion_tolerance_{0.0};
