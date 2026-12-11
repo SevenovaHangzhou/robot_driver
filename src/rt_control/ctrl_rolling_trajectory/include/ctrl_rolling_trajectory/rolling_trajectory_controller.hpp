@@ -133,7 +133,7 @@ private:
   BufferRejection batch_rejection_{};
   const char * admission_failure_{"none"};
   RollingSnapshotExchange snapshot_exchange_{};
-  LatestSnapshotExchange<RtStateView> rt_state_exchange_{};
+  infra_triple_buffer::TripleBuffer<RtStateView> rt_state_exchange_{};
   // Last completed RT publication, owned by the serialized non-RT consumer.
   RtStateView confirmed_rt_state_{};
   // Public state (R-OUT-07), guarded by callback_mutex_.

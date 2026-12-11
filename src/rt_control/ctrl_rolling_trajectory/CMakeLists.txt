@@ -17,6 +17,7 @@ find_package(robot_motion_interfaces REQUIRED)
 find_package(robot_rt_control_interfaces REQUIRED)
 find_package(robot_system_interfaces REQUIRED)
 find_package(hw_semantic_components REQUIRED)
+find_package(infra_triple_buffer REQUIRED)
 
 add_library(rolling_trajectory_core
   src/axis_set.cpp
@@ -35,6 +36,7 @@ target_include_directories(rolling_trajectory_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
+target_link_libraries(rolling_trajectory_core PUBLIC infra_triple_buffer::infra_triple_buffer)
 set_target_properties(rolling_trajectory_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(rolling_trajectory_controller_plugin SHARED
@@ -228,6 +230,7 @@ ament_export_dependencies(
   robot_rt_control_interfaces
   robot_system_interfaces
   hw_semantic_components
+  infra_triple_buffer
 )
 
 ament_package()
