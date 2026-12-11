@@ -74,6 +74,12 @@ struct Trajectory
   const Reference * segments, std::size_t count, double track_end_s,
   Trajectory & output) noexcept;
 
+// TRACK-only monitoring (phase rate 1); these functions do not compute interval bounds.
+[[nodiscard]] bool trajectory_segment_index(
+  const Trajectory & trajectory, double phase_s, std::size_t & index) noexcept;
+[[nodiscard]] bool sample_within_bounds(
+  const Sample & sample, const ReferenceBounds & bounds) noexcept;
+
 // RT: at a seam the following segment owns the sample; the final endpoint uses its true jet.
 [[nodiscard]] bool evaluate_trajectory(
   const Trajectory & trajectory, double phase_s, ReferenceJet & output) noexcept;

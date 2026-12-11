@@ -590,5 +590,59 @@ void admission_timing()
     << "; supplied mean=" << supplied_sum / 50.0 << " max=" << supplied_max << '\n';
 }
 
+TEST(CoordinatedTrajectory, MonitoringHasNoFalsePositivesForAdmissionCorpus)
+{
+  std::vector<TrajectoryRequest> requests;
+  equivalence_requests(requests);
+  ASSERT_EQ(requests.size(), 50U);
+  for (std::size_t trial = 0U; trial < requests.size(); ++trial) {
+    SCOPED_TRACE(trial);
+    Trajectory trajectory{};
+    ASSERT_EQ(admit_trajectory(geometry(), requests[trial], limits(), trajectory), BuildStatus::ready);
+    for (unsigned int i = 0U; i < 1000U; ++i) {
+      const double phase = trajectory.duration_s * (static_cast<double>(i) / 999.0);
+      SCOPED_TRACE(phase);
+      std::size_t index = kMaximumTrajectorySegments;
+      ASSERT_TRUE(trajectory_segment_index(trajectory, phase, index));
+      ASSERT_LT(index, trajectory.count);
+      Sample sample{};
+      ASSERT_TRUE(sample_trajectory(trajectory, Phase{phase}, sample));
+      ASSERT_TRUE(sample_within_bounds(sample, trajectory.segments[index].envelope));
+    }
+  }
+}
+
+TEST(CoordinatedTrajectory, MonitoringDetectsUnderstatedSteeringRate)
+{
+  Trajectory trajectory{};
+  ASSERT_EQ(admit_trajectory(geometry(), curved_request(), limits(), trajectory), BuildStatus::ready);
+  Sample sample{};
+  ASSERT_TRUE(sample_trajectory(trajectory, Phase{0.5}, sample));
+  std::size_t index = kMaximumTrajectorySegments;
+  ASSERT_TRUE(trajectory_segment_index(trajectory, 0.5, index));
+  auto bounds = trajectory.segments[index].envelope;
+  ASSERT_TRUE(sample_within_bounds(sample, bounds));
+  ASSERT_GT(std::abs(sample.steering_rate[0]), 1e-6);
+  bounds.modules[0].steering_derivatives[0] = std::abs(sample.steering_rate[0]) / 2.0;
+  EXPECT_FALSE(sample_within_bounds(sample, bounds));
+}
+
+TEST(CoordinatedTrajectory, SegmentIndexUsesNextSegmentAtSeamAndRejectsInvalidPhase)
+{
+  Trajectory trajectory{};
+  ASSERT_EQ(admit_trajectory(geometry(), curved_request(), limits(), trajectory), BuildStatus::ready);
+  std::size_t index = 99U;
+  ASSERT_TRUE(trajectory_segment_index(trajectory, 0.0, index));
+  EXPECT_EQ(index, 0U);
+  ASSERT_TRUE(trajectory_segment_index(trajectory, trajectory.segment_end_s[0], index));
+  EXPECT_EQ(index, 1U);
+  ASSERT_TRUE(trajectory_segment_index(trajectory, trajectory.duration_s, index));
+  EXPECT_EQ(index, 1U);
+  EXPECT_FALSE(trajectory_segment_index(trajectory, -1.0, index));
+  EXPECT_FALSE(trajectory_segment_index(trajectory, trajectory.duration_s + 0.1, index));
+  EXPECT_FALSE(trajectory_segment_index(trajectory, std::numeric_limits<double>::quiet_NaN(), index));
+  EXPECT_EQ(index, 1U);
+}
+
 }  // namespace
 }  // namespace ctrl_swerve::coordinated
