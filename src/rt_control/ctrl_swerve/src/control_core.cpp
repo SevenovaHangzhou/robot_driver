@@ -461,6 +461,72 @@ ControlOutput ControlCore::update(
   return output_;
 }
 
+ControlOutput ControlCore::update_reference(
+  const ModuleFeedbackArray & feedback, const coordinated::Sample & reference, double dt,
+  bool permitted, std::optional<YawSample> imu)
+{
+  observe(feedback, imu);
+  rotation_active_ = rotation_requested_ = false;
+  ControlStatus failure = ControlStatus::running;
+  if (!active_) {
+    failure = ControlStatus::inactive;
+  } else if (hold_fault_latched_) {
+    failure = ControlStatus::steering_hold_fault;
+  } else if (!feedback_ready(feedback) || encoder_monitor_tripped(feedback, dt)) {
+    failure = ControlStatus::feedback_fault;
+  } else if (!permitted || !positive(dt) || dt > config_.max_update_period) {
+    failure = ControlStatus::invalid_command;
+  }
+  if (failure == ControlStatus::running) {
+    for (size_t i = 0; i < 4; ++i) {
+      if (!steering_angle_within_limits(reference.steering_angle[i], steering_limits(config_, i)) ||
+        !std::isfinite(reference.wheel_speed[i]) ||
+        std::abs(reference.wheel_speed[i]) > config_.max_wheel_speed)
+      {
+        failure = ControlStatus::steering_limit;
+        break;
+      }
+      // The admitted reference is not corrected independently per wheel when tracking is lost.
+      if (std::abs(feedback[i].steering_position - reference.steering_angle[i]) >
+        config_.max_encoder_difference)
+      {
+        hold_fault_latched_ = true;
+        failure = ControlStatus::steering_hold_fault;
+        break;
+      }
+    }
+  }
+  if (failure != ControlStatus::running) {
+    stop(feedback, failure);
+    refresh_snapshot(feedback);
+    return output_;
+  }
+  for (size_t i = 0; i < 4; ++i) {
+    last_steering_targets_[i] = reference.steering_angle[i];
+    previous_speeds_[i] = reference.wheel_speed[i];
+    holding_modules_[i] = reference.steering_rate[i] == 0.0;
+    output_.steering_position[i] = reference.steering_angle[i];
+    output_.drive_velocity[i] = reference.wheel_speed[i] / config_.wheel_radius[i];
+  }
+  output_.status = ControlStatus::running;
+  refresh_snapshot(feedback);
+  snapshot_.body_reference = {reference.velocity[0], reference.velocity[1], reference.velocity[2]};
+  snapshot_.body_acceleration = {
+    reference.acceleration[0], reference.acceleration[1], reference.acceleration[2]};
+  snapshot_.gated = snapshot_.waiting = false;
+  snapshot_.translation_branch = -1;
+  for (size_t i = 0; i < 4; ++i) {
+    auto & module = snapshot_.modules[i];
+    module.steering_target = module.steering_reference = reference.steering_angle[i];
+    module.steering_rate = reference.steering_rate[i];
+    module.steering_acceleration = reference.steering_acceleration[i];
+    module.steering_error = reference.steering_angle[i] - feedback[i].steering_position;
+    module.wheel_target = module.wheel_reference = reference.wheel_speed[i];
+    module.reversed = reference.wheel_speed[i] < 0.0;
+  }
+  return output_;
+}
+
 ControlOutput ControlCore::update_command(
   const ModuleFeedbackArray & feedback, ChassisSpeeds command, bool command_fresh, double dt)
 {
@@ -600,5 +666,51 @@ ControlOutput ControlCore::update_command(
                      ? ControlStatus::alignment_gated
                      : ControlStatus::running;
   return output_;
+}
+
+coordinated::Geometry coordinated_geometry(const CoreConfig & config)
+{
+  coordinated::Geometry geometry;
+  geometry.locations = config.locations;
+  for (std::size_t i = 0; i < 4; ++i) {
+    geometry.steering[i] = {config.steering_min[i], config.steering_max[i],
+      config.steering_limit_margin[i], config.steering_limit_tolerance[i]};
+  }
+  return geometry;
+}
+
+coordinated::Limits coordinated_limits(const CoreConfig & config)
+{
+  coordinated::Limits limits;
+  limits.linear_speed = config.max_linear_speed;
+  limits.angular_speed = config.max_angular_speed;
+  limits.linear_acceleration = config.max_linear_acceleration;
+  limits.angular_acceleration = config.max_angular_acceleration;
+  limits.equivalent_jerk = config.max_body_jerk;
+  limits.linear_deceleration = config.max_linear_deceleration;
+  limits.braking_jerk = config.max_braking_jerk;
+  limits.centripetal_acceleration = config.max_centripetal_acceleration;
+  for (auto & module : limits.modules) {
+    module = {config.setpoint.maximum_steering_slew_radps,
+      config.setpoint.maximum_steering_acceleration_radps2,
+      config.setpoint.maximum_steering_jerk_radps3, config.max_wheel_speed,
+      config.max_wheel_acceleration, config.max_steering_braking_acceleration,
+      config.max_steering_braking_jerk};
+  }
+  return limits;
+}
+
+bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept
+{
+  if (!positive(config.max_wheel_jerk)) {return false;}
+  const double jerk = std::sqrt(2.0) * std::max(config.max_body_jerk, config.max_braking_jerk);
+  for (const auto & location : config.locations) {
+    const double acceleration =
+      std::max(config.max_linear_acceleration, config.max_linear_deceleration) +
+      std::hypot(location.x, location.y) * config.max_angular_acceleration;
+    const double bound = jerk + acceleration * config.setpoint.maximum_steering_slew_radps;
+    if (!std::isfinite(bound) || bound > config.max_wheel_jerk) {return false;}
+  }
+  return true;
 }
 }  // namespace ctrl_swerve
