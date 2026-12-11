@@ -18,6 +18,7 @@ readonly ec_master_run_on_cpu_line="options ec_master run_on_cpu=14"
 readonly igh_patch="${repository_root}/patches/igh/0001-preserve-verified-pdo-config.patch"
 readonly igh_dc_patch="${repository_root}/patches/igh/0002-dc-offset-use-sent-application-time.patch"
 readonly igh_preop_patch="${repository_root}/patches/igh/0003-preop-only-coe.patch"
+readonly igh_dc_trigger_patch="${repository_root}/patches/igh/0004-dc-offset-trigger-100us.patch"
 readonly igh_metadata="/usr/local/share/rt-control/dependency-versions.env"
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -37,11 +38,12 @@ grep -Fxq "IGH_VERSION=${IGH_VERSION}" "${igh_metadata}" ||
   fail "installed IgH version does not match versions.env"
 grep -Fxq "IGH_COMMIT=${IGH_COMMIT}" "${igh_metadata}" ||
   fail "installed IgH commit does not match versions.env"
-grep -Fxq "IGH_PATCHES=0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch" "${igh_metadata}" ||
+grep -Fxq "IGH_PATCHES=0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch 0004-dc-offset-trigger-100us.patch" "${igh_metadata}" ||
   fail "installed IgH master was not built with the approved patch set"
 grep -Fxq 'IGH_HRTIMER=1' "${igh_metadata}" ||
   fail "IgH requires --enable-hrtimer before FIFO scheduling"
 [[ -r "${igh_preop_patch}" ]] || fail "missing IgH PREOP CoE policy patch"
+[[ -r "${igh_dc_trigger_patch}" ]] || fail "missing IgH DC offset trigger patch"
 
 # "0-7,9,16-27" -> "0 1 2 3 4 5 6 7 9 16 ... 27"
 expand_cpu_list() {

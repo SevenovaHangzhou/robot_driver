@@ -11,7 +11,7 @@ class InitialOffsetTriggerTest(unittest.TestCase):
     def test_recorded_submillisecond_offsets_and_boundary_cases(self):
         source_path = os.environ.get("IGH_TRIGGER_SOURCE")
         if not source_path:
-            self.skipTest("set IGH_TRIGGER_SOURCE to the experimental master/fsm_master.c")
+            self.skipTest("set IGH_TRIGGER_SOURCE to master/fsm_master.c with patch 0004 applied")
         source = Path(source_path).read_text()
         threshold = re.search(r"^#define EC_SYSTEM_TIME_TOLERANCE_NS\s+(\d+)\s*$", source, re.MULTILINE)
         self.assertIsNotNone(threshold)

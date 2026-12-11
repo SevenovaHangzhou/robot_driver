@@ -54,6 +54,7 @@ COPY patches/igh/0001-preserve-verified-pdo-config.patch \
 COPY patches/igh/0002-dc-offset-use-sent-application-time.patch \
   /tmp/0002-dc-offset-use-sent-application-time.patch
 COPY patches/igh/0003-preop-only-coe.patch /tmp/0003-preop-only-coe.patch
+COPY patches/igh/0004-dc-offset-trigger-100us.patch /tmp/0004-dc-offset-trigger-100us.patch
 RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
     && git init ethercat \
     && cd ethercat \
@@ -67,17 +68,20 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
     && git apply /tmp/0002-dc-offset-use-sent-application-time.patch \
     && git apply --check /tmp/0003-preop-only-coe.patch \
     && git apply /tmp/0003-preop-only-coe.patch \
+    && git apply --check /tmp/0004-dc-offset-trigger-100us.patch \
+    && git apply /tmp/0004-dc-offset-trigger-100us.patch \
     && ./bootstrap \
     && ./configure --prefix=/usr/local/etherlab --disable-kernel \
     && make -j"$(nproc)" \
     && make install \
     && install -d /usr/local/share/rt-control \
     && printf 'IGH_VERSION=%s\nIGH_COMMIT=%s\nIGH_PATCHES=%s\n' \
-      "${IGH_VERSION}" "${IGH_COMMIT}" "0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch" \
+      "${IGH_VERSION}" "${IGH_COMMIT}" "0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch 0004-dc-offset-trigger-100us.patch" \
       > /usr/local/share/rt-control/dependency-versions.env \
     && ldconfig \
     && rm -rf /tmp/ethercat \
-    && rm -f /tmp/0001-preserve-verified-pdo-config.patch /tmp/0002-dc-offset-use-sent-application-time.patch /tmp/0003-preop-only-coe.patch
+    && rm -f /tmp/0001-preserve-verified-pdo-config.patch /tmp/0002-dc-offset-use-sent-application-time.patch \
+      /tmp/0003-preop-only-coe.patch /tmp/0004-dc-offset-trigger-100us.patch
 
 ENV PATH="/usr/local/etherlab/bin:${PATH}"
 ENV LD_LIBRARY_PATH="/usr/local/etherlab/lib"
