@@ -36,7 +36,7 @@ spec:
     direction: 1
   - can_id: 1
     master_id: 17
-    velocity_limit: 0.2
+    velocity_limit: 0.3
     acceleration_krad_s2: 2.0
     deceleration_krad_s2: -2.0
     maximum_speed_rad_s: 600.0
