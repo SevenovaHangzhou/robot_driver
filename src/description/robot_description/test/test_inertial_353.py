@@ -23,7 +23,8 @@ def test_source_mass_com_and_central_tensor_in_footprint():
     assert len(reviewed) == 13
     home = yaml.safe_load((ROOT/'config/poses/home.yaml').read_text())['positions']
     for q in ({}, home, {**home, 'updown':-.6,'left_joint4':-1.1,'right_joint3':-.65,'H1_joint':.4,'H2_joint':-.15}):
-        a,b = frames(src,q),frames(new,q)
+        # The model lift zero is 20 mm below the 3.5.3 source (ELECTRI-269).
+        a,b = frames(src,{**q,'updown':q.get('updown',0.)-.02}),frames(new,q)
         count = 0
         for link in src.findall('link'):
             old = link.find('inertial')
