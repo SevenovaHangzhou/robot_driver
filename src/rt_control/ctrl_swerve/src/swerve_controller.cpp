@@ -165,6 +165,10 @@ CallbackReturn SwerveController::on_init()
           result.reason = name + " must be in (0, " + std::to_string(limit) + "] rad";
         }
       }
+      if (result.successful) {
+        result.reason = stage_steering_motion(parameters);
+        result.successful = result.reason.empty();
+      }
       return result;
     });
   return CallbackReturn::SUCCESS;
@@ -353,6 +357,13 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     commands_.assign(command_names_.size(), nullptr);
     states_.assign(state_names_.size(), nullptr);
     core_ = std::move(candidate);
+    {
+      std::lock_guard<std::mutex> lock(staging_mutex_);
+      staged_config_ = config_;
+      staged_core_.reset();
+      retired_core_.reset();
+      staging_configured_ = true;
+    }
     odometry_publisher_ = get_node()->create_publisher<nav_msgs::msg::Odometry>(
       "/rt/base/odom", robot_interfaces_qos::fast_state());
     realtime_odometry_ =
@@ -360,8 +371,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
         odometry_publisher_);
     realtime_odometry_->msg_.header.frame_id = "odom";
     realtime_odometry_->msg_.child_frame_id = "base_footprint";
-    command_subscription_.reset();
-    imu_subscription_.reset();
+    create_subscriptions();
     diagnostic_publisher_ = get_node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "~/diagnostics", robot_interfaces_qos::diagnostic());
     // Latched, reliable: enable_manager subscribes and performs the ordered disable.
@@ -378,6 +388,11 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     navigation_feedback_ = std::make_unique<NavigationFeedback>(get_node());
   } catch (const std::exception & error) {
     core_.reset();
+    {
+      std::lock_guard<std::mutex> lock(staging_mutex_);
+      staging_configured_ = false;
+      staged_core_.reset();
+    }
     RCLCPP_ERROR(get_node()->get_logger(), "Swerve configuration rejected: %s", error.what());
     return CallbackReturn::ERROR;
   }
@@ -392,67 +407,6 @@ controller_interface::InterfaceConfiguration SwerveController::command_interface
 controller_interface::InterfaceConfiguration SwerveController::state_interface_configuration() const
 {
   return {controller_interface::interface_configuration_type::INDIVIDUAL, state_names_};
-}
-
-bool SwerveController::apply_steering_motion_parameters()
-{
-  const double slew = get_node()->get_parameter("max_steering_slew").as_double();
-  const double acceleration = get_node()->get_parameter("max_steering_acceleration").as_double();
-  const double jerk = get_node()->get_parameter("max_steering_jerk").as_double();
-  // Each drive mode has its own operator-tunable gate; the mode itself is fixed at configure.
-  const double alignment =
-    get_node()
-      ->get_parameter(align_first_ ? "align_first_threshold" : "alignment_threshold")
-      .as_double();
-  const double release = align_first_ ? get_node()->get_parameter("align_first_release").as_double()
-                                      : std::numeric_limits<double>::quiet_NaN();
-  const bool same_release =
-    release == config_.setpoint.alignment_release_rad ||
-    (std::isnan(release) && std::isnan(config_.setpoint.alignment_release_rad));
-  if (
-    slew == config_.setpoint.maximum_steering_slew_radps &&
-    acceleration == config_.setpoint.maximum_steering_acceleration_radps2 &&
-    jerk == config_.setpoint.maximum_steering_jerk_radps3 &&
-    alignment == config_.setpoint.alignment_threshold_rad && same_release) {
-    return true;
-  }
-  if (!(alignment > 0.0 && alignment <= M_PI / 2.0)) {
-    return false;
-  }
-  if (align_first_ && !(release > 0.0 && release <= alignment)) {
-    RCLCPP_ERROR(get_node()->get_logger(), "align_first_release must be in (0, threshold]");
-    return false;
-  }
-  if (!(jerk > 0.0 && jerk <= get_node()->get_parameter("max_steering_jerk_limit").as_double())) {
-    return false;
-  }
-  if (
-    !(slew > 0.0 && slew <= get_node()->get_parameter("max_steering_slew_limit").as_double()) ||
-    !(acceleration > 0.0 &&
-      acceleration <= get_node()->get_parameter("max_steering_acceleration_limit").as_double())) {
-    return false;
-  }
-  auto config = config_;
-  config.setpoint.maximum_steering_slew_radps = slew;
-  config.setpoint.maximum_steering_acceleration_radps2 = acceleration;
-  config.setpoint.maximum_steering_jerk_radps3 = jerk;
-  config.setpoint.alignment_threshold_rad = alignment;
-  config.setpoint.alignment_release_rad = release;
-  try {
-    auto candidate = std::make_unique<ControlCore>(config);
-    core_ = std::move(candidate);
-    config_ = config;
-  } catch (const std::exception & error) {
-    RCLCPP_ERROR(get_node()->get_logger(), "steering motion parameters rejected: %s", error.what());
-    return false;
-  }
-  RCLCPP_INFO(
-    get_node()->get_logger(),
-    "steering motion: slew %.1f deg/s, acceleration %.1f deg/s^2, jerk %.1f deg/s^3, "
-    "alignment gate %.1f deg, release %.1f deg",
-    slew * 180.0 / M_PI, acceleration * 180.0 / M_PI, jerk * 180.0 / M_PI, alignment * 180.0 / M_PI,
-    (align_first_ ? release : alignment) * 180.0 / M_PI);
-  return true;
 }
 
 CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
@@ -490,10 +444,15 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     return CallbackReturn::ERROR;
   }
   last_steering_commands_.fill(std::numeric_limits<double>::quiet_NaN());
-  if (!apply_steering_motion_parameters()) {
-    std::fill(commands_.begin(), commands_.end(), nullptr);
-    std::fill(states_.begin(), states_.end(), nullptr);
-    return CallbackReturn::ERROR;
+  {
+    // Steering motion changed while disabled: adopt the core built in the parameter callback.
+    // The replaced core is released by the next staging or cleanup, outside the RT thread.
+    std::lock_guard<std::mutex> lock(staging_mutex_);
+    if (staged_core_) {
+      retired_core_ = std::move(core_);
+      core_ = std::move(staged_core_);
+      config_ = staged_config_;
+    }
   }
   const auto feedback = read_feedback();
   if (!core_->activate(feedback)) {
@@ -504,27 +463,11 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
   }
   try {
     ++generation_;
-    // Fresh subscriptions plus generation tags exclude queued callbacks from old activations.
-    command_subscription_ = get_node()->create_subscription<geometry_msgs::msg::Twist>(
-      "/rt/base/cmd_vel", robot_interfaces_qos::control(),
-      [this, generation = generation_](geometry_msgs::msg::Twist::ConstSharedPtr message) {
-        accept_command(*message, generation);
-      });
-    rotation_subscription_ = get_node()->create_subscription<std_msgs::msg::Bool>(
-      "/rt/base/terminal_rotation_request", robot_interfaces_qos::control(),
-      [this, generation = generation_](std_msgs::msg::Bool::ConstSharedPtr message) {
-        std::lock_guard<std::mutex> lock(lifecycle_mutex_);
-        if (active_.load() && generation == generation_) {
-          rotation_buffer_.writeFromNonRT({steady_now(), generation, message->data});
-        }
-      });
-    if (imu_enabled_) {
-      imu_subscription_ = get_node()->create_subscription<sensor_msgs::msg::Imu>(
-        "~/imu", robot_interfaces_qos::fast_state(),
-        [this, generation = generation_](sensor_msgs::msg::Imu::ConstSharedPtr message) {
-          accept_imu(*message, generation);
-        });
-    }
+    // Subscriptions live from configure to cleanup; samples received before this activation
+    // (queued from an old activation or while disabled) are rejected by reception time.
+    accept_after_system_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::system_clock::now().time_since_epoch())
+                                .count();
     block_before_ns_ = steady_now();
     command_buffer_.writeFromNonRT(Command{});
     imu_buffer_.writeFromNonRT(ImuSample{});
@@ -545,9 +488,6 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     core_->deactivate();
     std::fill(commands_.begin(), commands_.end(), nullptr);
     std::fill(states_.begin(), states_.end(), nullptr);
-    command_subscription_.reset();
-    imu_subscription_.reset();
-    rotation_subscription_.reset();
     RCLCPP_ERROR(get_node()->get_logger(), "Swerve activation failed: %s", error.what());
     return CallbackReturn::ERROR;
   }
@@ -634,9 +574,6 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
   std::lock_guard<std::mutex> guard(lifecycle_mutex_);
   active_.store(false);
   ready_.store(false);
-  command_subscription_.reset();
-  imu_subscription_.reset();
-  rotation_subscription_.reset();
   rotation_buffer_.writeFromNonRT(RotationRequest{});
   reset_steering_observations();
   stop_outputs();
@@ -671,6 +608,10 @@ CallbackReturn SwerveController::on_cleanup(const rclcpp_lifecycle::State & stat
   realtime_odometry_.reset();
   odometry_publisher_.reset();
   core_.reset();
+  std::lock_guard<std::mutex> lock(staging_mutex_);
+  staging_configured_ = false;
+  staged_core_.reset();
+  retired_core_.reset();
   return CallbackReturn::SUCCESS;
 }
 CallbackReturn SwerveController::on_error(const rclcpp_lifecycle::State & state)
@@ -678,27 +619,11 @@ CallbackReturn SwerveController::on_error(const rclcpp_lifecycle::State & state)
   return on_cleanup(state);
 }
 
-void SwerveController::accept_command(
-  const geometry_msgs::msg::Twist & message, uint64_t generation)
+void SwerveController::accept_imu(
+  const sensor_msgs::msg::Imu & message, int64_t received_system_ns)
 {
   std::lock_guard<std::mutex> guard(lifecycle_mutex_);
-  if (!active_.load() || !ready_.load() || generation != generation_) {
-    return;
-  }
-  Command command{
-    {message.linear.x, message.linear.y, message.angular.z},
-    steady_now(),
-    generation_,
-    std::isfinite(message.linear.x) && std::isfinite(message.linear.y) &&
-      std::isfinite(message.angular.z) && message.linear.z == 0.0 && message.angular.x == 0.0 &&
-      message.angular.y == 0.0};
-  command_buffer_.writeFromNonRT(command);
-}
-
-void SwerveController::accept_imu(const sensor_msgs::msg::Imu & message, uint64_t generation)
-{
-  std::lock_guard<std::mutex> guard(lifecycle_mutex_);
-  if (!active_.load() || generation != generation_) {
+  if (!active_.load() || received_system_ns <= accept_after_system_ns_) {
     return;
   }
   ImuSample sample{{}, steady_now(), generation_, false};
