@@ -136,6 +136,14 @@ def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(shares,
     parameters = yaml.safe_load(real.files[bms["config_file"]])["/**"]["ros__parameters"]
     assert (parameters["can_interface"], parameters["can_bitrate"]) == ("can0", 250000)
     assert parameters["automatic_discharge_control"] is False
+    for name, bus, side in (("bms_can0", "can0", "left"), ("bms_can1", "can1", "right")):
+        entry = next(p for p in real.lifecycle["optional_peripherals"] if p["name"] == name)
+        params = yaml.safe_load(real.files[entry["config_file"]])["/**"]["ros__parameters"]
+        assert params["single_pack_per_bus"] is True
+        assert params["can_interface"] == bus
+        assert params["battery_state_topic"] == f"/rt/battery/{side}/state"
+        assert (params["primary_bms_address"], params["secondary_bms_address"]) == (1, 2)
+        assert params["automatic_discharge_control"] is False
     assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
 
 

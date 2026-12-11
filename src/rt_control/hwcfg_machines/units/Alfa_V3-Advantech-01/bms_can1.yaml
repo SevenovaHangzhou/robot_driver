@@ -16,7 +16,8 @@
     publish_period_s: 1.0
     frame_timeout_s: 3.0
     automatic_discharge_control: false
-    # The right pack answers at address 1 on its own can1 bus (observed 2026-12-09).
+    # A replaceable pack may use address 1 or 2; can1 always identifies the right slot.
+    single_pack_per_bus: true
     battery_state_topic: /rt/battery/right/state
     battery_diagnostics_topic: /rt/battery/right/diagnostics
     secondary_battery_state_topic: /rt/battery/can1_secondary/state
