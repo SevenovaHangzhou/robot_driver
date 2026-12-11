@@ -8,6 +8,31 @@
 #include <stdexcept>
 #include <thread>
 
+TEST(BmsNodeTest, SinglePackModeUsesOnlyTheSlotTopics)
+{
+  auto context = std::make_shared<rclcpp::Context>();
+  context->init(0, nullptr);
+  rclcpp::NodeOptions options;
+  options.context(context).parameter_overrides({
+    {"can_interface", "bms_missing"},
+    {"single_pack_per_bus", true},
+    {"battery_state_topic", "/slot/state"},
+    {"battery_diagnostics_topic", "/slot/diagnostics"},
+    {"secondary_battery_state_topic", "/unused/state"},
+    {"secondary_battery_diagnostics_topic", "/unused/diagnostics"},
+  });
+  auto node = periph_bms::make_node(options);
+  EXPECT_EQ(node->get_publishers_info_by_topic("/slot/state").size(), 1U);
+  EXPECT_EQ(node->get_publishers_info_by_topic("/slot/diagnostics").size(), 1U);
+  EXPECT_TRUE(node->get_publishers_info_by_topic("/unused/state").empty());
+  EXPECT_TRUE(node->get_publishers_info_by_topic("/unused/diagnostics").empty());
+  node.reset();
+  options.parameter_overrides(
+    {{"single_pack_per_bus", true}, {"automatic_discharge_control", true}});
+  EXPECT_THROW(static_cast<void>(periph_bms::make_node(options)), std::invalid_argument);
+  context->shutdown("test complete");
+}
+
 TEST(BmsNodeTest, MissingConfiguredCanInterfaceStopsCleanly)
 {
   auto context = std::make_shared<rclcpp::Context>();

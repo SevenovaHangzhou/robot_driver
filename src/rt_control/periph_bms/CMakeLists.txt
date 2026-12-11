@@ -82,6 +82,10 @@ ament_export_dependencies(rclcpp robot_interfaces_qos sensor_msgs std_msgs)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
 
+  ament_add_gtest(test_bus_pack_selection test/test_bus_pack_selection.cpp)
+  target_compile_features(test_bus_pack_selection PRIVATE cxx_std_17)
+  target_link_libraries(test_bus_pack_selection bms_protocol)
+
   ament_add_gtest(test_bms_protocol test/test_bms_protocol.cpp)
   target_compile_features(test_bms_protocol PRIVATE cxx_std_17)
   target_link_libraries(test_bms_protocol bms_protocol)

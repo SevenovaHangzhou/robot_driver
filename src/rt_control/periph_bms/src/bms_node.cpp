@@ -1,3 +1,4 @@
+#include "periph_bms/bus_pack_selection.hpp"
 #include "periph_bms/node.hpp"
 
 #include "periph_bms/protocol/can_transport.hpp"
@@ -65,6 +66,10 @@ public:
       throw std::invalid_argument{"only Golden Phoenix V1.1 at 250 kbit/s is supported"};
     }
     automatic_discharge_control_ = declare_parameter<bool>("automatic_discharge_control", false);
+    single_pack_per_bus_ = declare_parameter<bool>("single_pack_per_bus", false);
+    if (single_pack_per_bus_ && automatic_discharge_control_) {
+      throw std::invalid_argument{"single_pack_per_bus requires automatic_discharge_control=false"};
+    }
     primary_address_ = address_parameter("primary_bms_address", kDefaultBmsAddress);
     secondary_address_ = address_parameter("secondary_bms_address", kSecondaryBmsAddress);
     host_address_ = address_parameter("host_address", kDefaultHostAddress);
@@ -159,12 +164,14 @@ public:
 
     primary_publisher_ =
       create_publisher<sensor_msgs::msg::BatteryState>(topic, robot_interfaces_qos::state());
-    secondary_publisher_ = create_publisher<sensor_msgs::msg::BatteryState>(
-      secondary_topic, robot_interfaces_qos::state());
+    if (!single_pack_per_bus_) {
+      secondary_publisher_ = create_publisher<sensor_msgs::msg::BatteryState>(
+        secondary_topic, robot_interfaces_qos::state());
+      secondary_diagnostics_publisher_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
+        secondary_diagnostics_topic, robot_interfaces_qos::diagnostic());
+    }
     diagnostics_publisher_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       diagnostics_topic, robot_interfaces_qos::diagnostic());
-    secondary_diagnostics_publisher_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
-      secondary_diagnostics_topic, robot_interfaces_qos::diagnostic());
     if (automatic_discharge_control_) {
       relay_command_publisher_ = create_publisher<std_msgs::msg::Bool>(relay_command_topic, 10);
       loads_stop_publisher_ = create_publisher<std_msgs::msg::Bool>(loads_stop_topic, 10);
@@ -678,13 +685,52 @@ private:
       secondary = secondary_;
     }
     const double stamp = monotonic_seconds();
+    if (single_pack_per_bus_) {
+      const auto selected = select_bus_pack(primary, secondary, stamp, frame_timeout_s_);
+      if (selected == BusPackSelection::kPrimary) {
+        publish_pack(primary, primary_address_, primary_publisher_, diagnostics_publisher_, stamp);
+      } else if (selected == BusPackSelection::kSecondary) {
+        publish_pack(
+          secondary, secondary_address_, primary_publisher_, diagnostics_publisher_, stamp);
+      } else {
+        publish_unselected_bus(selected == BusPackSelection::kAmbiguous);
+      }
+      return;
+    }
     publish_pack(primary, primary_address_, primary_publisher_, diagnostics_publisher_, stamp);
     publish_pack(
       secondary, secondary_address_, secondary_publisher_, secondary_diagnostics_publisher_, stamp);
   }
 
+  void publish_unselected_bus(bool ambiguous)
+  {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    sensor_msgs::msg::BatteryState message;
+    message.header.stamp = now();
+    message.header.frame_id = can_interface_;
+    message.present = false;
+    message.voltage = message.current = message.percentage = message.temperature = nan;
+    message.charge = message.capacity = message.design_capacity = nan;
+    primary_publisher_->publish(message);
+
+    diagnostic_msgs::msg::DiagnosticArray array;
+    array.header = message.header;
+    diagnostic_msgs::msg::DiagnosticStatus status;
+    status.name = "periph_bms/" + can_interface_ + "/pack";
+    status.hardware_id = can_interface_;
+    status.level = ambiguous ? diagnostic_msgs::msg::DiagnosticStatus::ERROR
+                             : diagnostic_msgs::msg::DiagnosticStatus::STALE;
+    status.message = ambiguous ? "multiple BMS addresses responding on single-pack bus"
+                               : "no fresh BMS total-status response on bus";
+    status.values.push_back(key_value("primary_address", std::to_string(primary_address_)));
+    status.values.push_back(key_value("secondary_address", std::to_string(secondary_address_)));
+    array.status.push_back(status);
+    diagnostics_publisher_->publish(array);
+  }
+
   std::string can_interface_;
   std::string expected_adapter_serial_;
+  bool single_pack_per_bus_{false};
   bool automatic_discharge_control_{false};
   std::uint8_t primary_address_{kDefaultBmsAddress};
   std::uint8_t secondary_address_{kSecondaryBmsAddress};
