@@ -14,3 +14,8 @@
     publish_period_s: 1.0
     frame_timeout_s: 3.0
     automatic_discharge_control: false
+    # Only the left pack is on can0 (address 1); keep the unused address-2 poll off the right topic.
+    battery_state_topic: /rt/battery/left/state
+    battery_diagnostics_topic: /rt/battery/left/diagnostics
+    secondary_battery_state_topic: /rt/battery/can0_secondary/state
+    secondary_battery_diagnostics_topic: /rt/battery/can0_secondary/diagnostics

@@ -169,7 +169,7 @@ def test_release_records_at_one_kilohertz_and_drives_align_first(shares, tmp_pat
     assert real.lifecycle["recorder_controllers"] == ["runtime_log_recorder"]
     assert real.controllers["runtime_log_recorder"]["ros__parameters"]["slots"] == 2000
     names = [p["name"] for p in real.lifecycle["optional_peripherals"]]
-    assert names == ["bms_can0", "plc_io_modbus"]  # the chassis IMU was removed (2026-11-25)
+    assert names == ["bms_can0", "lpms_nav3", "bms_can1", "ultrasonic", "plc_io_modbus"]
     swerve = real.controllers["swerve_controller"]["ros__parameters"]
     assert swerve["drive_mode"] == "align_first"
     assert swerve["align_first_release"] == pytest.approx(0.017453292519943295)
