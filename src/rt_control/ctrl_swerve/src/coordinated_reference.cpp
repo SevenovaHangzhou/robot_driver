@@ -647,7 +647,7 @@ BuildResult generate_common_reference(
   return {BuildStatus::ready, reference};
 }
 
-BuildStatus admit_polynomial_reference(
+BuildStatus prepare_polynomial_reference(
   const Geometry & geometry, const PolynomialSegment & segment,
   const Limits & limits, Reference & output) noexcept
 {
@@ -714,24 +714,6 @@ BuildStatus admit_polynomial_reference(
     {
       return BuildStatus::needs_reorientation;
     }
-  }
-  if (!bound_reference(reference, 0.0, segment.duration_s, reference.envelope)) {
-    return BuildStatus::unresolved_bounds;
-  }
-  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
-    const auto & angle = geometry.steering[i];
-    const auto & bound = reference.envelope.modules[i];
-    if (bound.minimum_angle < angle.minimum_rad + angle.margin_rad ||
-      bound.maximum_angle > angle.maximum_rad - angle.margin_rad)
-    {
-      return BuildStatus::steering_limit;
-    }
-  }
-  if (!track_admitted(reference.envelope, limits)) {
-    return BuildStatus::dynamic_limit;
-  }
-  if (!conservative_stop_duration(reference.envelope, limits)) {
-    return BuildStatus::outside_stop_domain;
   }
   output = reference;
   return BuildStatus::ready;

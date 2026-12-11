@@ -139,8 +139,61 @@ bool assemble_trajectory(
   return true;
 }
 
-BuildStatus admit_trajectory(
+BuildStatus check_reference_bounds(
+  const Geometry & geometry, const ReferenceBounds & bounds, const Limits & limits) noexcept
+{
+  const auto finite = [](const auto & values) {
+    return std::all_of(values.begin(), values.end(), [](double value) {
+      return std::isfinite(value);
+    });
+  };
+  if (!finite(bounds.planar) || !finite(bounds.angular) || !finite(bounds.equivalent) ||
+    !std::isfinite(bounds.centripetal))
+  {
+    return BuildStatus::invalid_input;
+  }
+  for (const auto & module : bounds.modules) {
+    if (!std::isfinite(module.minimum_angle) || !std::isfinite(module.maximum_angle) ||
+      !finite(module.steering_derivatives) || !finite(module.wheel_derivatives))
+    {
+      return BuildStatus::invalid_input;
+    }
+  }
+  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+    const auto & angle = geometry.steering[i];
+    const auto & bound = bounds.modules[i];
+    if (bound.minimum_angle < angle.minimum_rad + angle.margin_rad ||
+      bound.maximum_angle > angle.maximum_rad - angle.margin_rad)
+    {
+      return BuildStatus::steering_limit;
+    }
+  }
+  if (!track_admitted(bounds, limits)) {return BuildStatus::dynamic_limit;}
+  if (!conservative_stop_duration(bounds, limits)) {return BuildStatus::outside_stop_domain;}
+  return BuildStatus::ready;
+}
+
+BuildStatus admit_polynomial_reference(
+  const Geometry & geometry, const PolynomialSegment & segment,
+  const Limits & limits, Reference & output) noexcept
+{
+  Reference reference{};
+  const auto prepared = prepare_polynomial_reference(geometry, segment, limits, reference);
+  if (prepared != BuildStatus::ready) {return prepared;}
+  if (!bound_reference(reference, 0.0, segment.duration_s, reference.envelope)) {
+    return BuildStatus::unresolved_bounds;
+  }
+  const auto checked = check_reference_bounds(geometry, reference.envelope, limits);
+  if (checked != BuildStatus::ready) {return checked;}
+  output = reference;
+  return BuildStatus::ready;
+}
+
+namespace
+{
+BuildStatus admit_trajectory_impl(
   const Geometry & geometry, const TrajectoryRequest & request,
+  const std::array<ReferenceBounds, kMaximumTrajectorySegments> * bounds,
   const Limits & limits, Trajectory & output) noexcept
 {
   if (request.count == 0U || request.count > kMaximumTrajectorySegments ||
@@ -150,8 +203,15 @@ BuildStatus admit_trajectory(
   }
   std::array<Reference, kMaximumTrajectorySegments> segments{};
   for (std::size_t i = 0; i < request.count; ++i) {
-    const auto status = admit_polynomial_reference(geometry, request.segments[i], limits, segments[i]);
+    auto status = bounds ?
+      prepare_polynomial_reference(geometry, request.segments[i], limits, segments[i]) :
+      admit_polynomial_reference(geometry, request.segments[i], limits, segments[i]);
     if (status != BuildStatus::ready) {return status;}
+    if (bounds) {
+      segments[i].envelope = (*bounds)[i];
+      status = check_reference_bounds(geometry, segments[i].envelope, limits);
+      if (status != BuildStatus::ready) {return status;}
+    }
     if (i != 0U) {
       ReferenceJet initial{};
       if (!evaluate_reference(segments[i], 0.0, initial)) {return BuildStatus::unresolved_bounds;}
@@ -172,6 +232,23 @@ BuildStatus admit_trajectory(
   }
   output = result;
   return BuildStatus::ready;
+}
+
+}  // namespace
+
+BuildStatus admit_trajectory(
+  const Geometry & geometry, const TrajectoryRequest & request,
+  const Limits & limits, Trajectory & output) noexcept
+{
+  return admit_trajectory_impl(geometry, request, nullptr, limits, output);
+}
+
+BuildStatus admit_trajectory_with_bounds(
+  const Geometry & geometry, const TrajectoryRequest & request,
+  const std::array<ReferenceBounds, kMaximumTrajectorySegments> & bounds,
+  const Limits & limits, Trajectory & output) noexcept
+{
+  return admit_trajectory_impl(geometry, request, &bounds, limits, output);
 }
 
 bool evaluate_trajectory(
