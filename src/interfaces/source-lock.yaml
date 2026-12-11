@@ -1,10 +1,11 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# Rolling 15 axes and STOP_POSITION_GUARD on top of the 15-axis FJT contract (robot_interfaces #34).
-commit: c21d407544d04907224fdad19b2c7b980a12b2f3
+# Swerve P0 bounds and limits_version; retains Rolling 15 axes (ELECTRI-281).
+commit: caf474c0d28135ae94b54720276f5e4860fe9c52
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:
   - robot_rt_control_interfaces
   - robot_system_interfaces
+  - robot_navigation_interfaces
   - robot_interfaces_qos

@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Rolling 15 axes + STOP_POSITION_GUARD, robot_interfaces #34.
-    version: c21d407544d04907224fdad19b2c7b980a12b2f3
+    # Swerve P0 bounds and limits_version; retains Rolling 15 axes (ELECTRI-281).
+    version: caf474c0d28135ae94b54720276f5e4860fe9c52
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git
