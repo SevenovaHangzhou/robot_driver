@@ -6,6 +6,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 
 find_package(ament_cmake REQUIRED)
 find_package(ruckig REQUIRED)
+find_package(infra_triple_buffer REQUIRED)
 set(dependencies controller_interface hardware_interface diagnostic_msgs diagnostic_updater geometry_msgs
   nav_msgs sensor_msgs std_msgs pluginlib rclcpp realtime_tools robot_interfaces_qos
   hw_semantic_components)
@@ -18,8 +19,8 @@ add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
   src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
   src/coordinated_reference.cpp src/coordinated_stop.cpp
-  src/coordinated_trajectory.cpp src/twist_governor.cpp)
-target_link_libraries(swerve_math PUBLIC ruckig::ruckig)
+  src/coordinated_trajectory.cpp src/twist_governor.cpp src/chassis_trajectory_executor.cpp)
+target_link_libraries(swerve_math PUBLIC ruckig::ruckig infra_triple_buffer::infra_triple_buffer)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/swerve_controller_inputs.cpp src/navigation_feedback.cpp
   src/steering_velocity_observer.cpp)
 target_link_libraries(swerve_controller PUBLIC swerve_math)
@@ -44,13 +45,13 @@ install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 install(FILES LICENSE NOTICE.md README.md DESTINATION share/${PROJECT_NAME})
 ament_export_targets(export_swerve_driver HAS_LIBRARY_TARGET)
-ament_export_dependencies(${dependencies} ruckig)
+ament_export_dependencies(${dependencies} ruckig infra_triple_buffer)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(controller_manager REQUIRED)
   foreach(test kinematics odometry odometry_covariance control_core
-    coordinated_reference coordinated_trajectory twist_governor)
+    coordinated_reference coordinated_trajectory twist_governor chassis_trajectory_executor)
     ament_add_gtest(test_${test} test/test_${test}.cpp)
     target_link_libraries(test_${test} swerve_math)
   endforeach()
