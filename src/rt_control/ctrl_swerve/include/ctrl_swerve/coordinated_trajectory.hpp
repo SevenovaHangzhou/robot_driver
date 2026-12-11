@@ -48,6 +48,18 @@ struct Trajectory
   std::array<ReferenceBounds, kMaximumTrajectorySegments> remaining{};
 };
 
+// Prepares coefficients and charts without computing or certifying an envelope.
+// Failure leaves output unchanged; a prepared reference is not yet admitted.
+[[nodiscard]] BuildStatus prepare_polynomial_reference(
+  const Geometry & geometry, const PolynomialSegment & segment,
+  const Limits & limits, Reference & output) noexcept;
+[[nodiscard]] BuildStatus check_reference_bounds(
+  const Geometry & geometry, const ReferenceBounds & bounds, const Limits & limits) noexcept;
+[[nodiscard]] BuildStatus admit_trajectory_with_bounds(
+  const Geometry & geometry, const TrajectoryRequest & request,
+  const std::array<ReferenceBounds, kMaximumTrajectorySegments> & bounds,
+  const Limits & limits, Trajectory & output) noexcept;
+
 // Worker only: fixed-budget interval admission. Every failure leaves output unchanged.
 // A polynomial Reference has duration_s == transition_s and an unfrozen terminal jet.
 [[nodiscard]] BuildStatus admit_polynomial_reference(

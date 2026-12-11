@@ -1,10 +1,16 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
+#include <random>
+#include <vector>
 
 #include "ctrl_swerve/coordinated_trajectory.hpp"
+#include "ctrl_swerve/twist_governor.hpp"
 
 namespace ctrl_swerve::coordinated
 {
@@ -438,5 +444,151 @@ TEST(CoordinatedTrajectory, AdmitsMaximumBoundedSegmentCountAndStationaryStop)
   ASSERT_TRUE(sample_trajectory_stop(trajectory, *stopping.stop, 0.0, sample));
   EXPECT_EQ(sample.velocity, BodyVector{});
 }
+void equivalence_requests(std::vector<TrajectoryRequest> & requests)
+{
+  std::mt19937 random(0x5070U);
+  const std::array<BodyVector, 5> directions{{
+    {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.7, 0.7, 0.0},
+    {0.0, 0.0, 1.0}, {1.0, 0.2, 0.3}}};
+  for (const auto & direction : directions) {
+    for (unsigned int trial = 0U; trial < 5U; ++trial) {
+      const double scale = 0.15 + static_cast<double>(random() % 1000U) / 10000.0;
+      auto target = direction;
+      for (auto & value : target) {value *= scale;}
+      TransitionPlan initial{};
+      ASSERT_EQ(plan_from_rest(geometry(), limits(), {}, target, GovernorOptions{}, initial),
+        TransitionStatus::ready);
+      TrajectoryRequest request{};
+      ASSERT_TRUE(export_request(geometry(), limits(), initial, 1.0, request));
+      requests.push_back(request);
+      // Replan while moving at the first plan's target, retaining its wheel headings.
+      for (auto & value : target) {value *= 1.2;}
+      TransitionPlan replacement{};
+      ASSERT_EQ(plan_from_plan(geometry(), limits(), initial, initial.time_to_target_s,
+        target, GovernorOptions{}, replacement), TransitionStatus::ready);
+      ASSERT_TRUE(export_request(geometry(), limits(), replacement, 1.0, request));
+      requests.push_back(request);
+    }
+  }
+}
+
+void expect_bounds_equal(const ReferenceBounds & left, const ReferenceBounds & right)
+{
+  EXPECT_EQ(left.planar, right.planar);
+  EXPECT_EQ(left.angular, right.angular);
+  EXPECT_EQ(left.equivalent, right.equivalent);
+  EXPECT_EQ(left.centripetal, right.centripetal);
+  for (std::size_t i = 0U; i < kSwerveModuleCount; ++i) {
+    EXPECT_EQ(left.modules[i].minimum_angle, right.modules[i].minimum_angle);
+    EXPECT_EQ(left.modules[i].maximum_angle, right.modules[i].maximum_angle);
+    EXPECT_EQ(left.modules[i].steering_derivatives, right.modules[i].steering_derivatives);
+    EXPECT_EQ(left.modules[i].wheel_derivatives, right.modules[i].wheel_derivatives);
+  }
+}
+
+void expect_samples_equal(const Sample & left, const Sample & right)
+{
+  EXPECT_EQ(left.velocity, right.velocity);
+  EXPECT_EQ(left.acceleration, right.acceleration);
+  EXPECT_EQ(left.jerk, right.jerk);
+  EXPECT_EQ(left.steering_angle, right.steering_angle);
+  EXPECT_EQ(left.steering_rate, right.steering_rate);
+  EXPECT_EQ(left.steering_acceleration, right.steering_acceleration);
+  EXPECT_EQ(left.steering_jerk, right.steering_jerk);
+  EXPECT_EQ(left.wheel_speed, right.wheel_speed);
+  EXPECT_EQ(left.wheel_acceleration, right.wheel_acceleration);
+}
+
+void admission_timing();
+
+TEST(CoordinatedTrajectory, ExternalBoundsExactlyReproduceFullAdmission)
+{
+  if (std::getenv("SWERVE_ADMISSION_TIMING")) {admission_timing();}
+  std::vector<TrajectoryRequest> requests;
+  equivalence_requests(requests);
+  ASSERT_EQ(requests.size(), 50U);
+  for (const auto & request : requests) {
+    Trajectory full{}, supplied{};
+    const auto original = admit_trajectory(geometry(), request, limits(), full);
+    ASSERT_EQ(original, BuildStatus::ready);
+    std::array<ReferenceBounds, kMaximumTrajectorySegments> bounds{};
+    for (std::size_t i = 0U; i < full.count; ++i) {bounds[i] = full.segments[i].envelope;}
+    ASSERT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, limits(), supplied), original);
+    EXPECT_EQ(full.count, supplied.count);
+    EXPECT_EQ(full.segment_end_s, supplied.segment_end_s);
+    EXPECT_EQ(full.duration_s, supplied.duration_s);
+    EXPECT_EQ(full.track_end_s, supplied.track_end_s);
+    expect_bounds_equal(full.envelope, supplied.envelope);
+    for (std::size_t i = 0U; i < kMaximumTrajectorySegments; ++i) {
+      expect_bounds_equal(full.remaining[i], supplied.remaining[i]);
+      expect_bounds_equal(full.segments[i].envelope, supplied.segments[i].envelope);
+    }
+    for (unsigned int i = 0U; i < 200U; ++i) {
+      const Phase phase{full.duration_s * (static_cast<double>(i) / 199.0)};
+      Sample first{}, second{};
+      ASSERT_TRUE(sample_trajectory(full, phase, first));
+      ASSERT_TRUE(sample_trajectory(supplied, phase, second));
+      expect_samples_equal(first, second);
+    }
+  }
+}
+
+TEST(CoordinatedTrajectory, ExternalBoundsAreCheckedAndFailurePreservesOutput)
+{
+  const auto request = curved_request();
+  Trajectory full{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, limits(), full), BuildStatus::ready);
+  const std::array<BuildStatus, 6> expected{{BuildStatus::dynamic_limit,
+    BuildStatus::steering_limit, BuildStatus::invalid_input, BuildStatus::outside_stop_domain,
+    BuildStatus::dynamic_limit, BuildStatus::dynamic_limit}};
+  for (std::size_t trial = 0U; trial < expected.size(); ++trial) {
+    std::array<ReferenceBounds, kMaximumTrajectorySegments> bounds{};
+    for (std::size_t i = 0U; i < full.count; ++i) {bounds[i] = full.segments[i].envelope;}
+    auto & module = bounds[0].modules[0];
+    if (trial == 0U) {module.steering_derivatives[0] = limits().modules[0].steering_speed * 2.0;}
+    if (trial == 1U) {module.maximum_angle = geometry().steering[0].maximum_rad + 1.0;}
+    if (trial == 2U) {bounds[0].equivalent[1] = std::numeric_limits<double>::quiet_NaN();}
+    if (trial == 3U) {module.steering_derivatives[2] = limits().modules[0].steering_braking_jerk;}
+    if (trial == 4U) {module.minimum_angle = module.maximum_angle + 0.01;}
+    if (trial == 5U) {bounds[0].planar[2] = -1.0;}
+    Trajectory output = full;
+    output.duration_s = 123.0;
+    EXPECT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, limits(), output),
+      expected[trial]);
+    EXPECT_EQ(output.duration_s, 123.0);
+    EXPECT_EQ(output.count, full.count);
+    expect_bounds_equal(output.envelope, full.envelope);
+  }
+}
+
+// Opt-in measurement; no timing threshold is a test assertion.
+void admission_timing()
+{
+  std::vector<TrajectoryRequest> requests;
+  equivalence_requests(requests);
+  ASSERT_EQ(requests.size(), 50U);
+  double full_sum = 0.0, full_max = 0.0, supplied_sum = 0.0, supplied_max = 0.0;
+  for (const auto & request : requests) {
+    Trajectory full{}, supplied{};
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_EQ(admit_trajectory(geometry(), request, limits(), full), BuildStatus::ready);
+    const double full_us = std::chrono::duration<double, std::micro>(
+      std::chrono::steady_clock::now() - start).count();
+    std::array<ReferenceBounds, kMaximumTrajectorySegments> bounds{};
+    for (std::size_t i = 0U; i < full.count; ++i) {bounds[i] = full.segments[i].envelope;}
+    const auto supplied_start = std::chrono::steady_clock::now();
+    ASSERT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, limits(), supplied),
+      BuildStatus::ready);
+    const double supplied_us = std::chrono::duration<double, std::micro>(
+      std::chrono::steady_clock::now() - supplied_start).count();
+    full_sum += full_us;
+    full_max = std::max(full_max, full_us);
+    supplied_sum += supplied_us;
+    supplied_max = std::max(supplied_max, supplied_us);
+  }
+  std::cout << "admission timing us: full mean=" << full_sum / 50.0 << " max=" << full_max
+    << "; supplied mean=" << supplied_sum / 50.0 << " max=" << supplied_max << '\n';
+}
+
 }  // namespace
 }  // namespace ctrl_swerve::coordinated
