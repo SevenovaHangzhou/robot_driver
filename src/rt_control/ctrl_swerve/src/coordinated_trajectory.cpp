@@ -251,6 +251,35 @@ BuildStatus admit_trajectory_with_bounds(
   return admit_trajectory_impl(geometry, request, &bounds, limits, output);
 }
 
+bool trajectory_segment_index(
+  const Trajectory & trajectory, double phase_s, std::size_t & index) noexcept
+{
+  return locate_index(trajectory, phase_s, index);
+}
+
+bool sample_within_bounds(const Sample & sample, const ReferenceBounds & bounds) noexcept
+{
+  const auto at_most = [](double value, double upper) {
+    return std::isfinite(value) && std::isfinite(upper) &&
+           value <= upper + 1e-12 + 1e-9 * std::abs(upper);
+  };
+  for (std::size_t i = 0U; i < kSwerveModuleCount; ++i) {
+    const auto & module = bounds.modules[i];
+    if (!at_most(-sample.steering_angle[i], -module.minimum_angle) ||
+      !at_most(sample.steering_angle[i], module.maximum_angle) ||
+      !at_most(std::abs(sample.steering_rate[i]), module.steering_derivatives[0]) ||
+      !at_most(std::abs(sample.steering_acceleration[i]), module.steering_derivatives[1]) ||
+      !at_most(std::abs(sample.steering_jerk[i]), module.steering_derivatives[2]) ||
+      !at_most(std::abs(sample.wheel_speed[i]), module.wheel_derivatives[0]) ||
+      !at_most(std::abs(sample.wheel_acceleration[i]), module.wheel_derivatives[1]))
+    {
+      return false;
+    }
+  }
+  return at_most(std::hypot(sample.velocity[0], sample.velocity[1]), bounds.planar[0]) &&
+         at_most(std::abs(sample.velocity[2]), bounds.angular[0]);
+}
+
 bool evaluate_trajectory(
   const Trajectory & trajectory, double phase_s, ReferenceJet & output) noexcept
 {
