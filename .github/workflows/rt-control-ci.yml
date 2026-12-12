@@ -152,12 +152,14 @@ jobs:
             python3-jsonschema \
             ccache
           mkdir -p "${GITHUB_WORKSPACE}/.ci/apt" "${CCACHE_DIR}"
-      - name: Install and verify Draft 7 validator
+      - name: Install and verify test dependencies
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3-jsonschema
+          # The frozen description package omits SciPy from its test dependencies.
+          apt-get install -y --no-install-recommends python3-jsonschema python3-scipy
           python3 -c "import jsonschema; assert jsonschema.__version__.startswith('3.2.')"
+          python3 -c "from scipy.spatial.transform import Rotation"
       - name: Import frozen source dependencies
         shell: bash
         run: |
