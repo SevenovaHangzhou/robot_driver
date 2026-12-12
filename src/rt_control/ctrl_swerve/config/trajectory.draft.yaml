@@ -1,0 +1,33 @@
+# Undeployed same-host candidate; composer overlays this onto controller.draft.yaml.
+# Values read from the existing target candidate; see ELECTRI-281 execution evidence.
+# Retain ordinary/braking limits; target braking capability still requires T4.
+# Geometry and zero/calibration stay in the selected machine/unit bindings.
+# Before authorized motion: verify clock synchronization, unit calibration and steering stop tracking;
+# explicitly confirm clocks, regenerate the artifact, configure and activate anew.
+swerve_controller:
+  ros__parameters:
+    command_mode: trajectory
+    max_linear_speed: 1.2
+    max_angular_speed: 1.0
+    max_wheel_speed: 1.2
+    max_wheel_acceleration: 2.0
+    max_wheel_jerk: 8.0
+    max_linear_acceleration: 0.5
+    max_linear_deceleration: 1.0
+    max_angular_acceleration: 1.0
+    max_centripetal_acceleration: 0.5
+    max_body_jerk: 1.0
+    max_braking_jerk: 2.0
+    max_steering_slew: 1.0471975511965976  # 60 deg/s
+    max_steering_acceleration: 3.141592653589793  # 180 deg/s^2
+    max_steering_jerk: 7.853981633974483  # 450 deg/s^3
+    max_steering_braking_acceleration: 4.71238898038469  # 270 deg/s^2
+    max_steering_braking_jerk: 15.707963267948966  # 900 deg/s^3
+    # Same-host placement is not proof of a synchronized clock. REPLACE stays closed.
+    trajectory_clock_synchronized: false
+    trajectory_handoff_lead_s: 0.2
+    trajectory_clock_jump_tolerance_s: 0.2
+    trajectory_stopped_steering_rate: 0.05
+    trajectory_handoff_margin_s: 0.002  # Approved P0 V2.
+    max_update_period: 0.2  # Approved P0 V3: cycle validity only.
+    trajectory_stopped_wheel_speed: 0.01  # Existing candidate stop criterion, now independent.
