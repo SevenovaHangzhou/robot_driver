@@ -159,6 +159,9 @@ private:
   std::vector<BatchMessage::SharedPtr> queued_inputs_{};
   std::size_t queued_input_point_count_{0U};
   std::size_t queued_input_read_{0U}, queued_input_write_{0U}, queued_input_count_{0U};
+  // Ingress freshness is independent of worker progress: a quick rejection must not
+  // make an earlier message already in the FIFO stale.
+  std::uint64_t queued_received_sequence_{0U};
   BatchMessage::SharedPtr queued_overflow_{};
   BatchMessage::SharedPtr queued_pending_{};
   std::unique_ptr<TrajectoryImage> queued_candidate_{};
@@ -166,7 +169,7 @@ private:
   // Public state (R-OUT-07), guarded by callback_mutex_.
   std::atomic<std::uint32_t> activation_epoch_{0U};
   std::uint64_t last_sequence_{0U};
-  // Newest sequence of this epoch; older ones are stale.
+  // Newest sequence processed by admission in this epoch, not the queued ingress floor.
   std::uint64_t epoch_sequence_{0U};
   std::uint8_t last_result_{StateMessage::ACCEPTED};
   // Stop reason of the trajectory before the current session, reported until a batch of the

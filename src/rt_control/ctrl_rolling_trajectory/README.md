@@ -241,6 +241,13 @@ This avoids acknowledging a trajectory that was never committed. The permanent
 worker is created during configure; deactivate requests retirement without
 joining it. Cleanup, error, shutdown and destruction stop and join it outside RT.
 
+Epoch and receive-sequence freshness are checked before any capacity accounting or
+overflow cleanup. The receive sequence includes rejected requests but is separate
+from the worker's FIFO admission sequence, so an immediate size rejection cannot
+invalidate earlier queued input. Wrong-epoch and stale-sequence requests leave both
+the input ring and a prefilling candidate intact. Reactivation resets both sequence
+floors during non-RT lifecycle synchronization.
+
 The package tests exercise both scheduling modes, prefill acknowledgement,
 arbitrary-time final/replacement, multiple prestart windows, final/non-final
 transitions, deadline and live-fence rejection, ready starvation, bounded input

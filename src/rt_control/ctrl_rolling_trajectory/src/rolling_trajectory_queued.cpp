@@ -247,6 +247,7 @@ void RollingTrajectoryController::synchronizeQueuedLifecycle() noexcept
   // can be sampled while admission retires it. All payload destruction is here.
   queued_source_->retireAll(true);
   clearQueuedInputs();
+  queued_received_sequence_ = 0U;
   queued_overflow_.reset();
   queued_pending_.reset();
   queued_candidate_.reset();

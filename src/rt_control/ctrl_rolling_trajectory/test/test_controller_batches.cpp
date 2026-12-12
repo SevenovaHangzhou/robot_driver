@@ -1531,6 +1531,8 @@ TEST_P(QueuedControllerBatchTest, FailedWorkerStopsAndRejectsFurtherInputUntilRe
     controller_interface::CallbackReturn::ERROR);
 }
 
+#include "rolling_queued_admission_cases.hpp"
+
 INSTANTIATE_TEST_SUITE_P(SyncAndAsync, QueuedControllerBatchTest, ::testing::Bool());
 
 }  // namespace

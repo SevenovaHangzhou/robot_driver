@@ -75,36 +75,33 @@ void RollingTrajectoryController::handleBatch(const BatchMessage::SharedPtr mess
       if (!active_.load(std::memory_order_acquire)) {
         return;
       }
+      const auto reject = [this, &message](std::uint8_t result, const char * reason) {
+        last_sequence_ = message->sequence;
+        last_result_ = result;
+        admission_failure_ = reason;
+        batch_rejection_ = BufferRejection{};
+        publishRejection(*message);
+      };
+      // Invalid identities must not consume capacity or supersede pending work.
+      if (message->epoch != activation_epoch_) {
+        reject(State::WRONG_EPOCH, "wrong_epoch");
+        return;
+      }
+      if (message->sequence <= queued_received_sequence_) {
+        reject(State::STALE_SEQUENCE, "stale_sequence");
+        return;
+      }
+      queued_received_sequence_ = message->sequence;
       if (
         message->points.size() < 2U ||
         message->points.size() > runtime_configuration_.queued_source_input_point_capacity ||
         (runtime_configuration_.buffer_capacity != 0U &&
          message->points.size() > runtime_configuration_.buffer_capacity)) {
-        last_sequence_ = message->sequence;
-        last_result_ =
-          message->epoch != activation_epoch_
-            ? State::WRONG_EPOCH
-            : (message->sequence <= epoch_sequence_ ? State::STALE_SEQUENCE : State::INVALID_BATCH);
-        if (message->epoch == activation_epoch_ && message->sequence > epoch_sequence_)
-          epoch_sequence_ = message->sequence;
-        admission_failure_ = "input_capacity";
-        batch_rejection_ = BufferRejection{};
-        publishRejection(*message);
+        reject(State::INVALID_BATCH, "input_capacity");
         return;
       }
       if (queued_worker_failed_.load(std::memory_order_acquire)) {
-        if (message->epoch != activation_epoch_) {
-          last_result_ = State::WRONG_EPOCH;
-        } else if (message->sequence <= epoch_sequence_) {
-          last_result_ = State::STALE_SEQUENCE;
-        } else {
-          epoch_sequence_ = message->sequence;
-          last_result_ = State::NOT_ACCEPTING;
-        }
-        last_sequence_ = message->sequence;
-        admission_failure_ = "queued_worker_failed";
-        batch_rejection_ = BufferRejection{};
-        publishRejection(*message);
+        reject(State::NOT_ACCEPTING, "queued_worker_failed");
         return;
       }
       if (
