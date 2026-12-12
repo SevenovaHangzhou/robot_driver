@@ -70,8 +70,17 @@ def render(request, share, validate_module, validate_unit, validate_device):
             observed_ring_position=item["ring_position"],
             ring_positions=[item["ring_position"]],
         )
-        if not profile.get("use_slave_pdo_defaults") or profile.get("sdo"):
-            raise ValueError("Force bench requires preserved PDOs and no startup SDO writes")
+        if not profile.get("use_slave_pdo_defaults"):
+            raise ValueError("Force sensors require preserved PDOs")
+        if profile.get("sdo"):
+            raise ValueError("Force profiles prohibit arbitrary startup SDO writes")
+        if not bench and "full_machine_sync_limit" in record:
+            limit = record["full_machine_sync_limit"]
+            if type(limit) is not int or not 1 <= limit <= 65535:
+                raise ValueError("Invalid force sensor startup sync-limit SDO value")
+            profile["sdo"] = [
+                {"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": limit}
+            ]
         if any(
             channel.get("default") != 0 or "command_interface" in channel
             for pdo in profile["rpdo"]

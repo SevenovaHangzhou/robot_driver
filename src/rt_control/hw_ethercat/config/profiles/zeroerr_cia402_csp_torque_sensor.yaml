@@ -67,6 +67,12 @@ driver_config:
     sub_index: 0
     type: uint32
     value: 58254
+  # ELECTRI-282: requested startup sync-error limit, UINT16 rw per V3-DOC-2026-016.
+  # Counter-to-time behavior still requires qualification on the installed firmware.
+  - index: 4337
+    sub_index: 2
+    type: uint16
+    value: 18
   rpdo:
   - index: 5632
     channels:

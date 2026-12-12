@@ -198,7 +198,7 @@ def render(request, share, validate_module, validate_unit, validate_device):
             if mode == PROFILE_POSITION:
                 config.update(
                     pp=_pp(spec, profile, device, axis, zero),
-                    sdo=[
+                    sdo=config.get("sdo", []) + [
                         {"index": index, "sub_index": 0, "type": "uint32", "value": spec[key]}
                         for index, key in (
                             (0x6083, "profile_acceleration_ms_per_krpm"),
