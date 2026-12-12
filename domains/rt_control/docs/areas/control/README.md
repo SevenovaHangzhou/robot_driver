@@ -84,3 +84,5 @@
 [control-20261212-01](records/2026-12-12-rolling-queued-admission.md)：修复快速拒绝误伤先到合法请求、旧 epoch 清空有效队列两项问题；接收序号与 FIFO 准入序号分离，身份校验先于容量处理（T0，实机未验）。
 
 [chassis-control-20261211-01](records/2026-12-11-swerve-activation-cost.md)#F1–F5：舵轮控制器激活不再在实时线程里创建订阅、读参数或重建核心（研华实测激活 1.29 ms 拖长使能那一拍）；旧消息按 DDS 接收时间隔离，align_first 参数组合设置时即拒绝。包测试 128 项通过，研华复测待做（PARTIAL）。
+
+研华 H2 使能回零的接管范围、停稳条件和验证见[行为记录](records/2026-12-12-head-enable-homing.md)。

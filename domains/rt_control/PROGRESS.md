@@ -288,3 +288,5 @@
 | 2026-12-10 | peripheral-control | [研华真空传感器改 4–20 mA](docs/areas/peripheral-control/records/2026-12-10-advantech-vacuum-4-20ma.md) | PASS（T2）：模块 AI0/AI1 切电流 0–20000，零点左 4058.1、右 4123.8，16 mA = −101 kPa，有效 3600–21000；现场泵关 ≈ 0、吸附正常；断线未试 |
 | 2026-12-10 | control | [Rolling重构与主线停车集成](docs/areas/control/records/2026-12-10-rolling-main-integration.md) | PARTIAL（T0）：12包构建、22个CTest目标通过；保留主线停车契约，队列补齐加速度；整机两项配置校验既有失败已复现，本轮实机未验 |
 | 2026-12-12 | protocol | [同步错误上限候选 ELECTRI-282](docs/areas/protocol/records/2026-12-12-sync-error-limit-candidate.md) | PREOP 只读原值：升降及双腕 4，双臂 10；未写入、未部署，候选计数 18 与 6 ms 的对应关系未验证 |
+
+2026-12-12 · ELECTRI-285：用户反馈研华 H2 使能回零现场测试通过。[验证范围](docs/areas/control/records/2026-12-12-head-enable-homing.md)

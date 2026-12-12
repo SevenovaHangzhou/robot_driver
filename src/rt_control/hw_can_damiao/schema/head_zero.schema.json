@@ -11,6 +11,18 @@
           "const": "TBD"
         }
       ]
+    },
+    "enable_home": {
+      "type": "object",
+      "properties": {
+        "joint": {"type": "string", "minLength": 1},
+        "margin_deg": {"type": "number", "exclusiveMinimum": 0},
+        "position_tolerance_rad": {"type": "number", "exclusiveMinimum": 0},
+        "stopped_velocity_rad_s": {"type": "number", "exclusiveMinimum": 0},
+        "timeout_margin_ms": {"type": "integer", "minimum": 1, "maximum": 2147483647}
+      },
+      "required": ["joint", "margin_deg", "position_tolerance_rad", "stopped_velocity_rad_s", "timeout_margin_ms"],
+      "additionalProperties": false
     }
   },
   "required": [
