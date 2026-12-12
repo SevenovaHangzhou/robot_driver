@@ -332,14 +332,16 @@ TEST(ClientTest, OnlyRecentEarlierTransactionIdsAreTreatedAsLateReplies)
 
 TEST(ClientTest, MinimumRequestGapSeparatesConsecutiveRequests)
 {
-  std::vector<std::chrono::steady_clock::time_point> replied;
+  std::vector<std::chrono::steady_clock::time_point> reply_started;
   std::vector<std::chrono::steady_clock::time_point> received;
   {
     Server server([&](int fd, int) {
       for (Bytes request; !(request = read_request(fd)).empty();) {
         received.push_back(std::chrono::steady_clock::now());
-        send_all(fd, reply_to(request, {0x01, 0x01, 0x00}));
-        replied.push_back(std::chrono::steady_clock::now());
+        const auto reply = reply_to(request, {0x01, 0x01, 0x00});
+        // The client can finish receiving before the server resumes after send_all().
+        reply_started.push_back(std::chrono::steady_clock::now());
+        send_all(fd, reply);
       }
     });
     infra_modbus::Client client("127.0.0.1", server.port(), 1000ms);
@@ -351,8 +353,9 @@ TEST(ClientTest, MinimumRequestGapSeparatesConsecutiveRequests)
     client.close();
   }  // joins the server worker before its records are read
   ASSERT_EQ(received.size(), 3U);
+  ASSERT_EQ(reply_started.size(), received.size());
   for (std::size_t i = 1; i < received.size(); ++i) {
-    EXPECT_GE(received[i] - replied[i - 1], 40ms);
+    EXPECT_GE(received[i] - reply_started[i - 1], 40ms);
   }
 }
 
