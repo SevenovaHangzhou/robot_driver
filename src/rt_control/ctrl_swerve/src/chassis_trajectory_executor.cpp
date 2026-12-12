@@ -7,6 +7,25 @@
 
 namespace ctrl_swerve
 {
+namespace
+{
+bool within_output_limits(const coordinated::Sample & sample,
+  const coordinated::Geometry & geometry, const coordinated::Limits & limits) noexcept
+{
+  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+    const auto & angle = geometry.steering[i];
+    if (!(sample.steering_angle[i] >= angle.minimum_rad + angle.margin_rad &&
+      sample.steering_angle[i] <= angle.maximum_rad - angle.margin_rad) ||
+      !std::isfinite(sample.wheel_speed[i]) ||
+      std::abs(sample.wheel_speed[i]) > limits.modules[i].wheel_speed)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
 ChassisTrajectoryExecutor::ChassisTrajectoryExecutor(
   const coordinated::Limits & limits, double handoff_margin_s) noexcept
 : limits_(limits), handoff_margin_s_(handoff_margin_s)
@@ -242,6 +261,15 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
       fault(ChassisTrajectoryReason::sample_invalid);
     } else {
       view_.reference_valid = true;
+      std::size_t index = 0U;
+      if (!coordinated::trajectory_segment_index(active, view_.phase_s, index)) {
+        fault(ChassisTrajectoryReason::sample_invalid);
+      } else if (!coordinated::sample_within_bounds(
+          view_.reference, active.segments[index].envelope) ||
+        !within_output_limits(view_.reference, active.segments[index].geometry, limits_))
+      {
+        begin_stop(ChassisTrajectoryReason::envelope_mismatch, steady_now_ns);
+      }
     }
   }
   if (view_.progress.state == ChassisTrajectoryState::stopping) {
@@ -250,6 +278,11 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
       std::min(view_.stop_elapsed_s, stop_.duration_s), view_.reference))
     {
       fault(ChassisTrajectoryReason::sample_invalid);
+    } else if (!within_output_limits(
+        view_.reference, owned_[active_slot_].segments[0].geometry, limits_))
+    {
+      // TRACK derivative bounds do not apply to the shared braking phase.
+      fault(ChassisTrajectoryReason::envelope_mismatch);
     } else {
       view_.reference_valid = true;
       if (view_.stop_elapsed_s >= stop_.duration_s) {hold();}

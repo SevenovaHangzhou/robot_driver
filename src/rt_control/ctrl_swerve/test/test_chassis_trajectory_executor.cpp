@@ -321,6 +321,84 @@ TEST_F(ExecutorTest, LifecycleResetRetiresQueuedImagesAndOldStopRequest)
   EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
 }
 
+TEST_F(ExecutorTest, UnderstatedSecondSegmentStopsAllWheelsOnOneCurvedPath)
+{
+  const auto geometry = original.segments[0].geometry;
+  coordinated::TrajectoryRequest request{};
+  request.count = 2U;
+  request.track_end_s = 2.0;
+  for (std::size_t i = 0; i < request.count; ++i) {
+    auto & segment = request.segments[i];
+    segment.duration_s = i == 0U ? 0.01 : 5.0;
+    segment.velocity_coefficients[0][0] = 0.2;
+    segment.velocity_coefficients[2][0] = 0.1;
+    for (std::size_t m = 0; m < kSwerveModuleCount; ++m) {
+      const auto & p = geometry.locations[m];
+      segment.steering_angle[m] = std::atan2(0.1 * p.x, 0.2 - 0.1 * p.y);
+    }
+  }
+  ASSERT_EQ(coordinated::admit_trajectory(geometry, request, test_limits(), original),
+    coordinated::BuildStatus::ready);
+  original.segments[1].envelope.modules[0].wheel_derivatives[0] *= 0.5;
+  activate();
+  ASSERT_EQ(step(11'000'000).progress.state, ChassisTrajectoryState::track);
+  const auto start = step(12'000'000);
+  ASSERT_EQ(start.progress.state, ChassisTrajectoryState::stopping);
+  EXPECT_EQ(start.stop_reason, ChassisTrajectoryReason::envelope_mismatch);
+  const auto cycles = static_cast<std::int64_t>(std::ceil(start.stop_duration_s * 1000.0));
+  ASSERT_GT(cycles, 0);
+  for (std::int64_t i = 1; i <= cycles; ++i) {
+    const auto & view = step(12'000'000 + i * 1'000'000);
+    ASSERT_TRUE(view.reference_valid);
+    const auto & sample = view.reference;
+    for (std::size_t m = 0; m < kSwerveModuleCount; ++m) {
+      const auto & p = geometry.locations[m];
+      EXPECT_NEAR(sample.wheel_speed[m] * std::cos(sample.steering_angle[m]),
+        sample.velocity[0] - p.y * sample.velocity[2], 1e-12);
+      EXPECT_NEAR(sample.wheel_speed[m] * std::sin(sample.steering_angle[m]),
+        sample.velocity[1] + p.x * sample.velocity[2], 1e-12);
+    }
+    if (i == cycles) {
+      EXPECT_EQ(view.progress.state, ChassisTrajectoryState::holding);
+      EXPECT_EQ(view.stop_reason, ChassisTrajectoryReason::envelope_mismatch);
+      EXPECT_EQ(sample.velocity, coordinated::BodyVector{});
+    }
+  }
+}
+
+TEST_F(ExecutorTest, EnvelopeMismatchWithoutReserveFaults)
+{
+  original.segments[0].envelope.planar[0] = 0.1;
+  original.remaining[0].planar[0] = test_limits().linear_speed + 1.0;
+  send(1U, 0U, 10U, 2'000'000, original);
+  step(0);
+  const auto & view = step(2'000'000);
+  EXPECT_EQ(view.progress.state, ChassisTrajectoryState::fault);
+  EXPECT_EQ(view.stop_reason, ChassisTrajectoryReason::stop_reserve);
+  EXPECT_FALSE(view.reference_valid);
+}
+
+TEST_F(ExecutorTest, StopSampleOutsidePhysicalWheelLimitFaults)
+{
+  original.segments[0].wheel_charts[0].signed_speed[0] = 4.0;
+  send(1U, 0U, 10U, 2'000'000, original);
+  step(0);
+  const auto & view = step(2'000'000);
+  EXPECT_EQ(view.progress.state, ChassisTrajectoryState::fault);
+  EXPECT_FALSE(view.reference_valid);
+}
+
+TEST_F(ExecutorTest, UnhealthyFeedbackInterruptsEnvelopeStop)
+{
+  original.segments[0].envelope.planar[0] = 0.1;
+  send(1U, 0U, 10U, 2'000'000, original);
+  step(0);
+  ASSERT_EQ(step(2'000'000).progress.state, ChassisTrajectoryState::stopping);
+  const auto & view = executor.step(3'000'000, 3'000'000, false, true);
+  EXPECT_EQ(view.stop_reason, ChassisTrajectoryReason::unhealthy);
+  EXPECT_FALSE(view.reference_valid);
+}
+
 TEST_F(ExecutorTest, StepDoesNotAllocateIncludingMaximumCandidateCopyAndStop)
 {
   send(1U, 0U, 10U, 2'000'000, original);
