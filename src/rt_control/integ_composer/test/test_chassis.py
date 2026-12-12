@@ -88,6 +88,17 @@ def test_pid_feedback_is_opt_in_and_recorded_with_matching_preflight(shares, tmp
             pid_states if name.startswith("wheel") else pid_states - {"torque_actual_raw"}
         )
         assert {f"{name}/{field}" for field in expected_states} <= set(fields)
+        states = {item.get("name"): item for item in joint.findall("state_interface")}
+        assert states.keys() & pid_states == expected_states
+        for field in expected_states:
+            assert states[field].find("param[@name='initial_value']") is None
+        if mock:
+            assert states["status_word"].findtext("param[@name='initial_value']") == "64"
+            mode = states["mode_of_operation_display"].findtext("param[@name='initial_value']")
+            assert mode == ("9" if name.startswith("wheel") else "8")
+        for command in joint.findall("command_interface"):
+            if command.get("name") in ("position", "velocity"):
+                assert command.findtext("param[@name='initial_value']") == "nan"
         assert (f"{name}/torque_actual_raw" in fields) == name.startswith("wheel")
         current = yaml.safe_load(after.files[name + ".yaml"])
         previous = yaml.safe_load(before.files[name + ".yaml"])

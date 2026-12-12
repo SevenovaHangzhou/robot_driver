@@ -220,13 +220,13 @@ def render(request, share, validate_module, validate_unit, validate_device):
         pid_states = tuple(s for s in PID_STATES if s != "torque_actual_raw" or pid_torque)
         for interface in STATES + (pid_states if pid_feedback else ()):
             element = ET.SubElement(joint, "state_interface", name=interface)
-            if mock:
+            # GenericSystem defaults non-standard states to NaN but rejects
+            # the literal "nan" in an explicit initial_value.
+            if mock and interface not in PID_STATES:
                 xml_param(
                     element,
                     "initial_value",
-                    "nan"
-                    if interface in PID_STATES
-                    else 64
+                    64
                     if interface == "status_word"
                     else axis["mode_of_operation"]
                     if interface == "mode_of_operation_display"
