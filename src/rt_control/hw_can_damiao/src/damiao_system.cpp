@@ -151,6 +151,7 @@ hardware_interface::CallbackReturn DamiaoSystem::on_init(
     }
 
     motors_.clear();
+    enable_home_.reset();
     motors_.reserve(info.joints.size());
     std::set<std::uint16_t> can_ids;
     std::set<std::uint16_t> master_ids;
@@ -193,6 +194,27 @@ hardware_interface::CallbackReturn DamiaoSystem::on_init(
       motor.velocity_limit = velocity_limit;
       motor.command_min = command_min;
       motor.command_max = command_max;
+      if (joint.parameters.count("home_recovery_margin_rad")) {
+        if (enable_home_) throw std::invalid_argument{"Multiple enable-home axes"};
+        const auto param = [&](const char * key) {
+          return parse_parameter_double(joint.parameters, joint.name, key);
+        };
+        const double margin = param("home_recovery_margin_rad"),
+                     target = param("home_position_rad");
+        if (margin <= 0 || target <= command_min || target >= command_max) {
+          throw std::invalid_argument{joint.name + " invalid home position or recovery margin"};
+        }
+        enable_home_ = EnableHome{
+          motors_.size(),
+          command_min - margin,
+          command_max + margin,
+          target,
+          param("home_position_tolerance_rad"),
+          param("home_stopped_velocity_rad_s"),
+          velocity_limit,
+          std::chrono::milliseconds{
+            parse_integer<int>(joint.parameters, joint.name, "home_timeout_margin_ms")}};
+      }
       motor.expected_profile = TrapezoidalProfile{
         parse_parameter_double(joint.parameters, joint.name, "acceleration_krad_s2"),
         parse_parameter_double(joint.parameters, joint.name, "deceleration_krad_s2"),
@@ -211,7 +233,7 @@ hardware_interface::CallbackReturn DamiaoSystem::on_init(
       std::chrono::duration<double>{1.0 / command_rate_hz_});
     state_machine_.emplace(
       std::chrono::milliseconds{feedback_timeout_ms_},
-      std::chrono::milliseconds{transition_timeout_ms_});
+      std::chrono::milliseconds{transition_timeout_ms_}, enable_home_);
     command_rate_limiter_.emplace(command_period);
     special_rate_limiter_.emplace(std::chrono::milliseconds{disabled_poll_interval_ms_});
     enable_request_ = 0.0;
@@ -267,10 +289,15 @@ hardware_interface::CallbackReturn DamiaoSystem::on_configure(const rclcpp_lifec
       if (!await_feedback(index)) {
         throw std::runtime_error{info_.joints[index].name + " did not return initial feedback"};
       }
+      const auto & motor = motors_[index];
+      const bool recovery_axis = enable_home_ && enable_home_->index == index;
       if (
-        motors_[index].enabled != 0.0 || motors_[index].position < motors_[index].command_min ||
-        motors_[index].position > motors_[index].command_max) {
-        throw std::runtime_error{info_.joints[index].name + " is not disabled inside joint limits"};
+        motor.status != 0U || !std::isfinite(motor.position) ||
+        (!recovery_axis &&
+         (motor.position < motor.command_min || motor.position > motor.command_max))) {
+        throw std::runtime_error{
+          info_.joints[index].name + " invalid disabled feedback at " +
+          std::to_string(motor.position) + " rad"};
       }
       motors_[index].command = motors_[index].position;
     }
@@ -278,7 +305,7 @@ hardware_interface::CallbackReturn DamiaoSystem::on_configure(const rclcpp_lifec
     command_interfaces_active_ = false;
     state_machine_.emplace(
       std::chrono::milliseconds{feedback_timeout_ms_},
-      std::chrono::milliseconds{transition_timeout_ms_});
+      std::chrono::milliseconds{transition_timeout_ms_}, enable_home_);
     const auto now = std::chrono::steady_clock::now();
     std::array<MotorStatus, 2U> statuses{};
     for (std::size_t index{0U}; index < motors_.size(); ++index) {
@@ -409,8 +436,21 @@ hardware_interface::return_type DamiaoSystem::perform_command_mode_switch(
       }
     }
     if (relevant_interface_count(start_interfaces) != 0U) {
-      if (!hardware_active_ || !socket_.is_open()) {
+      if (
+        !hardware_active_ || !socket_.is_open() ||
+        (enable_home_ && state_machine_->phase() != HandshakePhase::enabled)) {
         return hardware_interface::return_type::ERROR;
+      }
+      if (enable_home_ && home_handoff_pending_) {
+        const auto & policy = *enable_home_;
+        const auto & axis = motors_[policy.index];
+        const auto age = std::chrono::steady_clock::now() - axis.received_at;
+        if (
+          age > std::chrono::milliseconds{feedback_timeout_ms_} || axis.status != 1U ||
+          !(std::abs(axis.position - policy.target) <= policy.position_tolerance &&
+            std::abs(axis.velocity) <= policy.stopped_velocity)) {
+          return hardware_interface::return_type::ERROR;
+        }
       }
       for (auto & motor : motors_) {
         if (
@@ -421,6 +461,7 @@ hardware_interface::return_type DamiaoSystem::perform_command_mode_switch(
         }
         motor.command = motor.position;
       }
+      home_handoff_pending_ = false;
       command_interfaces_active_ = true;
     }
     return hardware_interface::return_type::OK;
@@ -480,12 +521,14 @@ hardware_interface::return_type DamiaoSystem::write(const rclcpp::Time &, const 
       const auto & motor = motors_[index];
       statuses[index] = MotorStatus{
         motor.received_at.time_since_epoch().count() != 0, motor.status,
-        steady_nanoseconds(motor.received_at)};
+        steady_nanoseconds(motor.received_at), motor.position, motor.velocity};
     }
     const HandshakePhase previous_phase = state_machine_->phase();
     HeadActions actions = state_machine_->step(
       now_ns, enable_request_ == 1.0, static_cast<std::uint64_t>(reset_generation_), statuses);
     if (state_machine_->phase() != previous_phase) {
+      home_handoff_pending_ =
+        enable_home_.has_value() && state_machine_->phase() == HandshakePhase::enabled;
       special_rate_limiter_->reset();
       if (
         state_machine_->phase() == HandshakePhase::enabling ||
@@ -493,9 +536,22 @@ hardware_interface::return_type DamiaoSystem::write(const rclcpp::Time &, const 
         command_rate_limiter_->reset();
       }
     }
+    if (enable_home_ && (actions.send_enable || actions.home_only || actions.seed_hold)) {
+      for (std::size_t i = 0; i < motors_.size(); ++i) {
+        const auto & m = motors_[i];
+        const auto low = i == enable_home_->index ? enable_home_->lower : m.command_min;
+        const auto high = i == enable_home_->index ? enable_home_->upper : m.command_max;
+        if (!std::isfinite(m.position) || m.position < low || m.position > high) {
+          actions = state_machine_->force_fault();
+          special_rate_limiter_->reset();
+          break;
+        }
+      }
+    }
     if (actions.seed_hold) {
-      for (auto & motor : motors_) {
-        motor.command = motor.position;
+      for (std::size_t i = 0; i < motors_.size(); ++i) {
+        handshake_hold_[i] = motors_[i].position;
+        motors_[i].command = motors_[i].position;
       }
     }
     if (actions.allow_motion) {
@@ -519,11 +575,19 @@ hardware_interface::return_type DamiaoSystem::write(const rclcpp::Time &, const 
       send_special(SpecialCommand::enable);
     }
 
-    if ((actions.send_hold || actions.allow_motion) && command_rate_limiter_->due(now_ns)) {
-      for (const auto & motor : motors_) {
+    if (
+      (actions.send_hold || actions.allow_motion || actions.home_only) &&
+      command_rate_limiter_->due(now_ns)) {
+      for (std::size_t i = 0; i < motors_.size(); ++i) {
+        const auto & motor = motors_[i];
+        double target = motor.command;
+        if (actions.home_only) {
+          target = i == enable_home_->index ? enable_home_->target : handshake_hold_[i];
+        } else if (actions.send_hold) {
+          target = handshake_hold_[i];
+        }
         socket_.send(make_position_velocity_command(
-          motor.can_id, static_cast<float>(motor.command),
-          static_cast<float>(motor.velocity_limit)));
+          motor.can_id, static_cast<float>(target), static_cast<float>(motor.velocity_limit)));
       }
     } else if (
       state_machine_->phase() == HandshakePhase::disabled &&

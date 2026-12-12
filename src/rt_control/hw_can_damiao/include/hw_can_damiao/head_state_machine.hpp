@@ -18,6 +18,15 @@ struct MotorStatus
   bool valid{false};
   std::uint8_t status{0U};
   std::chrono::nanoseconds received_at{0};
+  double position{};
+  double velocity{};
+};
+
+struct EnableHome
+{
+  std::size_t index;
+  double lower, upper, target, position_tolerance, stopped_velocity, speed;
+  std::chrono::nanoseconds timeout_margin;
 };
 
 struct HeadActions
@@ -28,13 +37,15 @@ struct HeadActions
   bool send_disable{false};
   bool send_clear_fault{false};
   bool allow_motion{false};
+  bool home_only{false};
 };
 
 class HeadStateMachine
 {
 public:
   HeadStateMachine(
-    std::chrono::nanoseconds feedback_timeout, std::chrono::nanoseconds transition_timeout);
+    std::chrono::nanoseconds feedback_timeout, std::chrono::nanoseconds transition_timeout,
+    std::optional<EnableHome> home = std::nullopt);
 
   [[nodiscard]] HeadActions step(
     std::chrono::nanoseconds now, bool enable_requested, std::uint64_t reset_generation,
@@ -52,6 +63,8 @@ private:
   void transition(HandshakePhase phase, std::chrono::nanoseconds now) noexcept;
   [[nodiscard]] HeadActions latch_fault() noexcept;
 
+  std::optional<EnableHome> home_;
+  std::chrono::nanoseconds home_deadline_{};
   std::chrono::nanoseconds feedback_timeout_;
   std::chrono::nanoseconds transition_timeout_;
   std::chrono::nanoseconds transition_started_at_{0};

@@ -112,6 +112,9 @@ scopes:
             resource_kind: joints
       enable_manager:
         parameters:
+          homing_budget_ms:
+            module: head_gimbal
+            export: homing_budget_ms
           handshake_devices:
             module: head_gimbal
             export: handshake_devices

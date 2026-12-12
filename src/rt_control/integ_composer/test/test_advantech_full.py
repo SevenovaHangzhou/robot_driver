@@ -109,10 +109,17 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
 
 @pytest.mark.parametrize("mock", [True, False])
 def test_head_command_velocity_limits(shares, tmp_path, mock):
-    robot = ET.fromstring(full(shares, tmp_path, mock).robot_description)
+    result = full(shares, tmp_path, mock)
+    robot = ET.fromstring(result.robot_description)
     head = robot.findall("ros2_control[@name='damiao_head']/joint")
     limits = {joint.attrib["name"]: float(joint.findtext("param[@name='velocity_limit']")) for joint in head}
     assert limits == {"H1_joint": 0.2, "H2_joint": 0.3}
+    assert result.controllers['enable_manager']['ros__parameters']['homing_budget_ms'] == 4037
+    assert head[0].find("param[@name='home_position_rad']") is None
+    pitch = {p.get('name'): float(p.text) for p in head[1].findall('param')}
+    assert pitch['home_position_rad'] == 0.0
+    assert pitch['home_stopped_velocity_rad_s'] == 0.03
+    assert pitch['home_recovery_margin_rad'] == pytest.approx(0.08726646259971647)
 
 
 def test_one_ethercat_system_covers_the_scanned_bus(shares, tmp_path):

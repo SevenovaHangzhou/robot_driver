@@ -170,7 +170,7 @@ ros2 topic echo /joint_states --once
 ros2 service call /rt/enable robot_rt_control_interfaces/srv/RtEnable '{}'
 ```
 
-等待ok:true，enable_manager 确认头部插件回报"已使能且允许运动"后激活位置控制器。仅使能不会执行额外角度目标。
+等待 `ok:true` 后，enable_manager 激活头部位置控制器。研华整机配置了使能回零：每次从失能切到使能，H1 保持，H2 在 −35°～+20°（含边界）内回到已标定的 0°。操作员使能前应确认头部运动空间畅通。回零期间硬件握手阶段为 7，实测位置误差 ≤0.01 rad 且角速度绝对值 ≤0.03 rad/s 后交接。其他台套按各自的 `enable_home` 配置执行。
 
 ```bash
 # 示例：确认范围、方向和保持位置后才能发送（R-IN-16，integ_head_move）
