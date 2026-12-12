@@ -226,6 +226,31 @@ TEST_F(TongyiPpSlaveTest, NonfiniteControlWordFailsClosed)
   EXPECT_EQ(EC_READ_U16(pdo[kControlWord].data()), 0);
 }
 
+TEST_F(TongyiPpSlaveTest, AllowsOnlyDocumentedSyncLimitAlongsideMandatoryRamps)
+{
+  TemporaryProfile file;
+  auto original = YAML::LoadFile(TONGYI_FIXTURE);
+  original["sdo"].push_back(YAML::Load("{index: 0x10f1, sub_index: 2, type: uint16, value: 18}"));
+  parameters["slave_config"] = file.path.data();
+  std::ofstream(file.path.data()) << original;
+  TongyiPpSlave valid;
+  ASSERT_TRUE(valid.setupSlave(parameters, &states, &commands));
+  const std::vector<std::function<void(YAML::Node)>> mutations{
+    [](auto c) { c["sdo"][2]["sub_index"] = 1; },
+    [](auto c) { c["sdo"][2]["type"] = "uint32"; },
+    [](auto c) { c["sdo"][2]["value"] = 0; },
+    [](auto c) { c["sdo"][2]["value"] = 65536; },
+    [](auto c) { c["sdo"].push_back(YAML::Clone(c["sdo"][2])); },
+    [](auto c) { c["sdo"].remove(0); }};
+  for (size_t i = 0; i < mutations.size(); ++i) {
+    auto config = YAML::Clone(original);
+    mutations[i](config);
+    std::ofstream(file.path.data()) << config;
+    TongyiPpSlave candidate;
+    EXPECT_FALSE(candidate.setupSlave(parameters, &states, &commands)) << "mutation " << i;
+  }
+}
+
 TEST_F(TongyiPpSlaveTest, RejectsMissingInterfacesAndMalformedProfiles)
 {
   {

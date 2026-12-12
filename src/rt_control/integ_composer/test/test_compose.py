@@ -171,6 +171,15 @@ def test_frozen_files_are_exactly_equivalent(shares, tmp_path, case):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
     expected = canonical_files(baseline, "<RUNTIME_DIR>", BASELINE["rename_map"])
+    # ELECTRI-282 intentionally adds one sync-error limit write to the frozen arm profiles.
+    for name, text in list(expected.items()):
+        if name.startswith("runtime/") and name.endswith(".yaml"):
+            profile = yaml.safe_load(text)
+            if isinstance(profile, dict) and profile.get("vendor_id") == 1516597871:
+                profile["sdo"].append(
+                    {"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 18}
+                )
+                expected[name] = yaml.safe_dump(profile, sort_keys=True)
     # The historic baseline predates emergency-stop reception and the new acceleration policy.
     expected_controllers = yaml.safe_load(expected["controllers.yaml"])
     expected_controllers["enable_manager"]["ros__parameters"].update(

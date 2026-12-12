@@ -17,6 +17,8 @@
 #include <thread>
 
 #include "infra_modbus/client.hpp"
+#include "paired_pump.hpp"
+#include "pressure_sample.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "robot_interfaces_qos/profiles.hpp"
 #include "robot_rt_control_interfaces/msg/digital_input_state.hpp"
@@ -79,28 +81,6 @@ std::vector<uint8_t> request(
   }
 }
 
-struct PressureConfig
-{
-  std::string channel;
-  std::string sensor_id;
-  int address;
-  double raw_at_zero_kpa;
-  double raw_at_full_scale;
-  double full_scale_kpa;
-  int valid_raw_min;
-  int valid_raw_max;
-};
-
-struct PressureSample
-{
-  int32_t stamp_sec{0};
-  uint32_t stamp_nanosec{0};
-  uint16_t raw{0};
-  float pressure_kpa{std::numeric_limits<float>::quiet_NaN()};
-  bool valid{false};
-  std::string error;
-};
-
 class IoModuleNode final : public rclcpp::Node
 {
 public:
@@ -125,6 +105,8 @@ public:
     vacuum_configured_ = declare_parameter("vacuum_system.configured", false);
     pressure_configured_ = declare_parameter("pressure_system.configured", vacuum_configured_);
     declare_parameter("digital.outputs.vacuum_pump_relay.do_address", -1);
+    declare_parameter("digital.outputs.vacuum_pump_relay.second_do_address", -1);
+    declare_parameter("digital.outputs.vacuum_pump_relay.left_do_address", -1);
     declare_parameter("digital.outputs.left_vacuum_valve.do_address", -1);
     declare_parameter("digital.outputs.right_vacuum_valve.do_address", -1);
     declare_pressure_parameters("left", "left_vacuum_sensor");
@@ -192,7 +174,7 @@ private:
     return "/rt/vacuum/" + channel + "/pressure";  // R-OUT-05L/R
   }
 
-  void validate_parameters() const
+  void validate_parameters()
   {
     if (vacuum_configured_) {
       validate_vacuum_configuration();
@@ -265,17 +247,13 @@ private:
       get_parameter(prefix + ".full_scale_kpa").as_double(),
       read_integer_parameter(prefix + ".valid_raw_min", 0, 65535),
       read_integer_parameter(prefix + ".valid_raw_max", 0, 65535)};
-    if (
-      config.sensor_id.empty() || !std::isfinite(config.raw_at_zero_kpa) ||
-      !std::isfinite(config.raw_at_full_scale) || !std::isfinite(config.full_scale_kpa) ||
-      config.raw_at_full_scale <= config.raw_at_zero_kpa ||
-      config.valid_raw_max < config.valid_raw_min) {
+    if (!config.valid()) {
       throw std::invalid_argument(prefix + " conversion parameters are invalid");
     }
     return config;
   }
 
-  void validate_vacuum_configuration() const
+  void validate_vacuum_configuration()
   {
     const std::array<int, 3> outputs{
       read_integer_parameter("digital.outputs.vacuum_pump_relay.do_address", 0, 65535),
@@ -283,6 +261,14 @@ private:
       read_integer_parameter("digital.outputs.right_vacuum_valve.do_address", 0, 65535)};
     if (outputs[0] == outputs[1] || outputs[0] == outputs[2] || outputs[1] == outputs[2]) {
       throw std::invalid_argument("vacuum pump and valve output addresses must be distinct");
+    }
+    const int second =
+      read_integer_parameter("digital.outputs.vacuum_pump_relay.second_do_address", -1, 65535);
+    if (second != -1) {
+      paired_pump_.emplace(
+        *digital_client_, static_cast<uint8_t>(digital_config_.unit_id),
+        static_cast<uint16_t>(outputs[0]));
+      paired_pump_->setup(*this, outputs, second, [this]() { poll_all_inputs(); });
     }
   }
 
@@ -334,7 +320,8 @@ private:
 
     bool write_may_have_occurred = false;
     try {
-      const int address = read_integer_parameter(address_parameter, 0, 65535);
+      const auto address =
+        static_cast<uint16_t>(read_integer_parameter(address_parameter, 0, 65535));
       // Manual stop is operator-authorized; still require coil write/readback verification.
       if (&state == &pump_on_ && !enabled && command.reason != "manual") {
         const auto blocker = pump_stop_blocker();
@@ -345,19 +332,17 @@ private:
           return;
         }
       }
-      if (read_single_bit(kReadCoils, static_cast<uint16_t>(address)) != enabled) {
-        const uint16_t output_value = enabled ? kCoilOn : kCoilOff;
-        write_may_have_occurred = true;
-        const auto reply = request(
-          *digital_client_, digital_config_, kWriteSingleCoil, static_cast<uint16_t>(address),
-          output_value);
-        if (
-          reply.size() != 5 || read_uint16_be(reply.data() + 1) != address ||
-          read_uint16_be(reply.data() + 3) != output_value) {
-          throw std::runtime_error("coil write echo mismatch");
+      if (&state == &pump_on_ && paired_pump_) {
+        paired_pump_->set(enabled, write_may_have_occurred);
+        state = enabled;
+        pump_output_valid_ = true;
+      } else {
+        if (read_single_bit(kReadCoils, address) != enabled) {
+          write_may_have_occurred = true;
+          write_single_coil(address, enabled);
         }
+        state = read_single_bit(kReadCoils, address);
       }
-      state = read_single_bit(kReadCoils, static_cast<uint16_t>(address));
       response.enabled = state;
       if (state != enabled) {
         throw std::runtime_error("coil state readback mismatch");
@@ -369,6 +354,7 @@ private:
       digital_error_.clear();
     } catch (const std::exception & error) {
       digital_client_->close();
+      if (&state == &pump_on_) pump_output_valid_ = false;
       const std::string what =
         write_may_have_occurred ? "output state unknown: " : "not executed: ";
       fill_error(response.error, ErrorCode::RT_PLC_UNAVAILABLE, what + error.what(), true);
@@ -399,6 +385,10 @@ private:
       throw std::invalid_argument("battery Key output addresses must be distinct");
     }
     if (vacuum_configured_) {
+      const auto second =
+        get_parameter("digital.outputs.vacuum_pump_relay.second_do_address").as_int();
+      if (second == left || second == right)
+        throw std::invalid_argument("battery Key overlaps second pump");
       for (const char * name : {"vacuum_pump_relay", "left_vacuum_valve", "right_vacuum_valve"}) {
         const int output =
           read_integer_parameter(std::string("digital.outputs.") + name + ".do_address", 0, 65535);
@@ -505,13 +495,17 @@ private:
 
   void write_battery_key(size_t side, bool on)
   {
-    const auto address = static_cast<uint16_t>(battery_key_address_[side]);
+    write_single_coil(static_cast<uint16_t>(battery_key_address_[side]), on);
+  }
+
+  void write_single_coil(uint16_t address, bool on)
+  {
     const uint16_t value = on ? kCoilOn : kCoilOff;
     const auto reply = request(*digital_client_, digital_config_, kWriteSingleCoil, address, value);
     if (
       reply.size() != 5 || read_uint16_be(reply.data() + 1) != address ||
       read_uint16_be(reply.data() + 3) != value) {
-      throw std::runtime_error("battery Key coil write echo mismatch");
+      throw std::runtime_error("coil write echo mismatch");
     }
   }
 
@@ -655,7 +649,8 @@ private:
         publish_infrared_state(false, false, false, "infrared input is not configured");
       }
       if (vacuum_configured_) {
-        pump_on_ = read_output("digital.outputs.vacuum_pump_relay.do_address");
+        pump_on_ = paired_pump_ ? paired_pump_->read()
+                                : read_output("digital.outputs.vacuum_pump_relay.do_address");
         left_valve_on_ = read_output("digital.outputs.left_vacuum_valve.do_address");
         right_valve_on_ = read_output("digital.outputs.right_vacuum_valve.do_address");
         pump_output_valid_ = true;
@@ -905,6 +900,9 @@ private:
       (!pressure_configured_ || (left_pressure_.valid && right_pressure_.valid)) &&
       pump_output_valid_ && left_valve_output_valid_ && right_valve_output_valid_;
     message.pump_output_valid = pump_output_valid_;
+    if (paired_pump_) {
+      paired_pump_->publish(message.data_fresh);
+    }
     message.vacuum_pump_on = pump_on_;
     message.left_valve_output_valid = left_valve_output_valid_;
     message.left_solenoid_on = left_valve_on_;
@@ -942,6 +940,7 @@ private:
   ModuleConfig analog_config_;
   std::optional<infra_modbus::Client> digital_client_;
   std::optional<infra_modbus::Client> analog_client_;
+  std::optional<PairedPump> paired_pump_;
   bool vacuum_configured_{false};
   bool pressure_configured_{false};
   bool infrared_configured_{false};

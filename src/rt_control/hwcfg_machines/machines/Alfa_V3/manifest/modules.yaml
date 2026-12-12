@@ -244,6 +244,7 @@ modules:
     - installed motor limits and stored ACC/DEC/MAX_SPD readback
     - head gimbal transmission parameters
     config_file: machines/Alfa_V3/head_gimbal.yaml
+    unit_file: head_zero.yaml
     device_refs:
     - devices/damiao_dm_j4310_2ec_v1_1.yaml
     can_interface_key: head

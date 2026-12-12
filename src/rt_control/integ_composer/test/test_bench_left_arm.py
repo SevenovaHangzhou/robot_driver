@@ -220,8 +220,8 @@ def test_motion_scope_real_mode_uses_confirmed_directions_and_stop_parameters(sh
         signs.append(1 if profile["tpdo"][0]["channels"][0]["factor"] > 0 else -1)
         sdos.append({entry["index"]: entry["value"] for entry in profile["sdo"]})
     assert signs == [1] * 7
-    # CSP, fault reaction = quick-stop ramp then disable, quick-stop deceleration 40 deg/s^2.
-    assert sdos == [{0x6060: 8, 0x605E: 2, 0x6085: 58254}] * 7
+    # CSP, fault reaction, quick-stop deceleration, and the requested sync-error limit.
+    assert sdos == [{0x6060: 8, 0x605E: 2, 0x6085: 58254, 0x10F1: 18}] * 7
 
 
 @pytest.mark.parametrize("mock", [False, True])

@@ -15,9 +15,12 @@ import robot_interfaces_qos
 from robot_rt_control_interfaces.msg import SensorStatus, SensorStatusArray
 from robot_rt_control_interfaces.srv import SetEnabled
 from robot_system_interfaces.msg import ErrorCode
+from rt_control_interfaces.msg import PlcIoState
+from std_msgs.msg import UInt8
+from std_srvs.srv import Trigger
 from sensor_msgs.msg import FluidPressure
 
-PUMP, LEFT, RIGHT = 0, 1, 2
+PUMP, SECOND, LEFT, RIGHT = 8, 9, 5, 4
 LEFT_AI, RIGHT_AI = 0, 1
 
 
@@ -25,7 +28,10 @@ class FakePlc:
     """FC01 read coils, FC05 write coil, FC04 read input registers; one shared memory map."""
 
     def __init__(self):
-        self.coils = {PUMP: False, LEFT: False, RIGHT: False}
+        self.coils = {PUMP: False, SECOND: False, LEFT: False, RIGHT: False}
+        self.writes = []
+        self.stuck = False
+        self.samples = []
         self.registers = {LEFT_AI: 1000, RIGHT_AI: 1000}  # 0 kPa
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
@@ -51,8 +57,17 @@ class FakePlc:
                 pdu = connection.recv(length - 1, socket.MSG_WAITALL)
                 function, address, value = pdu[0], *struct.unpack(">HH", pdu[1:5])
                 if function == 1:
-                    body = bytes([1, 1, int(self.coils[address])])
+                    bits = sum(int(self.coils[address + i]) << i for i in range(value))
+                    body = bytes([1, 1, bits])
+                elif function == 15:
+                    self.writes.append(pdu)
+                    assert address == PUMP and value == 2 and pdu[5:] in (b'\x01\x03', b'\x01\x00')
+                    self.coils[PUMP] = bool(pdu[6] & 1)
+                    if not self.stuck:
+                        self.coils[SECOND] = bool(pdu[6] & 2)
+                    body = pdu[:5]
                 elif function == 5:
+                    self.writes.append(pdu)
                     self.coils[address] = value == 0xFF00
                     body = pdu[:5]
                 elif function == 4:
@@ -64,9 +79,9 @@ class FakePlc:
 
 # One node process for the module: a second DDS participant started right after the first exits
 # is not reliably discovered in CI sandboxes.
-@pytest.fixture(scope="module", params=[(True, True), (False, True), (True, False)])
+@pytest.fixture(scope="module", params=[(True, True, True), (False, True, True), (True, False, False)])
 def plc(request):
-    pressure_configured, right_control = request.param
+    pressure_configured, right_control, paired = request.param
     fake = FakePlc()
     parameters = {
         "digital.module.host": "127.0.0.1",
@@ -89,6 +104,10 @@ def plc(request):
         for side in ("left", "right"):
             parameters[f"analog.inputs.{side}_vacuum_sensor.register"] = -1
             parameters[f"analog.inputs.{side}_vacuum_sensor.sensor_id"] = "TBD"
+    fake.paired = paired
+    if fake.paired:
+        parameters['digital.outputs.vacuum_pump_relay.second_do_address'] = SECOND
+        parameters['digital.outputs.vacuum_pump_relay.left_do_address'] = SECOND
     fake.pressure_configured = pressure_configured
     arguments = [item for key, value in parameters.items() for item in ("-p", f"{key}:={value}")]
     executable = Path(get_package_prefix("periph_plc_io")) / "lib/periph_plc_io/plc_io_modbus"
@@ -97,6 +116,19 @@ def plc(request):
     try:
         peer = rclpy.create_node("plc_test_peer")
         pressures, statuses = {"left": [], "right": []}, []
+        peer.create_subscription(PlcIoState, '/plc/io_state', fake.samples.append, 10)
+        fake.pump_states = []
+        peer.create_subscription(UInt8, '/plc_io_modbus/pump/state', fake.pump_states.append, 1)
+        starts = {side: peer.create_client(Trigger, f'/plc_io_modbus/pump/{side}/start')
+                  for side in ('left', 'right')}
+
+        def start(side):
+            assert starts[side].wait_for_service(timeout_sec=2.0)
+            future = starts[side].call_async(Trigger.Request())
+            rclpy.spin_until_future_complete(peer, future, timeout_sec=5.0)
+            return future.result()
+
+        fake.start = start
         for side in pressures:
             peer.create_subscription(
                 FluidPressure,
@@ -112,8 +144,8 @@ def plc(request):
             for name in ("pump", "left_valve", "right_valve")
         }
 
-        def call(name, enabled):
-            future = clients[name].call_async(SetEnabled.Request(enabled=enabled, reason="test"))
+        def call(name, enabled, reason='test'):
+            future = clients[name].call_async(SetEnabled.Request(enabled=enabled, reason=reason))
             rclpy.spin_until_future_complete(peer, future, timeout_sec=5.0)
             return future.result()
 
@@ -133,6 +165,81 @@ def plc(request):
         node.wait(timeout=10)
 
 
+@pytest.mark.parametrize('second, left, key', [(10, 5, 1), (9, 9, 1), (9, 5, 9)])
+def test_invalid_pair_fails_before_any_io(second, left, key, tmp_path):
+    params = {
+        'digital.module.host': '127.0.0.1',
+        'analog.module.host': '127.0.0.1',
+        'vacuum_system.configured': True,
+        'pressure_system.configured': False,
+        'digital.outputs.vacuum_pump_relay.do_address': PUMP,
+        'digital.outputs.vacuum_pump_relay.second_do_address': second,
+        'digital.outputs.left_vacuum_valve.do_address': left,
+        'digital.outputs.right_vacuum_valve.do_address': RIGHT,
+        'battery_keys.enabled': True,
+        'battery_keys.left.do_address': key,
+        'battery_keys.right.do_address': 2,
+        'battery_keys.pulse_ms': 500,
+        'battery_keys.latch_file': str(tmp_path / 'latch.json'),
+    }
+    executable = Path(get_package_prefix('periph_plc_io')) / 'lib/periph_plc_io/plc_io_modbus'
+    args = [arg for k, v in params.items() for arg in ('-p', f'{k}:={v}')]
+    proc = subprocess.run([str(executable), '--ros-args', *args], capture_output=True, timeout=5)
+    assert proc.returncode != 0 and b'second pump' in proc.stderr
+
+
+def test_pump_group_command_and_readback(plc):
+    fake, call, spin, _, _ = plc
+    assert not fake.writes
+    if not fake.paired:
+        assert call('pump', True).accepted and not fake.coils[SECOND]
+        assert call('pump', False).accepted
+        return
+    assert call('pump', True, 'operator_web').accepted
+    assert call('pump', True, 'robot_autonomy').accepted
+    assert fake.writes == [bytes.fromhex('0f 0008 0002 01 03')]
+    assert fake.coils[PUMP] and fake.coils[SECOND]
+    if fake.pressure_configured:
+        assert call('pump', False, 'operator_web').accepted
+    else:
+        assert not call('pump', False, 'operator_web').accepted
+        assert fake.coils[PUMP] and fake.coils[SECOND]
+        assert call('pump', False, 'manual').accepted
+    assert fake.writes[-1] == bytes.fromhex('0f 0008 0002 01 00')
+    assert not fake.coils[PUMP] and not fake.coils[SECOND]
+    fake.stuck = True
+    result = call('pump', True, 'robot_autonomy')
+    assert not result.accepted and result.error.code == ErrorCode.RT_PLC_UNAVAILABLE
+    spin(0.25)
+    assert not fake.samples[-1].pump_output_valid and not fake.samples[-1].data_fresh
+    assert len(fake.writes) == 3
+    fake.stuck = False
+    assert call('pump', True).accepted
+    spin(0.2)
+    assert fake.samples[-1].pump_output_valid and fake.samples[-1].vacuum_pump_on
+    assert call('pump', False, 'manual').accepted
+
+
+def test_start_one_preserves_peer_and_group_stop_guard(plc):
+    fake, call, spin, _, _ = plc
+    if not fake.paired:
+        assert not fake.pump_states
+        return
+    for side, target, peer, mask in [('left', SECOND, PUMP, 1), ('right', PUMP, SECOND, 2)]:
+        before = len(fake.writes)
+        assert fake.start(side).success
+        assert fake.coils[target] and not fake.coils[peer]
+        assert fake.start(side).success
+        assert fake.writes[before:] == [struct.pack('>BHH', 5, target, 0xFF00)]
+        spin(0.25)
+        assert fake.pump_states[-1].data == mask
+        assert fake.samples[-1].pump_output_valid and fake.samples[-1].vacuum_pump_on
+        assert fake.start('right' if side == 'left' else 'left').success
+        assert fake.coils[PUMP] and fake.coils[SECOND]
+        assert call('pump', False, 'manual').accepted
+        assert not fake.coils[PUMP] and not fake.coils[SECOND]
+
+
 def test_pump_stop_waits_for_released_valves_and_pressures(plc):
     fake, call, spin, _, _ = plc
     reply = call("pump", True)
@@ -141,6 +248,7 @@ def test_pump_stop_waits_for_released_valves_and_pressures(plc):
     assert call("left_valve", True).accepted and fake.coils[LEFT]
     refused = call("pump", False)
     assert not refused.accepted and refused.enabled and fake.coils[PUMP]
+    assert fake.coils[SECOND] == fake.paired
     assert refused.error.code == ErrorCode.RT_POSSIBLE_LOAD_HELD
     assert call("left_valve", False).accepted
     if not fake.pressure_configured:

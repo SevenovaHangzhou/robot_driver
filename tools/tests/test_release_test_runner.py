@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import release_test_runner as rtr
+import scoped_tests
 
 CASES_DIR = ROOT / "domains/rt_control/testing/cases"
 
@@ -36,6 +37,34 @@ def make_case(**overrides):
 
 
 class CatalogLoadingTest(unittest.TestCase):
+    def test_inventory_is_read_only_and_distinguishes_automation_from_auto(self):
+        from unittest.mock import patch
+
+        with (
+            patch.object(rtr, "run_auto") as run,
+            patch.object(rtr, "collect_release_identity") as identity,
+            patch("builtins.print") as output,
+        ):
+            self.assertEqual(rtr.main(["--repo-root", str(ROOT), "inventory"]), 0)
+        run.assert_not_called()
+        identity.assert_not_called()
+        inventory = json.loads(output.call_args.args[0])
+        self.assertEqual(inventory["total"], 33)
+        self.assertEqual(inventory["v010_non_retired"], {"run": 14, "reference": 8})
+        items = {case["id"]: case for case in inventory["cases"]}
+        self.assertEqual(items["TC-ST-02"]["status"], "automated")
+        self.assertFalse(items["TC-ST-02"]["has_auto"])
+        self.assertTrue(items["TC-RT-04"]["has_auto"])
+        self.assertEqual(items["TC-RO-05"]["status"], "retired")
+        for item in items.values():
+            self.assertFalse({"entry", "auto", "cleanup", "pass"}.intersection(item))
+
+    def test_scope_recommendations_match_non_retired_catalog(self):
+        cases, errors = rtr.load_cases(CASES_DIR)
+        self.assertFalse(errors)
+        covers = scoped_tests.load_case_covers(CASES_DIR)
+        self.assertEqual(covers, {c["id"]: c["covers"] for c in rtr.select_cases(cases)})
+
     def test_real_catalog_loads_all_cases_without_errors(self):
         cases, errors = rtr.load_cases(CASES_DIR)
         self.assertEqual(errors, [])

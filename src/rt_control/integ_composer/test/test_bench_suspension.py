@@ -157,6 +157,7 @@ def test_real_drive_config_carries_the_confirmed_scale_speed_and_ramps(shares, t
     assert pp["profile_velocity_per_metre_per_second"] == pytest.approx(30000.0)
     assert (pp["max_velocity"], pp["max_profile_velocity"]) == (0.03, 900)
     assert config["sdo"] == [
+        {"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 18},
         {"index": 0x6083, "sub_index": 0, "type": "uint32", "value": 5556},
         {"index": 0x6084, "sub_index": 0, "type": "uint32", "value": 5556},
     ]

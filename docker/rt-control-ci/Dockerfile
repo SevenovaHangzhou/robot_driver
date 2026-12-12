@@ -39,7 +39,7 @@ RUN test -n "${IGH_VERSION}" && [[ "${IGH_COMMIT}" =~ ^[0-9a-f]{40}$ ]] \
 
 COPY patches/igh/0001-preserve-verified-pdo-config.patch /tmp/0001.patch
 COPY patches/igh/0002-dc-offset-use-sent-application-time.patch /tmp/0002.patch
-COPY patches/igh/0003-preop-only-coe.patch /tmp/0003.patch
+COPY patches/igh/0003-op-sdo-read.patch /tmp/0003.patch
 COPY patches/igh/0004-dc-offset-trigger-100us.patch /tmp/0004.patch
 
 RUN git init /tmp/ethercat \

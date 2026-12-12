@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 import subprocess
@@ -92,6 +93,30 @@ def select_cases(cases, gate=None, tiers=None, ids=None) -> list[dict]:
             continue
         out.append(case)
     return out
+
+
+def inventory(cases):
+    """Report catalog metadata, never executable commands or an acceptance verdict."""
+    historical = select_cases(cases, gate="v010")
+    return {
+        "total": len(cases),
+        "by_status": Counter(case["status"] for case in cases),
+        "by_risk": Counter(case["risk"] for case in cases),
+        "v010_non_retired": Counter(case["v010_gate"] for case in historical),
+        "cases": [
+            {
+                "id": case["id"],
+                "title": case["title"],
+                "area": case["area"],
+                "risk": case["risk"],
+                "status": case["status"],
+                "v010_gate": case["v010_gate"],
+                "has_auto": bool(case.get("auto")),
+                "traces": case["traces"],
+            }
+            for case in cases
+        ],
+    }
 
 
 # ---------------------------------------------------------------- auto execution
@@ -409,6 +434,7 @@ def main(argv=None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("validate")
+    sub.add_parser("inventory", help="只读盘点历史用例（含退役），不执行、不生成验收结论")
     plan = sub.add_parser("plan")
     _add_selection(plan)
     plan.add_argument("--cards", type=Path, default=None)
@@ -433,8 +459,11 @@ def main(argv=None) -> int:
     if errors:
         for error in errors:
             print(f"CASE-ERROR: {error}", file=sys.stderr)
-        if args.command == "validate":
+        if args.command in ("validate", "inventory"):
             return 1
+    if args.command == "inventory":
+        print(json.dumps(inventory(cases), ensure_ascii=False, indent=2))
+        return 0
     if args.command == "validate":
         print(f"OK: {len(cases)} cases valid")
         return 0

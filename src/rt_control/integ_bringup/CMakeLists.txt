@@ -69,6 +69,7 @@ if(BUILD_TESTING)
   target_include_directories(test_control_loop_timing PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
   find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_launch_selection test/test_launch_selection.py)
   ament_add_pytest_test(test_ultrasonic_launch test/test_ultrasonic_launch.py)
   ament_add_pytest_test(test_scope_lifecycle test/test_scope_lifecycle.py)
   ament_add_pytest_test(test_startup_reset test/test_startup_reset.py)

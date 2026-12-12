@@ -1,3 +1,6 @@
+# ELECTRI-282: PREOP 2026-12-12, P140000100 rev 1, both wrists uint16 rw.
+# Candidate counter only; elapsed-time tolerance not qualified. Raw bench stays read-only.
+full_machine_sync_limit: 18
 driver_config:
   metadata:
     profile_kind: passive_force_torque_input_only

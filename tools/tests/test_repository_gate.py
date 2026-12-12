@@ -318,30 +318,9 @@ htmlcov
                 )
 
     def test_ci_workflow_must_preserve_governance_before_build(self):
-        valid = """on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-  schedule:
-    - cron: "0 18 * * *"
-permissions:
-  contents: read
-jobs:
-  governance:
-    steps:
-      - run: pre-commit run --all-files
-      - run: python3 tools/pr_contract_gate.py --event-path event.json
-  build:
-    needs: governance
-    if: contains(github.event.pull_request.labels.*.name, 'full-ci')
-    steps:
-      - run: vcs import . < deps.repos
-      - run: RT_CONTROL_NATIVE_WS=/tmp/rt-control-ci-ws tools/bootstrap_native_dev.sh prepare
-      - run: ./configure --prefix=/usr/local/etherlab --disable-kernel
-      - run: rosdep install --dependency-types test
-      - run: colcon build --packages-up-to integ_bringup
-      - run: colcon test --packages-up-to integ_bringup
-      - run: check_urdf robot.urdf
-"""
+        with tempfile.TemporaryDirectory() as directory:
+            self.make_valid_repository(Path(directory))
+            valid = (Path(directory) / ".github/workflows/rt-control-ci.yml").read_text()
         self.assertEqual(repository_gate.check_ci_workflow_policy(valid), [])
 
         redundant = valid.replace(
@@ -360,19 +339,21 @@ jobs:
         )
 
         weakened = valid.replace("    needs: governance\n", "").replace(
-            "      - run: colcon test --packages-up-to integ_bringup\n", ""
+            "colcon test", "not-a-test"
         )
         findings = repository_gate.check_ci_workflow_policy(weakened)
         self.assert_has(findings, "build job must depend on governance")
         self.assert_has(findings, "build job must run colcon test")
 
-        every_pr = valid.replace(
-            "    if: contains(github.event.pull_request.labels.*.name, 'full-ci')\n", ""
-        )
-        self.assert_has(
-            repository_gate.check_ci_workflow_policy(every_pr),
-            "only nightly, on dispatch or for the full-ci label",
-        )
+        for token, message in (
+            ("full-ci", "full-ci override"),
+            ("needs.governance.outputs.mode", "impact plan"),
+            ("tools/scoped_tests.py", "resolve the PR impact plan"),
+            ("--packages-above-and-dependencies", "test affected packages"),
+            ("--return-code-on-test-failure", "propagate test failures"),
+            ("colcon test-result", "check the test report"),
+        ):
+            self.assert_has(repository_gate.check_ci_workflow_policy(valid.replace(token, "missing")), message)
 
         unprepared = valid.replace(
             "      - run: RT_CONTROL_NATIVE_WS=/tmp/rt-control-ci-ws "
@@ -479,16 +460,19 @@ jobs:
     steps:
       - run: pre-commit run --all-files
       - run: python3 tools/pr_contract_gate.py --event-path event.json
+      - run: python3 tools/scoped_tests.py --base main --github-output output
   build:
     needs: governance
-    if: contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: needs.governance.outputs.mode != 'gate' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     steps:
       - run: vcs import . < deps.repos
       - run: RT_CONTROL_NATIVE_WS=/tmp/rt-control-ci-ws tools/bootstrap_native_dev.sh prepare
       - run: ./configure --prefix=/usr/local/etherlab --disable-kernel
       - run: rosdep install --dependency-types test
       - run: colcon build --packages-up-to integ_bringup
-      - run: colcon test --packages-up-to integ_bringup
+      - run: colcon build --packages-above-and-dependencies periph_bms
+      - run: colcon test --return-code-on-test-failure --packages-above periph_bms
+      - run: colcon test-result --verbose
       - run: check_urdf robot.urdf
 """,
             ".github/workflows/pr-metadata-governance.yml": """on:

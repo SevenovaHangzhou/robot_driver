@@ -6,8 +6,11 @@ authorities:
   source: rt_control_bringup/config/machines/alfa_v3_swerve_mechanics.draft.yaml:steering
   counts: steering drives Q4 encoder 65536 counts per motor turn read back on rings 1/3/5/7 (2026-10-14/15)
   motor_encoder_type: user 2026-10-31, Q4 encoder uses the vendor's magnetic-encoder alarm entries
+  rated_ratings: 'rated current and torque were transposed (ELECTRI-298, user 2026-12-16); 1.27 N.m matches
+    the Kinco FD low-voltage servo manual p.32 SMC60S-0040-30XXX torque-speed curve and 400 W at 3000 rpm'
 pending_facts:
 - live identity and calibration
+- nameplate re-read of the 11.95 A rated current; the manual curve confirms only the rated torque
 family: kinco
 fault_table: devices/faults/kinco_fd.yaml
 motor_encoder_type: magnetic
@@ -18,5 +21,5 @@ spec:
   rated_power_w_as_printed: 400
   rated_voltage_v_as_printed: 48
   rated_speed_rpm_as_printed: 3000
-  rated_current_a_as_printed: 1.27
-  rated_torque_nm_as_printed: 11.95
+  rated_current_a_as_printed: 11.95
+  rated_torque_nm_as_printed: 1.27

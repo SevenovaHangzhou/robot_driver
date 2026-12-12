@@ -77,6 +77,9 @@ def test_real_lift_runs_the_cia402_drive_in_csp(render):
     assert result["parameter_exports"]["motion_command_interfaces"] == ["position"]
 
     config = yaml.safe_load(result["runtime_files"]["updown.yaml"])
+    assert config["sdo"] == [
+        {"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 18},
+    ]
     assert config["use_slave_pdo_defaults"] is True
     assert config["auto_fault_reset"] is False and config["auto_state_transitions"] is False
     rpdo = {channel["index"]: channel for channel in config["rpdo"][0]["channels"]}

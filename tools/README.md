@@ -11,8 +11,17 @@ tools/quality_gate.sh       # 提交/PR 前必跑；pre-commit 与 CI governance
 tools/arch_check.py         # 架构规则（quality_gate 也会跑）；秒级，任何改动后都可单独跑
 ```
 
-增量内环不能替代 `quality_gate.sh`；命中 `patches/`、`deps.repos`、`versions.env`、`docker/`、CI 等全局路径时改跑全量。
+增量内环不能替代 `quality_gate.sh`，也不代替实机验证。
 发布门禁用 `python3 tools/release_test_runner.py`，见 `domains/rt_control/testing/README.md`。
+
+## Scope
+
+`python3 tools/scoped_tests.py` 只预览；`tools/run_scoped_tests.sh` 执行。默认比较 `origin/main...HEAD`，本地还计入暂存、未暂存和未跟踪文件。`--base <ref>` 指定基线，`--add-package <包名>` 可重复追加，`--full` 强制全量。Git 解析失败直接报错。PR 以基线提交和源分支提交的差异为准，不把 CI 缓存计作修改。
+
+- 文档仅做基础检查；普通工具或发布目录改动跑质量门禁。PR 始终执行质量和 PR 契约门禁。
+- 普通包改动先构建该包、下游及其所需依赖，再测试该包和下游。仅为构建引入的上游依赖不跑整套测试。确认工作区有冻结并应用补丁的依赖，按需用 `RT_CONTROL_NATIVE_WS` 指向其工作区（读取 `src/vendor`）。
+- 构建入口、工作流、公共接口锁、上游补丁、关键控制与轨迹契约、机型策略及未知范围升级全量。完整 CI 从仓库包清单发现所有本域包，包含独立的重力前馈、急停外设；沿用上游套件的隔离和排除规则，单独串行跑 `joint_trajectory_controller`。夜间、手动触发或 `full-ci` 标签不裁剪。
+- 影响范围取并集；脚本只列出发布用例提示，不据此执行硬件动作。人工审查发现动态加载、配置绑定等额外依赖时必须加测。
 
 ## ROS 包（C++ / Python）
 

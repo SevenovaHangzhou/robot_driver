@@ -501,8 +501,8 @@ doctor()
   source "${repository_root}/versions.env"
   grep -Fxq "IGH_VERSION=${IGH_VERSION}" "${metadata}" || fail "installed IgH version mismatch"
   grep -Fxq "IGH_COMMIT=${IGH_COMMIT}" "${metadata}" || fail "installed IgH commit mismatch"
-  grep -Fq "IGH_PATCHES=0001-preserve-verified-pdo-config.patch" "${metadata}" ||
-    fail "installed IgH lacks fixed-PDO preservation support"
+  grep -Fxq "IGH_PATCHES=0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-op-sdo-read.patch 0004-dc-offset-trigger-100us.patch" "${metadata}" ||
+    fail "installed IgH patch set does not match the required OP SDO read policy"
   refuse_partial_vendor_tree
   if [[ -d "${vendor_root}" ]]; then
     verify_vendor_heads

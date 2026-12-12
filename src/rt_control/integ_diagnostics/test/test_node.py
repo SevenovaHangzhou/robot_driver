@@ -111,6 +111,8 @@ def test_missing_contract_codes_refuse_to_start():
 
 
 def test_readiness_follows_self_check_and_controller_state(runtime):
+    from rt_control_interfaces.msg import ControlInventory
+
     generated, state_dir = runtime
     node = DiagnosticsNode(
         codes=CODES,
@@ -120,6 +122,8 @@ def test_readiness_follows_self_check_and_controller_state(runtime):
         ],
     )
     peer = rclpy.create_node("diagnostics_test_peer")
+    inventories = []
+    peer.create_subscription(ControlInventory, "/rt/control_inventory", inventories.append, 1)
     controller = {"state": "inactive"}
 
     def list_controllers(_request, response):
@@ -181,6 +185,11 @@ def test_readiness_follows_self_check_and_controller_state(runtime):
     controller["state"] = "active"
     healthy = until(lambda m: m.ready, (diagnostics, enable_status("ENABLED")))
     assert healthy.status == "HEALTHY" and not healthy.errors
+    until(lambda _: inventories and inventories[-1].controller[0].state == "active")
+    snapshot = inventories[-1]
+    assert snapshot.component[0].name == "ecat_arms"
+    assert snapshot.producer_instance_id == healthy.producer_instance_id
+    assert 0 < snapshot.requested_monotonic_ns <= time.monotonic_ns()
 
     # enable_manager latched the drive going offline while enabled.
     offline = enable_status(
@@ -210,6 +219,59 @@ def test_readiness_follows_self_check_and_controller_state(runtime):
     executor.shutdown()
     node.destroy_node()
     peer.destroy_node()
+
+
+def test_inventory_rejects_late_replies_and_missing_peer(runtime):
+    from concurrent.futures import Future
+
+    generated, _ = runtime
+    clock = [10.0]
+    node = DiagnosticsNode(
+        codes=CODES,
+        monotonic=lambda: clock[0],
+        parameter_overrides=[
+            Parameter("generated_dir", value=str(generated)),
+            Parameter("control_scope", value="arms_only"),
+        ],
+    )
+    issued, requests, sent, removed = [], [], [], []
+
+    def request(message):
+        issued.append(message)
+        requests.append(Future())
+        return requests[-1]
+
+    node._inventory = SimpleNamespace(publish=sent.append)
+    node._list_controllers = node._list_hardware = SimpleNamespace(
+        call_async=request, service_is_ready=lambda: True, remove_pending_request=removed.append
+    )
+    node._tick()
+    assert [type(request) for request in issued] == [
+        ListControllers.Request,
+        ListHardwareComponents.Request,
+    ]
+    requests[0].set_result(ListControllers.Response())
+    clock[0] += 1
+    node._tick()
+    assert removed == [requests[1]]
+    requests[1].set_result(ListHardwareComponents.Response())
+    requests[2].set_result(ListControllers.Response())
+    assert not sent
+    clock[0] += 0.25
+    requests[3].set_result(ListHardwareComponents.Response())
+    assert len(issued) == 4  # Two rounds, no extra requests for the inventory publisher.
+    assert len(sent) == 1 and sent[0].requested_monotonic_ns == 11_000_000_000
+    clock[0] = 12.0
+    node._tick()
+    requests[5].set_result(ListHardwareComponents.Response())
+    clock[0] = 13.0  # Deadline reached before the next timer callback runs.
+    requests[4].set_result(ListControllers.Response())
+    assert len(sent) == 1
+    node._list_hardware = SimpleNamespace(service_is_ready=lambda: False)
+    node._tick()
+    assert len(issued) == 7 and isinstance(issued[-1], ListControllers.Request)
+    assert len(sent) == 1
+    node.destroy_node()
 
 
 def test_lasting_plc_problem_degrades_readiness_and_clears_itself(runtime):

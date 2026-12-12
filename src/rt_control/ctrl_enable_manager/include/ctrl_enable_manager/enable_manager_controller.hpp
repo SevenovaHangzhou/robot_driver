@@ -491,6 +491,8 @@ private:
   std::vector<hw_semantic_components::Cia402Axis> cia402_axes_;
   std::vector<std::unique_ptr<HandshakeDevice>> handshake_devices_;
   bool device_stage_{false};
+  bool homing_timer_started_{false};
+  std::chrono::milliseconds homing_budget_{0};
   // Extra state values copied into diagnostics: <diagnostic_joints>/<diagnostic_joint_interfaces>.
   std::vector<std::string> diagnostic_state_names_;
   std::vector<std::size_t> diagnostic_state_indices_;

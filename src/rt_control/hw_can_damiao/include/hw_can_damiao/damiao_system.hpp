@@ -97,12 +97,15 @@ private:
   std::vector<Motor> motors_;
   bool hardware_active_{false};
   bool command_interfaces_active_{false};
+  bool home_handoff_pending_{false};
   double enable_request_{0.0};
   double reset_generation_{0.0};
   double phase_state_{0.0};
   double fault_latched_state_{0.0};
   double handled_reset_generation_state_{0.0};
   double motion_allowed_state_{0.0};
+  std::optional<EnableHome> enable_home_;
+  std::array<double, 2> handshake_hold_{};
   std::optional<HeadStateMachine> state_machine_;
   std::optional<CommandRateLimiter> command_rate_limiter_;
   std::optional<CommandRateLimiter> special_rate_limiter_;

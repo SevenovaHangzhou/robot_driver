@@ -45,6 +45,8 @@
 
 | integration-20261015-02#F1–F4 | 控制器参数声明化；部署时生成、启动只校验；EtherCAT 设备族注册表与主站 profile | [ELECTRI-184 声明式组合与生成物](records/2026-10-15-electri-184-declarative-composer-artifacts.md) | UNVERIFIED（T0 定向测试；部署/实机未验） |
 
+| integration-20261213-02 | `rt_diagnostics` 复用同一轮列表查询，发布同机只读明细，不改变使能准入 | [控制器与硬件快照](records/2026-12-13-diagnostic-inventory.md) | PARTIAL（T0，未实机） |
+
 ## 跨区事实关联
 
 | 当前来源坐标 | 事实 | 原始记录 | 验证状态 |

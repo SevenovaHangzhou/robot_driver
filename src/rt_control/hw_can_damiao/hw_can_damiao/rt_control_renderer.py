@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from copy import deepcopy
 import json
+import math
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -45,7 +46,8 @@ def validate_device(data: Mapping, *, render_mode: str) -> Mapping:
 
 def render(request: Mapping) -> Mapping:
     machine = validate_module(request["module"], request["machine"])
-    validate_unit(request["module"], request["unit"])
+    unit = validate_unit(request["module"], request["unit"])
+    home = unit.get("spec", {}).get("enable_home")
     mock = request["use_mock_hardware"]
     if not mock and machine["verified"] is not True:
         raise ValueError("D-b: head_gimbal configuration is not verified")
@@ -73,8 +75,11 @@ def render(request: Mapping) -> Mapping:
     if not mock and params["can_interface"] == "TBD":
         raise ValueError("Required head CAN interface is TBD")
     joints = []
+    homing_budget_ms = 0
     limits = request["robot_model"]["joint_limits"]
     limits = limits["joints"]
+    if home and home['joint'] not in {entry['robot_model_joint'] for entry in spec['joints']}:
+        raise ValueError('Enable-home axis must be a configured head joint')
     for entry in spec["joints"]:
         validate_device(request["devices"][entry["device"]], render_mode=request["render_mode"])
         joint = ET.Element("joint", name=entry["robot_model_joint"])
@@ -91,6 +96,17 @@ def render(request: Mapping) -> Mapping:
         lower, upper = bound["lower_position_rad"], bound["upper_position_rad"]
         if lower >= upper:
             raise ValueError("Head model limits require min < max")
+        if home and entry['robot_model_joint'] == home['joint']:
+            target = unit['spec']['zero_rad']
+            if not isinstance(target, (float, int)) or not lower < target < upper:
+                raise ValueError('Enable-home needs a calibrated zero inside the command range')
+            margin = math.radians(home['margin_deg'])
+            distance = max(upper + margin - target, target - lower + margin)
+            homing_budget_ms = math.ceil(distance * 1000 / entry['velocity_limit']) + home['timeout_margin_ms']
+            xml_param(joint, 'home_position_rad', target)
+            xml_param(joint, 'home_recovery_margin_rad', math.radians(home['margin_deg']))
+            for key in ('position_tolerance_rad', 'stopped_velocity_rad_s', 'timeout_margin_ms'):
+                xml_param(joint, 'home_' + key, home[key])
         command = ET.SubElement(joint, "command_interface", name="position")
         xml_param(command, "min", lower)
         xml_param(command, "max", upper)
@@ -143,6 +159,7 @@ def render(request: Mapping) -> Mapping:
             "joint_names": [entry["robot_model_joint"] for entry in spec["joints"]],
             "control_name": spec["control_name"],
             # The DaMiao plugin sequences enable itself; enable_manager drives it by handshake.
+            'homing_budget_ms': homing_budget_ms,
             "handshake_devices": [spec["control_name"]],
             "feedback_age_interfaces": [
                 f"{entry['robot_model_joint']}/feedback_age_ms" for entry in spec["joints"]
