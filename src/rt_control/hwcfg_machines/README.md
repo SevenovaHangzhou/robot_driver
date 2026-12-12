@@ -18,6 +18,15 @@ Schemas are owned by `integ_composer` and the relevant protocol packages.
 
 ## Undeployed chassis trajectory candidate
 
+For the full machine select physical profile `advantech_full` and control scope
+`advantech_full_trajectory` explicitly, both at composition and at launch. The
+physical profile is not named after this scope. The scope replaces only the
+inactive base motion writer, retaining the arm, lift, wrist, head and peripheral
+bindings. The original `advantech_full` scope remains the velocity selection.
+The trajectory candidate starts with clock confirmation false. Its presence
+is not permission to switch the running system or enable motion.
+
+
 The explicit `chassis_trajectory` physical profile and control scope select N-08
 `/rt/base/trajectory/command` and R-OUT-33 `/rt/base/trajectory/state` instead of Twist.
 The target unit is `Alfa_V3-Advantech-01`; its existing calibration and geometry are
