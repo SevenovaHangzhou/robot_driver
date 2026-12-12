@@ -10,11 +10,11 @@ namespace ctrl_rolling_trajectory::test
 
 TEST_F(BufferFixture, ConfigurationAndHoldRequireUsableLimits)
 {
-  for (const auto capacity : {0U, 1U, 257U}) {
+  for (const auto capacity : {1U}) {
     config.capacity = capacity;
     EXPECT_FALSE(buffer.configure(config, envelope));
   }
-  for (const auto capacity : {2U, 256U}) {
+  for (const auto capacity : {0U, 2U, 256U, 257U, 65536U}) {
     config.capacity = capacity;
     EXPECT_TRUE(buffer.configure(config, envelope));
   }
@@ -151,6 +151,40 @@ TEST_F(BufferFixture, LimitEvidenceMatchesTheRejectedAxisAndCubicWithoutChanging
       buffer.prepare({0U, valid.data(), valid.size()}, {}, candidate, &detail), RejectCode::kNone);
     EXPECT_EQ(detail.quantity, LimitQuantity::kNone);
   }
+}
+
+TEST_F(BufferFixture, ConfiguredCapacityAcceptsDenseInputsBeyondTwoHundredFiftySix)
+{
+  config.capacity = 4096U;
+  config.max_horizon_ns = 5'000U * kMs;
+  configure();
+  std::vector<JointPoint> points;
+  for (std::uint64_t i = 0; i < 4096U; ++i) points.push_back(point(i));
+  ASSERT_EQ(admit(points), RejectCode::kNone);
+  EXPECT_EQ(buffer.image().point_count, 4096U);
+  JointPoint actual;
+  MonotonicTrajectoryCursor cursor;
+  ASSERT_TRUE(sampleTrajectoryImageMonotonic(buffer.image(), 4094U * kMs + 123U, cursor, actual));
+  EXPECT_EQ(cursor.point_index, 4094U);
+  EXPECT_DOUBLE_EQ(actual.positions.back(), 0.0);
+  points.push_back(point(4096U));
+  EXPECT_EQ(admit(points), RejectCode::kCapacityExceeded);
+  EXPECT_EQ(buffer.image().point_count, 4096U);
+}
+
+TEST_F(BufferFixture, SourceWithoutPointLimitAcceptsMoreThanAFullReceiveRing)
+{
+  config.capacity = 0U;
+  configure();
+  std::vector<JointPoint> points(65537);
+  for (std::size_t i = 0; i < points.size(); ++i) points[i].time_ns = i * 10'000U;
+  ASSERT_EQ(admit(points), RejectCode::kNone);
+  EXPECT_EQ(buffer.image().point_count, points.size());
+  JointPoint actual;
+  MonotonicTrajectoryCursor cursor;
+  ASSERT_TRUE(sampleTrajectoryImageMonotonic(buffer.image(), 655'355'000U, cursor, actual));
+  EXPECT_EQ(cursor.point_index, 65535U);
+  EXPECT_DOUBLE_EQ(actual.positions.back(), 0.0);
 }
 
 TEST_F(BufferFixture, LiftAxisUsesItsOwnPositionLimits)

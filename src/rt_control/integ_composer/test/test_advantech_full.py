@@ -88,7 +88,7 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
     assert rolling["joints"] == ARMS + ["updown"]
-    assert rolling["buffer_capacity"] == 64
+    assert rolling["buffer_capacity"] == 0
     assert rolling["position_margins"] == [0.0] * 15
     assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
     assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
@@ -97,6 +97,15 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert rolling["stop_jerk"][-1] == pytest.approx(20.0)
     assert rolling["stop_groups"] == ["arms"] * 14 + ["lift"]
     assert rolling["low_water_guard_ms"] == 2
+    assert rolling["queued_source_enabled"] is True
+    assert rolling["queued_source_async"] is True
+    assert rolling["queued_source_capacity"] == 8192
+    assert rolling["queued_source_high_water"] == 8192
+    assert rolling["queued_source_input_point_capacity"] == 65536
+    assert rolling["queued_source_samples_per_cycle"] == 8
+    assert rolling["queued_source_work_units_per_cycle"] == 32
+    assert rolling["queued_source_worker_period_us"] == 1000
+    assert rolling["queued_source_ready_guard_ms"] == 4
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"
@@ -105,6 +114,30 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
         "right_wrist_force_sensor_broadcaster",
         "wheel_observation_broadcaster",
     } <= set(result.controller_order["active"])
+
+
+@pytest.mark.parametrize("mock", [True, False])
+def test_lift_rolling_uses_nominal_travel_without_deducting_external_hard_stop_clearance(
+    shares, tmp_path, mock
+):
+    result = full(shares, tmp_path, mock)
+    rolling = result.controllers["arms_rolling"]["ros__parameters"]
+    jtc = result.controllers["arms_jtc"]["ros__parameters"]
+    axis = rolling["joints"].index("updown")
+    jtc_axis = jtc["joints"].index("updown")
+    assert rolling["joint_position_lower"][axis] + rolling["position_margins"][axis] == pytest.approx(
+        -1.033
+    )
+    assert rolling["joint_position_upper"][axis] - rolling["position_margins"][axis] == pytest.approx(
+        0.017
+    )
+    for rolling_name, jtc_name in (
+        ("joint_position_lower", "joint_position_limits_lower"),
+        ("joint_position_upper", "joint_position_limits_upper"),
+        ("joint_velocity_limits", "joint_velocity_limits"),
+        ("joint_acceleration_limits", "joint_acceleration_limits"),
+    ):
+        assert rolling[rolling_name][axis] == jtc[jtc_name][jtc_axis]
 
 
 @pytest.mark.parametrize("mock", [True, False])

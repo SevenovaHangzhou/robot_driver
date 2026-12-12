@@ -90,7 +90,7 @@ def _check_policy(value, source, base, env, binding, label):
 def _per_joint_arrays(value, size, label):
     if isinstance(value, dict):
         for name, child in value.items():
-            if name.endswith(("tolerances", "thresholds")) and len(child) != size:
+            if (name.endswith(("tolerances", "thresholds")) or name == "position_margins") and len(child) != size:
                 raise ValueError(f"Per-joint array length mismatch in {label}: {name}")
             _per_joint_arrays(child, size, label)
 

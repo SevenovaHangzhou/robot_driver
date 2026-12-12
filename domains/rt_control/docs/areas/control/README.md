@@ -73,6 +73,16 @@
 
 [chassis-control-20261125-01](records/2026-11-25-navigation-compatibility.md)#F1–F3：取代前条错误反馈布局，恢复FollowMPPI的27+4×16协议，补真实舵速观测与预测恢复状态；用户批准参考撤权整形。实际消费端4用例和逐步回放5用例通过，包级126独立用例最终通过；接口发布、映射联调及仿真/实车待验（UNVERIFIED，T0）。
 
+[arm-control-20261210-01](records/2026-12-10-rolling-stop-rounding-pr.md)#F1–F2：基于#387+#388，Rolling停车时长保守舍入，8个CTest目标通过；本地验证，未部署（PARTIAL，T0）。
+
+[arm-control-20261210-02](records/2026-12-10-rolling-fixed-fifteen-pr.md)#F1–F3：固定15轴、公共接口锁定、升降行程对齐JTC，Rolling与客户端10个CTest目标通过；基线BMS/JTC测试问题另列，未部署（PARTIAL，T0）。
+
+[arm-control-20261210-03](records/2026-12-10-rolling-execution-queues-pr.md)#F1–F4：执行器/接收与就绪队列分离，M-09无界点序列，21个CTest目标与4097点三模式通过；预算与生产实时性分开，未部署（PARTIAL，T0）。
+
+[control-20261210-rolling-main-integration](records/2026-12-10-rolling-main-integration.md)：三步重构保留主线jerk停车、位置守卫与15轴契约，补齐队列加速度；22个CTest目标通过，整机两项既有配置校验失败在干净main复现（PARTIAL，T0）。
+
+[control-20261212-01](records/2026-12-12-rolling-queued-admission.md)：修复快速拒绝误伤先到合法请求、旧 epoch 清空有效队列两项问题；接收序号与 FIFO 准入序号分离，身份校验先于容量处理（T0，实机未验）。
+
 [chassis-control-20261211-01](records/2026-12-11-swerve-activation-cost.md)#F1–F5：舵轮控制器激活不再在实时线程里创建订阅、读参数或重建核心（研华实测激活 1.29 ms 拖长使能那一拍）；旧消息按 DDS 接收时间隔离，align_first 参数组合设置时即拒绝。包测试 128 项通过，研华复测待做（PARTIAL）。
 
 研华 H2 使能回零的接管范围、停稳条件和验证见[行为记录](records/2026-12-12-head-enable-homing.md)。

@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# Rolling 15 axes and STOP_POSITION_GUARD on top of the 15-axis FJT contract (robot_interfaces #34).
-commit: c21d407544d04907224fdad19b2c7b980a12b2f3
+# Fixed-15 M-09 and R-IN-02; same interface SHA for Motion/client/RT-Control.
+commit: fb44c678593dd0c9fa6df4613a50b05095c01c6a
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

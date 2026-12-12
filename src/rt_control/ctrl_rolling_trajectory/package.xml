@@ -20,6 +20,7 @@
   <depend>robot_rt_control_interfaces</depend>
   <depend>robot_system_interfaces</depend>
   <depend>hw_semantic_components</depend>
+  <depend>ctrl_trajectory_pipeline</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>controller_manager</test_depend>

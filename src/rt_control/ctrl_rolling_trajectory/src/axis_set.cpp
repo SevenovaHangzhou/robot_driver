@@ -9,7 +9,7 @@ bool parseJointNames(
   const std::vector<std::string> & values, JointNames & names, std::string & error)
 {
   if (values.size() != kAxisCount) {
-    error = "joints must contain exactly 14 names in protocol axis order";
+    error = "joints must contain exactly 15 names in protocol axis order";
     return false;
   }
   if (std::set<std::string>(values.begin(), values.end()).size() != kAxisCount) {

@@ -17,12 +17,15 @@ find_package(robot_motion_interfaces REQUIRED)
 find_package(robot_rt_control_interfaces REQUIRED)
 find_package(robot_system_interfaces REQUIRED)
 find_package(hw_semantic_components REQUIRED)
+find_package(ctrl_trajectory_pipeline REQUIRED)
 
 add_library(rolling_trajectory_core
   src/axis_set.cpp
   src/cubic_hermite.cpp
   src/limit_checker.cpp
   src/rolling_buffer.cpp
+  src/rolling_execution.cpp
+  src/rolling_queued_source.cpp
   src/rolling_snapshot.cpp
   src/session_core.cpp
   src/stop_profile.cpp
@@ -36,6 +39,7 @@ target_include_directories(rolling_trajectory_core PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 set_target_properties(rolling_trajectory_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(rolling_trajectory_core PUBLIC ctrl_trajectory_pipeline::ctrl_trajectory_pipeline)
 
 add_library(rolling_trajectory_controller_plugin SHARED
   src/rolling_trajectory_controller.cpp
@@ -43,6 +47,7 @@ add_library(rolling_trajectory_controller_plugin SHARED
   src/rolling_trajectory_diagnostics.cpp
   src/rolling_trajectory_session.cpp
   src/rolling_trajectory_state.cpp
+  src/rolling_trajectory_queued.cpp
 )
 target_compile_features(rolling_trajectory_controller_plugin PUBLIC cxx_std_17)
 target_compile_options(
@@ -67,6 +72,7 @@ ament_target_dependencies(
   robot_rt_control_interfaces
   robot_system_interfaces
   hw_semantic_components
+  ctrl_trajectory_pipeline
 )
 
 if(BUILD_TESTING)
@@ -132,6 +138,16 @@ if(BUILD_TESTING)
   )
   target_include_directories(test_rolling_snapshot PRIVATE include)
   target_link_libraries(test_rolling_snapshot rolling_trajectory_core)
+
+  ament_add_gtest(test_rolling_execution test/test_rolling_execution.cpp)
+  target_compile_features(test_rolling_execution PUBLIC cxx_std_17)
+  target_include_directories(test_rolling_execution PRIVATE include)
+  target_link_libraries(test_rolling_execution rolling_trajectory_core)
+
+  add_executable(test_rolling_queued_source test/test_rolling_queued_source.cpp)
+  target_compile_features(test_rolling_queued_source PUBLIC cxx_std_17)
+  target_link_libraries(test_rolling_queued_source rolling_trajectory_core)
+  add_test(NAME rolling_queued_source_contract COMMAND test_rolling_queued_source)
 
   ament_add_gtest(test_controller_lifecycle
     test/test_controller_lifecycle.cpp
@@ -228,6 +244,7 @@ ament_export_dependencies(
   robot_rt_control_interfaces
   robot_system_interfaces
   hw_semantic_components
+  ctrl_trajectory_pipeline
 )
 
 ament_package()

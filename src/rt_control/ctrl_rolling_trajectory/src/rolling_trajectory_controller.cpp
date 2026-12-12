@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 
 #include "pluginlib/class_list_macros.hpp"
 
@@ -45,7 +46,26 @@ private:
   bool owns_{false};
 };
 
+class QueuedCycleEnd
+{
+public:
+  explicit QueuedCycleEnd(RollingQueuedSource * source) noexcept : source_(source) {}
+  ~QueuedCycleEnd() noexcept
+  {
+    if (source_) source_->endRtCycle();
+  }
+
+private:
+  RollingQueuedSource * source_;
+};
+
 }  // namespace
+
+RollingTrajectoryController::~RollingTrajectoryController()
+{
+  active_.store(false, std::memory_order_release);
+  stopQueuedWorker();
+}
 
 controller_interface::InterfaceConfiguration
 RollingTrajectoryController::command_interface_configuration() const
@@ -68,7 +88,7 @@ RollingTrajectoryController::state_interface_configuration() const
   for (const std::string & joint : runtime_configuration_.joints) {
     configuration.names.emplace_back(joint + "/position");
   }
-  configuration.names.emplace_back(kFeedbackAgeInterface);
+  configuration.names.emplace_back(runtime_configuration_.feedback_age_state_interface);
   return configuration;
 }
 
@@ -76,114 +96,171 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
   const rclcpp_lifecycle::State &)
 {
   active_.store(false, std::memory_order_release);
+  if (queued_worker_failed_.load(std::memory_order_acquire)) {
+    RCLCPP_ERROR(
+      get_node()->get_logger(), "Queued Rolling worker failed; cleanup/configure is required");
+    return controller_interface::CallbackReturn::ERROR;
+  }
   if (
     !configured_ || command_interfaces_.size() != kAxisCount ||
     state_interfaces_.size() != kAxisCount + 1U) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
-      "Rolling controller requires 14 position command/state pairs and feedback age");
+      "Rolling controller requires 15 position command/state pairs and feedback age");
     return controller_interface::CallbackReturn::ERROR;
   }
-
-  std::array<double, kAxisCount> source_commands{};
+  JointPoint held;
   std::array<double, kAxisCount> actual_positions{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const std::string expected_name = runtime_configuration_.joints[axis] + "/position";
     if (
-      command_interfaces_[axis].get_name() != expected_name ||
-      state_interfaces_[axis].get_name() != expected_name) {
+      command_interfaces_[axis].get_prefix_name() != runtime_configuration_.joints[axis] ||
+      command_interfaces_[axis].get_interface_name() != "position" ||
+      state_interfaces_[axis].get_prefix_name() != runtime_configuration_.joints[axis] ||
+      state_interfaces_[axis].get_interface_name() != "position") {
       RCLCPP_ERROR(
         get_node()->get_logger(), "Unexpected position interface order at axis %zu", axis);
       return controller_interface::CallbackReturn::ERROR;
     }
-    const double source_command = command_interfaces_[axis].get_value();
-    const double actual_position = state_interfaces_[axis].get_value();
-    if (
-      !std::isfinite(source_command) || !std::isfinite(actual_position) ||
-      std::abs(source_command - actual_position) >
-        runtime_configuration_.takeover_tolerances[axis]) {
-      RCLCPP_ERROR(
-        get_node()->get_logger(), "Unsafe rolling-controller takeover at axis %zu", axis);
-      return controller_interface::CallbackReturn::ERROR;
-    }
-    source_commands[axis] = source_command;
-    actual_positions[axis] = actual_position;
+    held.positions[axis] = command_interfaces_[axis].get_value();
+    actual_positions[axis] = state_interfaces_[axis].get_value();
   }
-  if (state_interfaces_[kAxisCount].get_name() != kFeedbackAgeInterface) {
+  const std::string_view age_name(runtime_configuration_.feedback_age_state_interface);
+  const auto separator = age_name.rfind('/');
+  if (
+    separator == std::string_view::npos ||
+    age_name.substr(0, separator) != state_interfaces_[kAxisCount].get_prefix_name() ||
+    age_name.substr(separator + 1) != state_interfaces_[kAxisCount].get_interface_name()) {
     RCLCPP_ERROR(get_node()->get_logger(), "Missing shared feedback-age state interface");
     return controller_interface::CallbackReturn::ERROR;
   }
-  const double feedback_age_ms = state_interfaces_[kAxisCount].get_value();
-
-  {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
+  std::unique_lock<std::mutex> lock(callback_mutex_, std::defer_lock);
+  if (!queued_source_) lock.lock();
+  if (
+    activation_epoch_ == std::numeric_limits<std::uint32_t>::max() ||
+    !execution_.activate(held, actual_positions, runtime_configuration_.takeover_tolerances)) {
+    RCLCPP_ERROR(get_node()->get_logger(), "Unsafe rolling-controller takeover or exhausted epoch");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  ++activation_epoch_;
+  if (!queued_source_) {
     buffer_.clear();
-    ++activation_epoch_;
     epoch_sequence_ = 0U;
     last_sequence_ = 0U;
     last_result_ = StateMessage::ACCEPTED;
     previous_stop_reason_ = StateMessage::STOP_NONE;
     session_origin_ns_ = 0;
-    stop_requested_.store(false, std::memory_order_release);
   }
-
-  rt_active_trajectory_ = nullptr;
-  rt_sampling_cursor_.reset();
-  rt_desired_ = JointPoint{};
-  rt_desired_.positions = source_commands;
-  rt_desired_.velocities.fill(0.0);
-  rt_stop_trajectory_ = StopTrajectory{};
-  if (!rt_stop_trajectory_.configure(envelope_, stop_envelope_)) {
-    RCLCPP_ERROR(get_node()->get_logger(), "Failed to reset rolling stop trajectory");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  rt_observed_session_epoch_ = 0U;
-  rt_publication_floor_ = 1U;
-  rt_consumed_publication_sequence_ = 0U;
-  rt_last_accepted_arrival_ns_ = 0U;
-  rt_stop_elapsed_ns_ = 0U;
-  rt_session_state_.store(
-    static_cast<std::uint8_t>(SessionState::kNone), std::memory_order_release);
-  stop_reason_.store(static_cast<std::uint8_t>(StopReason::kNone), std::memory_order_release);
-  execution_time_ns_.store(0U, std::memory_order_release);
-  active_generation_.store(0U, std::memory_order_release);
-  buffered_until_ns_.store(0U, std::memory_order_release);
-  replaceable_from_ns_.store(0U, std::memory_order_release);
+  stop_requested_.store(false, std::memory_order_release);
   prime_start_ns_.store(0, std::memory_order_release);
-  session_epoch_.store(0U, std::memory_order_release);
+  session_epoch_.store(execution_.sessionEpoch(), std::memory_order_release);
   session_publication_floor_.store(1U, std::memory_order_release);
-  initial_handoff_gate_.clear(std::memory_order_release);
+  if (!queued_source_) initial_handoff_gate_.clear(std::memory_order_release);
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     observed_positions_[axis].store(actual_positions[axis], std::memory_order_release);
-    desired_positions_[axis].store(source_commands[axis], std::memory_order_release);
   }
-  observed_feedback_age_ms_.store(feedback_age_ms, std::memory_order_release);
+  observed_feedback_age_ms_.store(
+    state_interfaces_[kAxisCount].get_value(), std::memory_order_release);
+  if (queued_source_) {
+    queued_source_->setRtSession(execution_.sessionEpoch());
+  }
   publishRtStateView();
-  state_publisher_->on_activate();
-  rejection_publisher_->on_activate();
+  if (!queued_source_) {
+    state_publisher_->on_activate();
+    rejection_publisher_->on_activate();
+  } else {
+    queued_lifecycle_epoch_.fetch_add(1U, std::memory_order_release);
+  }
   active_.store(true, std::memory_order_release);
+  queued_wake_.notify_one();
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
 controller_interface::CallbackReturn RollingTrajectoryController::on_deactivate(
   const rclcpp_lifecycle::State &)
 {
+  if (queued_source_) {
+    active_.store(false, std::memory_order_release);
+    execution_.deactivate();
+    stop_requested_.store(false, std::memory_order_release);
+    session_epoch_.store(execution_.sessionEpoch(), std::memory_order_release);
+    queued_source_->setRtSession(0U);
+    queued_source_->endRtCycle();
+    publishRtStateView();
+    queued_lifecycle_epoch_.fetch_add(1U, std::memory_order_release);
+    queued_wake_.notify_one();
+    return controller_interface::CallbackReturn::SUCCESS;
+  }
   {
     std::lock_guard<std::mutex> lock(callback_mutex_);
     active_.store(false, std::memory_order_release);
     buffer_.clear();
     stop_requested_.store(false, std::memory_order_release);
-    stop_reason_.store(
-      static_cast<std::uint8_t>(StopReason::kControllerDeactivated), std::memory_order_release);
-    rt_session_state_.store(
-      static_cast<std::uint8_t>(SessionState::kTerminated), std::memory_order_release);
-    rt_observed_session_epoch_ = session_epoch_.fetch_add(1U, std::memory_order_acq_rel) + 1U;
+    execution_.deactivate();
+    session_epoch_.store(execution_.sessionEpoch(), std::memory_order_release);
     publishRtStateView();
   }
   (void)publishPublicState();
-  state_publisher_->on_deactivate();
-  rejection_publisher_->on_deactivate();
+  std::lock_guard<std::mutex> publish_lock(state_publish_mutex_);
+  if (state_publisher_ && state_publisher_->is_activated()) {
+    state_publisher_->on_deactivate();
+  }
+  if (rejection_publisher_ && rejection_publisher_->is_activated()) {
+    rejection_publisher_->on_deactivate();
+  }
   return controller_interface::CallbackReturn::SUCCESS;
+}
+
+controller_interface::CallbackReturn RollingTrajectoryController::releaseLifecycleResources()
+{
+  (void)on_deactivate(rclcpp_lifecycle::State{});
+  stopQueuedWorker();
+  std::scoped_lock lock(callback_mutex_, state_publish_mutex_);
+  if (queued_source_) synchronizeQueuedLifecycle();
+  if (state_publisher_ && state_publisher_->is_activated()) state_publisher_->on_deactivate();
+  if (rejection_publisher_ && rejection_publisher_->is_activated())
+    rejection_publisher_->on_deactivate();
+  if (state_timer_) {
+    state_timer_->cancel();
+  }
+  state_timer_.reset();
+  batch_subscription_.reset();
+  query_state_service_.reset();
+  state_publisher_.reset();
+  rejection_publisher_.reset();
+  // controller_manager calls node.shutdown() before executor.remove_node().
+  // Keep the registered group alive until the executor detaches this node;
+  // dropping it here leaves an expired group in Humble's executor registry.
+  // Reconfiguration reuses the same empty group, so lifecycle cycles stay bounded.
+  configured_ = false;
+  parameters_frozen_.store(false, std::memory_order_release);
+  return controller_interface::CallbackReturn::SUCCESS;
+}
+
+controller_interface::CallbackReturn RollingTrajectoryController::on_cleanup(
+  const rclcpp_lifecycle::State &)
+{
+  return releaseLifecycleResources();
+}
+
+controller_interface::CallbackReturn RollingTrajectoryController::on_error(
+  const rclcpp_lifecycle::State &)
+{
+  return releaseLifecycleResources();
+}
+
+controller_interface::CallbackReturn RollingTrajectoryController::on_shutdown(
+  const rclcpp_lifecycle::State &)
+{
+  return releaseLifecycleResources();
+}
+
+SessionState RollingTrajectoryController::sessionState() const noexcept
+{
+  // A non-RT request may be acknowledged before the execution owner observes it.
+  if (session_epoch_.load(std::memory_order_acquire) != execution_.sessionEpoch()) {
+    return SessionState::kPriming;
+  }
+  return execution_.state();
 }
 
 controller_interface::return_type RollingTrajectoryController::update(
@@ -192,113 +269,90 @@ controller_interface::return_type RollingTrajectoryController::update(
   if (!active_.load(std::memory_order_acquire)) {
     return controller_interface::return_type::OK;
   }
-
+  QueuedCycleEnd queued_cycle(queued_source_.get());
+  if (
+    queued_source_ && queued_ready_epoch_.load(std::memory_order_acquire) !=
+                        queued_lifecycle_epoch_.load(std::memory_order_acquire)) {
+    return writeRtDesired() ? controller_interface::return_type::OK
+                            : controller_interface::return_type::ERROR;
+  }
+  if (queued_source_ && !runtime_configuration_.queued_source_async) {
+    (void)queued_source_->step(
+      {runtime_configuration_.queued_source_samples_per_cycle,
+       runtime_configuration_.queued_source_work_units_per_cycle});
+  }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     observed_positions_[axis].store(state_interfaces_[axis].get_value(), std::memory_order_release);
   }
   observed_feedback_age_ms_.store(
     state_interfaces_[kAxisCount].get_value(), std::memory_order_release);
 
-  const std::int64_t period_ns = period.nanoseconds();
-  SessionState state = SessionState::kNone;
-  bool coherent_session = false;
+  const auto state = sessionState();
+  const bool initial_handoff =
+    (state != SessionState::kRunning && state != SessionState::kStopping) ||
+    execution_.executionTime() == 0U;
+  OptionalRtFlagGuard handoff(initial_handoff_gate_, initial_handoff);
+  if (!handoff.mayProceed()) {
+    // A non-RT initial admission owns the handoff. Hold without blocking or publishing a
+    // mixed epoch. The core itself is never reset from that callback.
+    return writeRtDesired() ? controller_interface::return_type::OK
+                            : controller_interface::return_type::ERROR;
+  }
+
+  bool coherent = false;
   constexpr std::size_t kMaximumEpochReadAttempts = 3U;
   for (std::size_t attempt = 0U; attempt < kMaximumEpochReadAttempts; ++attempt) {
-    const std::uint64_t epoch_before = session_epoch_.load(std::memory_order_acquire);
-    if (epoch_before != rt_observed_session_epoch_ && !resetRtEpoch(epoch_before)) {
+    const auto epoch = session_epoch_.load(std::memory_order_acquire);
+    if (epoch != execution_.sessionEpoch() && !resetRtEpoch(epoch)) {
       return controller_interface::return_type::ERROR;
     }
-    state = static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire));
-    const std::uint64_t epoch_after = session_epoch_.load(std::memory_order_acquire);
-    if (epoch_before == epoch_after) {
-      coherent_session = true;
+    if (epoch == session_epoch_.load(std::memory_order_acquire)) {
+      coherent = true;
       break;
     }
   }
-  if (!coherent_session) {
-    const bool written = writeRtDesired();
-    publishRtStateView();
-    return written ? controller_interface::return_type::OK
-                   : controller_interface::return_type::ERROR;
+  if (!coherent) {
+    return writeRtDesired() ? controller_interface::return_type::OK
+                            : controller_interface::return_type::ERROR;
   }
-
-  bool update_succeeded = true;
-  if (state == SessionState::kPriming) {
-    if (stop_requested_.load(std::memory_order_acquire)) {
-      update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-    } else if (time.nanoseconds() >= prime_start_ns_.load(std::memory_order_acquire)) {
-      // The first batch starts at its replace_from; until then the arms hold.
-      OptionalRtFlagGuard handoff(initial_handoff_gate_, true);
-      if (handoff.mayProceed()) {
-        const SnapshotConsumeResult consumed = consumeLatestRtTrajectory(true);
-        if (consumed == SnapshotConsumeResult::kInvalid) {
-          update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-        }
-      }
-    }
-  } else if (state == SessionState::kRunning) {
-    if (stop_requested_.load(std::memory_order_acquire)) {
-      update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-    } else {
-      const bool initial_handoff = execution_time_ns_.load(std::memory_order_relaxed) == 0U;
-      OptionalRtFlagGuard handoff(initial_handoff_gate_, initial_handoff);
-      if (!handoff.mayProceed()) {
-        update_succeeded = true;
-      } else {
-        const SnapshotConsumeResult consumed = consumeLatestRtTrajectory(false);
-        if (consumed == SnapshotConsumeResult::kInvalid) {
-          update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-        } else if (!validPeriod(period_ns)) {
-          update_succeeded = beginRtStop(StopReason::kClockAnomaly);
-        } else if (rt_active_trajectory_->final) {
-          // Ends at rest and was checked to be stoppable throughout: no update is awaited.
-          update_succeeded = advanceRtFinal(period_ns);
-          if (!update_succeeded) {
-            update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-          }
-        } else if (elapsedExceeds(
-                     steadyNowNs(), rt_last_accepted_arrival_ns_,
-                     runtime_configuration_.update_timeout_ns)) {
-          update_succeeded = beginRtStop(StopReason::kUpdateTimeout);
-        } else {
-          std::uint64_t next_execution_ns = 0U;
-          JointPoint candidate;
-          const std::uint64_t execution_ns = execution_time_ns_.load(std::memory_order_relaxed);
-          const std::uint64_t buffered_until_ns =
-            buffered_until_ns_.load(std::memory_order_relaxed);
-          const std::uint64_t increment_ns = static_cast<std::uint64_t>(period_ns);
-          if (
-            !addTime(execution_ns, increment_ns, next_execution_ns) ||
-            !sampleTrajectoryImageMonotonic(
-              *rt_active_trajectory_, next_execution_ns, rt_sampling_cursor_, candidate) ||
-            !desiredIsValid(candidate)) {
-            update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-          } else if (
-            !rt_active_trajectory_->final &&
-            buffered_until_ns < next_execution_ns + runtime_configuration_.low_water_guard_ns) {
-            update_succeeded = beginRtStop(StopReason::kLowWater);
-          } else if (!positionGuardAllows(candidate)) {
-            update_succeeded = beginRtStop(StopReason::kPositionGuard);
-          } else {
-            rt_desired_ = candidate;
-            execution_time_ns_.store(next_execution_ns, std::memory_order_release);
-            update_succeeded = updateRtReplaceableBoundary();
-            if (!update_succeeded) {
-              update_succeeded = beginRtStop(StopReason::kInternalInvariant);
-            }
-          }
-        }
-      }
-    }
-  } else if (state == SessionState::kStopping) {
-    update_succeeded = advanceRtStop(period_ns);
-  } else if (state == SessionState::kHolding || state == SessionState::kNone) {
-    rt_desired_.velocities.fill(0.0);
-  }
-
-  const bool written = update_succeeded && writeRtDesired();
+  const auto requested_stop = stop_requested_.exchange(false, std::memory_order_acq_rel)
+                                ? StopReason::kInternalInvariant
+                                : StopReason::kNone;
+  const bool advanced =
+    execution_.tick(time.nanoseconds(), steadyNowNs(), period.nanoseconds(), requested_stop);
+  const bool written = advanced && writeRtDesired();
   publishRtStateView();
   return written ? controller_interface::return_type::OK : controller_interface::return_type::ERROR;
+}
+
+bool RollingTrajectoryController::resetRtEpoch(std::uint64_t epoch) noexcept
+{
+  if (!execution_.startSession(
+        epoch, session_publication_floor_.load(std::memory_order_acquire),
+        prime_start_ns_.load(std::memory_order_acquire))) {
+    return false;
+  }
+  if (queued_source_) {
+    queued_source_->setRtSession(epoch);
+  }
+  return true;
+}
+
+bool RollingTrajectoryController::writeRtDesired() noexcept
+{
+  const auto & desired = execution_.desired();
+  if (!execution_.desiredIsValid(desired)) {
+    return false;
+  }
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    command_interfaces_[axis].set_value(desired.positions[axis]);
+  }
+  return true;
+}
+
+void RollingTrajectoryController::publishRtStateView() noexcept
+{
+  execution_.publishState(steadyNowNs());
 }
 
 std::uint64_t RollingTrajectoryController::steadyNowNs() noexcept
@@ -312,330 +366,6 @@ bool RollingTrajectoryController::elapsedExceeds(
   std::uint64_t now_ns, std::uint64_t start_ns, std::uint64_t limit_ns) noexcept
 {
   return now_ns < start_ns || now_ns - start_ns > limit_ns;
-}
-
-bool RollingTrajectoryController::validPeriod(std::int64_t period_ns) const noexcept
-{
-  return period_ns > 0 && static_cast<std::uint64_t>(period_ns) <=
-                            runtime_configuration_.maximum_controller_period_ns;
-}
-
-bool RollingTrajectoryController::addTime(
-  std::uint64_t value_ns, std::uint64_t increment_ns, std::uint64_t & sum_ns) noexcept
-{
-  if (increment_ns > std::numeric_limits<std::uint64_t>::max() - value_ns) {
-    return false;
-  }
-  sum_ns = value_ns + increment_ns;
-  return true;
-}
-
-bool RollingTrajectoryController::resetRtEpoch(std::uint64_t epoch) noexcept
-{
-  const std::uint64_t publication_floor =
-    session_publication_floor_.load(std::memory_order_acquire);
-  if (publication_floor == 0U) {
-    return false;
-  }
-
-  JointPoint hold;
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    hold.positions[axis] = desired_positions_[axis].load(std::memory_order_acquire);
-    hold.velocities[axis] = 0.0;
-  }
-  if (!desiredIsValid(hold)) {
-    return false;
-  }
-
-  StopTrajectory stop_trajectory;
-  if (!stop_trajectory.configure(envelope_, stop_envelope_)) {
-    return false;
-  }
-
-  rt_active_trajectory_ = nullptr;
-  rt_sampling_cursor_.reset();
-  rt_desired_ = hold;
-  rt_stop_trajectory_ = stop_trajectory;
-  rt_publication_floor_ = publication_floor;
-  rt_consumed_publication_sequence_ = publication_floor - 1U;
-  rt_last_accepted_arrival_ns_ = 0U;
-  rt_stop_elapsed_ns_ = 0U;
-  execution_time_ns_.store(0U, std::memory_order_release);
-  active_generation_.store(0U, std::memory_order_release);
-  buffered_until_ns_.store(0U, std::memory_order_release);
-  replaceable_from_ns_.store(0U, std::memory_order_release);
-  rt_observed_session_epoch_ = epoch;
-  return true;
-}
-
-RollingTrajectoryController::SnapshotConsumeResult
-RollingTrajectoryController::consumeLatestRtTrajectory(bool priming) noexcept
-{
-  const auto * latest = snapshot_exchange_.acquire();
-  if (latest == nullptr) {
-    return SnapshotConsumeResult::kNoChange;
-  }
-  const RollingSnapshot & snapshot = *latest;
-  if (
-    snapshot.publication_sequence < rt_publication_floor_ ||
-    snapshot.publication_sequence <= rt_consumed_publication_sequence_) {
-    return SnapshotConsumeResult::kNoChange;
-  }
-
-  const TrajectoryImage & trajectory = snapshot.trajectory;
-  const auto active_generation = active_generation_.load(std::memory_order_relaxed);
-  if (
-    snapshot.session_epoch != rt_observed_session_epoch_ ||
-    trajectory.generation <= active_generation) {
-    return SnapshotConsumeResult::kInvalid;
-  }
-  const auto execution_ns = execution_time_ns_.load(std::memory_order_relaxed);
-  if (priming) {
-    if (execution_ns != 0U || trajectory.points[0].time_ns != 0U) {
-      return SnapshotConsumeResult::kInvalid;
-    }
-  } else {
-    if (
-      trajectory.points[0].time_ns > execution_ns ||
-      trajectory.points[trajectory.point_count - 1U].time_ns < execution_ns) {
-      return SnapshotConsumeResult::kInvalid;
-    }
-    const auto boundary = replaceable_from_ns_.load(std::memory_order_acquire);
-    const bool initial_handoff = execution_ns == 0U && trajectory.earliest_changed_ns == 0U;
-    if (trajectory.earliest_changed_ns < boundary && !initial_handoff) {
-      return SnapshotConsumeResult::kInvalid;
-    }
-  }
-
-  JointPoint candidate;
-  MonotonicTrajectoryCursor candidate_cursor;
-  std::uint64_t replacement_boundary_ns = 0U;
-  if (
-    !sampleTrajectoryImageMonotonic(trajectory, execution_ns, candidate_cursor, candidate) ||
-    !desiredIsValid(candidate) ||
-    !addTime(execution_ns, runtime_configuration_.replace_lead_ns, replacement_boundary_ns)) {
-    return SnapshotConsumeResult::kInvalid;
-  }
-
-  rt_active_trajectory_ = &trajectory;
-  rt_sampling_cursor_ = candidate_cursor;
-  rt_desired_ = candidate;
-  rt_consumed_publication_sequence_ = snapshot.publication_sequence;
-  rt_last_accepted_arrival_ns_ = snapshot.arrival_time_ns;
-  active_generation_.store(trajectory.generation, std::memory_order_release);
-  buffered_until_ns_.store(
-    trajectory.points[trajectory.point_count - 1U].time_ns, std::memory_order_release);
-  replaceable_from_ns_.store(replacement_boundary_ns, std::memory_order_release);
-  if (priming) {
-    rt_session_state_.store(
-      static_cast<std::uint8_t>(SessionState::kRunning), std::memory_order_release);
-  }
-  return SnapshotConsumeResult::kAccepted;
-}
-
-bool RollingTrajectoryController::beginRtStop(StopReason reason) noexcept
-{
-  const SessionState state =
-    static_cast<SessionState>(rt_session_state_.load(std::memory_order_relaxed));
-  if (state == SessionState::kStopping || state == SessionState::kHolding) {
-    return true;
-  }
-  if (state != SessionState::kPriming && state != SessionState::kRunning) {
-    return false;
-  }
-
-  std::uint8_t expected_reason = static_cast<std::uint8_t>(StopReason::kNone);
-  (void)stop_reason_.compare_exchange_strong(
-    expected_reason, static_cast<std::uint8_t>(reason), std::memory_order_acq_rel,
-    std::memory_order_acquire);
-  if (!rt_stop_trajectory_.begin(rt_desired_)) {
-    return false;
-  }
-  rt_stop_elapsed_ns_ = 0U;
-  stop_requested_.store(false, std::memory_order_release);
-
-  if (rt_stop_trajectory_.state() == StopTrajectoryState::kHolding) {
-    JointPoint terminal;
-    if (!rt_stop_trajectory_.sample(0U, terminal) || !desiredIsValid(terminal)) {
-      return false;
-    }
-    rt_desired_ = terminal;
-    rt_session_state_.store(
-      static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
-  } else {
-    rt_session_state_.store(
-      static_cast<std::uint8_t>(SessionState::kStopping), std::memory_order_release);
-  }
-  return true;
-}
-
-bool RollingTrajectoryController::advanceRtStop(std::int64_t period_ns) noexcept
-{
-  const StopReason reason = static_cast<StopReason>(stop_reason_.load(std::memory_order_acquire));
-  std::uint64_t increment_ns = runtime_configuration_.nominal_controller_period_ns;
-  if (reason != StopReason::kClockAnomaly && validPeriod(period_ns)) {
-    increment_ns = static_cast<std::uint64_t>(period_ns);
-  }
-
-  std::uint64_t next_elapsed_ns = 0U;
-  std::uint64_t next_execution_ns = 0U;
-  if (
-    !addTime(rt_stop_elapsed_ns_, increment_ns, next_elapsed_ns) ||
-    !addTime(execution_time_ns_.load(std::memory_order_relaxed), increment_ns, next_execution_ns)) {
-    return false;
-  }
-
-  JointPoint candidate;
-  if (!rt_stop_trajectory_.sample(next_elapsed_ns, candidate) || !desiredIsValid(candidate)) {
-    return false;
-  }
-  rt_desired_ = candidate;
-  rt_stop_elapsed_ns_ = next_elapsed_ns;
-  execution_time_ns_.store(next_execution_ns, std::memory_order_release);
-  if (rt_stop_trajectory_.state() == StopTrajectoryState::kHolding) {
-    rt_session_state_.store(
-      static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
-  }
-  return true;
-}
-
-bool RollingTrajectoryController::advanceRtFinal(std::int64_t period_ns) noexcept
-{
-  const std::uint64_t end_ns = buffered_until_ns_.load(std::memory_order_relaxed);
-  std::uint64_t next_execution_ns = 0U;
-  if (!addTime(
-        execution_time_ns_.load(std::memory_order_relaxed), static_cast<std::uint64_t>(period_ns),
-        next_execution_ns)) {
-    return false;
-  }
-  const bool completed = next_execution_ns >= end_ns;
-  if (completed) {
-    next_execution_ns = end_ns;
-  }
-  JointPoint candidate;
-  if (
-    !sampleTrajectoryImageMonotonic(
-      *rt_active_trajectory_, next_execution_ns, rt_sampling_cursor_, candidate) ||
-    !desiredIsValid(candidate)) {
-    return false;
-  }
-  rt_desired_ = candidate;
-  execution_time_ns_.store(next_execution_ns, std::memory_order_release);
-  if (!completed) {
-    return updateRtReplaceableBoundary();
-  }
-  // The last point is at rest (checked on admission): hold it without a stop trajectory.
-  std::uint8_t expected_reason = static_cast<std::uint8_t>(StopReason::kNone);
-  (void)stop_reason_.compare_exchange_strong(
-    expected_reason, static_cast<std::uint8_t>(StopReason::kCompleted), std::memory_order_acq_rel,
-    std::memory_order_acquire);
-  rt_session_state_.store(
-    static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
-  return true;
-}
-
-bool RollingTrajectoryController::updateRtReplaceableBoundary() noexcept
-{
-  std::uint64_t boundary_ns = 0U;
-  if (!addTime(
-        execution_time_ns_.load(std::memory_order_relaxed), runtime_configuration_.replace_lead_ns,
-        boundary_ns)) {
-    return false;
-  }
-  replaceable_from_ns_.store(boundary_ns, std::memory_order_release);
-  return true;
-}
-
-bool RollingTrajectoryController::writeRtDesired() noexcept
-{
-  if (!desiredIsValid(rt_desired_)) {
-    return false;
-  }
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    command_interfaces_[axis].set_value(rt_desired_.positions[axis]);
-    desired_positions_[axis].store(rt_desired_.positions[axis], std::memory_order_release);
-  }
-  return true;
-}
-
-void RollingTrajectoryController::publishRtStateView() noexcept
-{
-  const auto state = static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire));
-  // Session startup may reset shared fields while holding. Skip publication if its non-RT
-  // writer owns the handoff; running/stopping state has no concurrent session reset.
-  const bool require_handoff = active_.load(std::memory_order_acquire) &&
-                               state != SessionState::kRunning && state != SessionState::kStopping;
-  OptionalRtFlagGuard handoff(initial_handoff_gate_, require_handoff);
-  if (
-    !handoff.mayProceed() ||
-    session_epoch_.load(std::memory_order_acquire) != rt_observed_session_epoch_) {
-    return;
-  }
-  auto & view = rt_state_exchange_.writingSlot();
-  view.session_epoch = rt_observed_session_epoch_;
-  view.session_state = static_cast<SessionState>(rt_session_state_.load(std::memory_order_relaxed));
-  view.stop_reason = static_cast<StopReason>(stop_reason_.load(std::memory_order_relaxed));
-  view.active_generation = active_generation_.load(std::memory_order_relaxed);
-  view.execution_time_ns = execution_time_ns_.load(std::memory_order_relaxed);
-  view.replaceable_from_ns = replaceable_from_ns_.load(std::memory_order_relaxed);
-  view.desired = rt_desired_;
-  view.desired.time_ns = view.execution_time_ns;
-  view.published_at_ns = steadyNowNs();
-  rt_state_exchange_.publish();
-}
-
-bool RollingTrajectoryController::desiredIsValid(const JointPoint & desired) const noexcept
-{
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const double position = desired.positions[axis];
-    const double velocity = desired.velocities[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (
-      !std::isfinite(position) || !std::isfinite(velocity) || position < safe_lower ||
-      position > safe_upper || velocity > limits.velocity_positive ||
-      velocity < -limits.velocity_negative) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool RollingTrajectoryController::positionGuardAllows(const JointPoint & candidate) const noexcept
-{
-  std::array<StopAxis, kAxisCount> axes{};
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    axes[axis] = StopAxis{
-      candidate.positions[axis],
-      candidate.velocities[axis],
-      candidate.accelerations[axis],
-      runtime_configuration_.stop_deceleration[axis],
-      runtime_configuration_.stop_jerk[axis],
-      runtime_configuration_.stop_lift[axis]};
-  }
-  std::array<StopProfile, kAxisCount> profiles{};
-  if (!groupStop(axes.data(), kAxisCount, profiles.data())) {
-    return false;
-  }
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    double position = 0.0;
-    double velocity = 0.0;
-    double acceleration = 0.0;
-    if (!ctrl_rolling_trajectory::sample(
-          profiles[axis], candidate.positions[axis], candidate.velocities[axis],
-          candidate.accelerations[axis], profiles[axis].duration(), position, velocity,
-          acceleration)) {
-      return false;
-    }
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
-      return false;
-    }
-  }
-  return true;
 }
 
 }  // namespace ctrl_rolling_trajectory

@@ -171,7 +171,7 @@ protected:
   std::unique_ptr<RollingTrajectoryController> controller_{};
 };
 
-TEST_F(ControllerLifecycleTest, ClaimsFourteenPositionPairsAndTheSharedFeedbackAge)
+TEST_F(ControllerLifecycleTest, ClaimsFifteenPositionPairsAndTheSharedFeedbackAge)
 {
   const auto command_configuration = controller_->command_interface_configuration();
   const auto state_configuration = controller_->state_interface_configuration();
@@ -253,7 +253,7 @@ TEST_F(ControllerLifecycleTest, InvalidRuntimeParameterMatrixFailsConfigureWitho
     rclcpp::Parameter("position_margin", -0.01),
     rclcpp::Parameter("position_margin", 10.0),
     rclcpp::Parameter("buffer_capacity", std::int64_t{1}),
-    rclcpp::Parameter("buffer_capacity", std::int64_t{257}),
+    rclcpp::Parameter("buffer_capacity", std::int64_t{-1}),
     rclcpp::Parameter("replace_lead_ms", std::int64_t{0}),
     rclcpp::Parameter("replace_lead_ms", std::int64_t{601}),
     rclcpp::Parameter("state_publish_period_ms", std::int64_t{0}),
@@ -403,6 +403,174 @@ TEST_F(ControllerLifecycleTest, HeldQueryRejectsStaleHardwareFeedback)
   ASSERT_NE(response, nullptr);
   EXPECT_FALSE(response->success);
   EXPECT_TRUE(response->position.empty());
+}
+
+TEST_F(ControllerLifecycleTest, CleanupDropsActivationAndAllowsCleanReconfiguration)
+{
+  assignInterfaces();
+  ASSERT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto held = command_positions_;
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(command_positions_, held);
+  EXPECT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+  EXPECT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("feedback_age_limit_ms", 250.0))
+                .successful);
+  ASSERT_EQ(
+    controller_->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto response = queryHeld();
+  ASSERT_NE(response, nullptr);
+  EXPECT_TRUE(response->success);
+  EXPECT_EQ(command_positions_, held);
+}
+
+TEST_F(ControllerLifecycleTest, ErrorDropsActivationWithoutWritingANewCommand)
+{
+  assignInterfaces();
+  ASSERT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto held = command_positions_;
+  EXPECT_EQ(
+    controller_->on_error(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_nanoseconds(4'000'000)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(command_positions_, held);
+  EXPECT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+}
+
+TEST_F(ControllerLifecycleTest, ShutdownReleasesAnUnconfiguredOrActiveController)
+{
+  assignInterfaces();
+  ASSERT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto held = command_positions_;
+  EXPECT_EQ(
+    controller_->on_shutdown(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(command_positions_, held);
+  EXPECT_EQ(
+    controller_->on_shutdown(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+}
+
+TEST_F(ControllerLifecycleTest, RosShutdownAllowsExecutorToRemoveTheConfiguredNode)
+{
+  auto options = rclcpp::NodeOptions();
+  options.parameter_overrides(makeValidParameters());
+  auto controller = std::make_unique<RollingTrajectoryController>();
+  ASSERT_EQ(
+    controller->init("rolling_shutdown_executor_test", "", options),
+    controller_interface::return_type::OK);
+  const auto node = controller->get_node();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  ASSERT_EQ(node->configure().label(), "inactive");
+  executor.spin_some();  // Discover the configured non-default callback group.
+  ASSERT_EQ(node->shutdown().label(), "finalized");
+  // controller_manager removes a node immediately after its shutdown transition.
+  EXPECT_NO_THROW(executor.remove_node(node->get_node_base_interface()));
+}
+
+TEST_F(ControllerLifecycleTest, RosCleanupReconfigurationKeepsOneRegisteredCallbackGroup)
+{
+  auto options = rclcpp::NodeOptions();
+  options.parameter_overrides(makeValidParameters());
+  auto controller = std::make_unique<RollingTrajectoryController>();
+  ASSERT_EQ(
+    controller->init("rolling_reconfigure_executor_test", "", options),
+    controller_interface::return_type::OK);
+  const auto node = controller->get_node();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  ASSERT_EQ(node->configure().label(), "inactive");
+  executor.spin_some();
+  const auto expected_groups = executor.get_all_callback_groups().size();
+  for (std::size_t cycle = 0U; cycle < 4U; ++cycle) {
+    ASSERT_EQ(node->cleanup().label(), "unconfigured");
+    executor.spin_some();
+    EXPECT_EQ(executor.get_all_callback_groups().size(), expected_groups);
+    ASSERT_EQ(node->configure().label(), "inactive");
+    executor.spin_some();
+    EXPECT_EQ(executor.get_all_callback_groups().size(), expected_groups);
+  }
+  ASSERT_EQ(node->shutdown().label(), "finalized");
+  EXPECT_NO_THROW(executor.remove_node(node->get_node_base_interface()));
+}
+
+TEST_F(ControllerLifecycleTest, QueuedModeRequiresExplicitResourceBudgets)
+{
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("queued_source_enabled", true))
+                .successful);
+  EXPECT_EQ(
+    controller_->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
+}
+
+TEST_F(ControllerLifecycleTest, ClaimsTheConfiguredSimulationFeedbackAgeAndFreezesItsName)
+{
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(
+                  rclcpp::Parameter("feedback_age_state_interface", "simulation/feedback_age_ms"))
+                .successful);
+  ASSERT_EQ(
+    controller_->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  EXPECT_EQ(
+    controller_->state_interface_configuration().names.back(), "simulation/feedback_age_ms");
+  EXPECT_FALSE(
+    controller_->get_node()
+      ->set_parameter(rclcpp::Parameter("feedback_age_state_interface", "another/age_ms"))
+      .successful);
+  state_handles_.pop_back();
+  state_handles_.emplace_back("simulation", "feedback_age_ms", &feedback_age_ms_);
+  assignInterfaces();
+  ASSERT_EQ(
+    controller_->on_activate(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  const auto held = command_positions_;
+  EXPECT_EQ(
+    controller_->update(rclcpp::Time(0), rclcpp::Duration::from_nanoseconds(4'000'000)),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(command_positions_, held);
+}
+
+TEST_F(ControllerLifecycleTest, RejectsAnEmptyFeedbackAgeInterface)
+{
+  ASSERT_EQ(
+    controller_->on_cleanup(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::SUCCESS);
+  ASSERT_TRUE(controller_->get_node()
+                ->set_parameter(rclcpp::Parameter("feedback_age_state_interface", ""))
+                .successful);
+  EXPECT_EQ(
+    controller_->on_configure(rclcpp_lifecycle::State()),
+    controller_interface::CallbackReturn::ERROR);
 }
 
 }  // namespace
