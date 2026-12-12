@@ -14,6 +14,7 @@ profiles:
     - head_gimbal
     allowed_scopes:
     - advantech_full
+    - advantech_full_trajectory
     hardware_options:
       force_sensors:
       - none
@@ -33,6 +34,12 @@ profiles:
         node_ids: [1, 2]
     pending_facts:
     - first enabled run of the full machine on the Advantech robot
+# ELECTRI-281: same physical profile and bindings, only the base motion writer changes.
+scope_variants:
+  advantech_full_trajectory:
+    base: advantech_full
+    replace: swerve_controller
+    with: swerve_trajectory_controller
 scopes:
   advantech_full:
     # The first EtherCAT module renders the shared master health group.
