@@ -358,6 +358,31 @@ jobs:
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
             --packages-select joint_trajectory_controller
           colcon test-result --verbose
+      - name: Publish test failure annotations
+        if: failure()
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          result_file="${RUNNER_TEMP}/rt-control-test-results.txt"
+          colcon test-result --verbose > "${result_file}" || result_status=$?
+          if [[ "${result_status:-0}" == 0 ]]; then exit 0; fi
+          python3 - "${result_file}" <<'PY'
+          import sys
+          from pathlib import Path
+
+          report = Path(sys.argv[1]).read_text()
+          parts = report.split("<<< failure message")
+          messages = []
+          for before, after in zip(parts, parts[1:]):
+              name = before.rsplit(">>>", 1)[-1].strip()
+              detail = after.split(">>>", 1)[0].strip()
+              messages.append(f"{name}\n{detail}")
+          for index, message in enumerate(messages or [report], 1):
+              message = message[:12000]
+              for char, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+                  message = message.replace(char, escaped)
+              print(f"::error title=Failed test {index}::{message}")
+          PY
       - name: Validate shared robot description
         shell: bash
         run: |
