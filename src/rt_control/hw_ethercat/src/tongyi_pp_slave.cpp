@@ -104,11 +104,21 @@ bool TongyiPpSlave::setupSlave(
     if (!matches(config["rpdo"], 0x1600, kOutputs) || !matches(config["tpdo"], 0x1a00, kInputs)) {
       return false;
     }
-    // The drive keeps no parameters written over EtherCAT across power cycles (vendor,
-    // 2026-11-17): the master writes exactly the profile acceleration and deceleration.
+    // Drive parameters are volatile. Keep the two PP ramps mandatory and allow only
+    // the documented UINT16 sync-error limit in addition (ELECTRI-282).
     std::set<unsigned int> written;
+    bool sync_limit_written = false;
     for (const auto & sdo : config["sdo"]) {
       const auto index = sdo["index"].as<unsigned int>();
+      if (index == 0x10f1) {
+        const auto value = sdo["value"].as<unsigned int>();
+        if (sync_limit_written || sdo["sub_index"].as<unsigned int>() != 2 ||
+          sdo["type"].as<std::string>() != "uint16" || value == 0 || value > 65535U) {
+          return false;
+        }
+        sync_limit_written = true;
+        continue;
+      }
       if (
         (index != 0x6083 && index != 0x6084) || !written.insert(index).second ||
         sdo["sub_index"].as<unsigned int>() != 0 || sdo["type"].as<std::string>() != "uint32" ||
