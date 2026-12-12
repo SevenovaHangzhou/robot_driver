@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from integ_composer.compose import compose
+from integ_composer.schema.manifest_load import read_with_parts
 
 PACKAGE = Path(__file__).resolve().parents[1]
 RT = PACKAGE.parent
@@ -215,3 +216,56 @@ def test_release_records_at_one_kilohertz_and_drives_align_first(full):
     swerve = real.controllers["swerve_controller"]["ros__parameters"]
     assert swerve["drive_mode"] == "align_first"
     assert swerve["align_first_release"] == pytest.approx(0.017453292519943295)
+
+
+@pytest.mark.parametrize("mock", [False, True])
+def test_full_trajectory_changes_only_base_writer(shares, tmp_path, mock):
+    original = full(shares, tmp_path, mock)
+    candidate = compose(
+        robot_variant="Alfa_V3",
+        machine_unit="Alfa_V3-Advantech-01",
+        physical_profile="advantech_full",
+        control_scope="advantech_full_trajectory",
+        package_share=lambda name: str(shares[name]),
+        runtime_dir=tmp_path / ("mock" if mock else "real"),
+        use_mock_hardware=mock,
+    )
+    assert original.robot_description == candidate.robot_description
+    for key in ("hardware_activation_order", "hardware", "optional_peripherals", "bus_locks"):
+        assert original.lifecycle.get(key) == candidate.lifecycle.get(key)
+    assert original.controller_order["active"] == candidate.controller_order["active"]
+    assert candidate.controller_order["inactive"] == [
+        "swerve_trajectory_controller" if n == "swerve_controller" else n
+        for n in original.controller_order["inactive"]
+    ]
+    assert "swerve_controller" not in candidate.controllers
+    params = candidate.controllers["swerve_trajectory_controller"]["ros__parameters"]
+    assert params["command_mode"] == "trajectory"
+    assert params["trajectory_clock_synchronized"] is False
+    for name, values in original.controllers.items():
+        if name not in ("controller_manager", "enable_manager", "swerve_controller"):
+            assert candidate.controllers[name] == values
+    old = original.controllers["enable_manager"]["ros__parameters"]
+    new = candidate.controllers["enable_manager"]["ros__parameters"]
+    assert new["base"]["motion_controller"] == "swerve_trajectory_controller"
+    assert new["homing_budget_ms"] == old["homing_budget_ms"]
+    assert new["arms"] == old["arms"]
+
+
+@pytest.mark.parametrize("base, old, new", [
+    ("missing", "base", "trajectory"),
+    ("full", "missing", "trajectory"),
+    ("full", "base", "active"),
+    ("full", "base", "arms"),
+])
+def test_scope_variant_rejects_missing_or_colliding_writers(tmp_path, base, old, new):
+    path = tmp_path / "manifest.yaml"
+    path.write_text(yaml.safe_dump({
+        "scopes": {"full": {
+            "controller_order": {"inactive": ["base", "arms"], "active": ["active"]},
+            "controller_parameter_bindings": {"base": {}},
+        }},
+        "scope_variants": {"candidate": {"base": base, "replace": old, "with": new}},
+    }))
+    with pytest.raises(ValueError, match="variant base|controller replacement"):
+        read_with_parts(path)
