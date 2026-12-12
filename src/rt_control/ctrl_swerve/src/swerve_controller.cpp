@@ -66,6 +66,7 @@ int64_t SwerveController::steady_now() noexcept
 
 CallbackReturn SwerveController::on_init()
 {
+  declare_trajectory_parameters();
   last_steering_commands_.fill(std::numeric_limits<double>::quiet_NaN());
   auto_declare<bool>("calibration_verified", false);
   auto_declare<std::vector<double>>("steering_to_yaw_sign", {1.0, 1.0, 1.0, 1.0});
@@ -134,6 +135,11 @@ CallbackReturn SwerveController::on_init()
     [this](const std::vector<rclcpp::Parameter> & parameters) {
       rcl_interfaces::msg::SetParametersResult result;
       result.successful = true;
+      if (config_.trajectory_mode && staging_configured_ && !parameters.empty()) {
+        result.successful = false;
+        result.reason = "trajectory configuration is immutable until cleanup/reconfigure";
+        return result;
+      }
       for (const auto & parameter : parameters) {
         const auto & name = parameter.get_name();
         if (
@@ -241,8 +247,20 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     config_.max_body_jerk = number("max_body_jerk");
     config_.max_update_period = number("max_update_period");
     config_.slip_residual_threshold = number("slip_residual_threshold");
+    const auto mode = get_node()->get_parameter("command_mode").as_string();
+    if (mode != "velocity" && mode != "trajectory") {
+      throw std::invalid_argument("command_mode must be velocity or trajectory");
+    }
+    config_.trajectory_mode = mode == "trajectory";
+    command_subscription_.reset();
+    rotation_subscription_.reset();
+    imu_subscription_.reset();
+    trajectory_transport_.reset();
+    navigation_feedback_.reset();
     const auto drive_mode = get_node()->get_parameter("drive_mode").as_string();
-    if (drive_mode == "align_first") {
+    if (config_.trajectory_mode) {
+      align_first_ = false;
+    } else if (drive_mode == "align_first") {
       const double enter = number("align_first_threshold");
       const double release = number("align_first_release");
       if (!(release > 0.0 && release <= enter && enter <= M_PI / 2.0)) {
@@ -283,6 +301,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     if (!positive(feedback_timeout_)) {
       throw std::invalid_argument("feedback_timeout must be positive");
     }
+    if (config_.trajectory_mode) {configure_trajectory();}
     auto candidate = std::make_unique<ControlCore>(config_);
     RCLCPP_INFO(
       get_node()->get_logger(),
@@ -371,7 +390,14 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
         odometry_publisher_);
     realtime_odometry_->msg_.header.frame_id = "odom";
     realtime_odometry_->msg_.child_frame_id = "base_footprint";
-    create_subscriptions();
+    if (!config_.trajectory_mode) {create_subscriptions();}
+    else if (imu_enabled_) {
+      imu_subscription_ = get_node()->create_subscription<sensor_msgs::msg::Imu>(
+        "/rt/imu/data", robot_interfaces_qos::fast_state(),
+        [this](sensor_msgs::msg::Imu::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
+          accept_imu(*message, static_cast<int64_t>(info.get_rmw_message_info().received_timestamp));
+        });
+    }
     diagnostic_publisher_ = get_node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "~/diagnostics", robot_interfaces_qos::diagnostic());
     // Latched, reliable: enable_manager subscribes and performs the ordered disable.
@@ -385,8 +411,11 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     diagnostic_timer_ = get_node()->create_wall_timer(
       std::chrono::milliseconds(100), [this]() { publish_diagnostics(); });
     slipping_mask_.store(0U);
-    navigation_feedback_ = std::make_unique<NavigationFeedback>(get_node());
+    if (!config_.trajectory_mode) {
+      navigation_feedback_ = std::make_unique<NavigationFeedback>(get_node());
+    } else {navigation_feedback_.reset();}
   } catch (const std::exception & error) {
+    trajectory_transport_.reset();
     core_.reset();
     {
       std::lock_guard<std::mutex> lock(staging_mutex_);
@@ -477,6 +506,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     if (!write_output(last_output_)) {
       throw std::runtime_error{"Swerve activation produced an unsafe output"};
     }
+    if (config_.trajectory_mode) {activate_trajectory(feedback);}
     status_.store(last_output_.status);
     slipping_mask_.store(0U);
     fault_latched_.store(false);
@@ -573,6 +603,7 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
 {
   std::lock_guard<std::mutex> guard(lifecycle_mutex_);
   active_.store(false);
+  if (trajectory_transport_) {trajectory_transport_->deactivate();}
   ready_.store(false);
   rotation_buffer_.writeFromNonRT(RotationRequest{});
   reset_steering_observations();
@@ -600,6 +631,7 @@ CallbackReturn SwerveController::on_cleanup(const rclcpp_lifecycle::State & stat
   command_subscription_.reset();
   imu_subscription_.reset();
   rotation_subscription_.reset();
+  trajectory_transport_.reset();
   navigation_feedback_.reset();
   diagnostic_timer_.reset();
   diagnostic_publisher_.reset();
@@ -652,6 +684,7 @@ controller_interface::return_type SwerveController::update(
   if (!active_.load()) {
     return controller_interface::return_type::OK;
   }
+  if (config_.trajectory_mode) {return update_trajectory(time, period);}
   const auto now = steady_now();
   const auto feedback = read_feedback();
   const double dt = period.seconds();

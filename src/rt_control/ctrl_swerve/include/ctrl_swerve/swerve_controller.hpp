@@ -16,6 +16,7 @@
 #include "realtime_tools/realtime_buffer.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "ctrl_swerve/chassis_trajectory_transport.hpp"
 #include "ctrl_swerve/control_core.hpp"
 #include "ctrl_swerve/odometry_covariance.hpp"
 #include "ctrl_swerve/navigation_feedback.hpp"
@@ -70,6 +71,13 @@ private:
   void accept_imu(const sensor_msgs::msg::Imu & message, int64_t received_system_ns);
   void accept_rotation(bool requested, int64_t received_system_ns);
   void create_subscriptions();
+  void declare_trajectory_parameters();
+  void configure_trajectory();
+  void activate_trajectory(const ModuleFeedbackArray & feedback);
+  controller_interface::return_type update_trajectory(
+    const rclcpp::Time & time, const rclcpp::Duration & period);
+  std::unique_ptr<ChassisTrajectoryTransport> trajectory_transport_;
+  double trajectory_publish_elapsed_{0.0};
   void publish_diagnostics();
 
   // Robot-model joint q -> chassis-plane steering heading (bound from the chassis renderer).

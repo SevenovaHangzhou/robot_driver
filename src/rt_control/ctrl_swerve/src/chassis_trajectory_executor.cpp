@@ -170,6 +170,21 @@ bool ChassisTrajectoryExecutor::read_progress(ChassisTrajectoryProgress & progre
   return true;
 }
 
+coordinated::Phase ChassisTrajectoryExecutor::phase() const noexcept
+{
+  if (view_.progress.state == ChassisTrajectoryState::stopping) {
+    const auto value = coordinated::evaluate_stop(stop_, view_.stop_elapsed_s);
+    if (value) {return *value;}
+  }
+  return {view_.phase_s, view_.progress.state == ChassisTrajectoryState::track ? 1.0 : 0.0, 0.0, 0.0};
+}
+
+double ChassisTrajectoryExecutor::track_remaining_s() const noexcept
+{
+  return view_.progress.state == ChassisTrajectoryState::track ?
+    std::max(0.0, owned_[active_slot_].track_end_s - view_.phase_s) : 0.0;
+}
+
 const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   std::int64_t ros_now_ns, std::int64_t steady_now_ns, bool healthy, bool clock_valid) noexcept
 {

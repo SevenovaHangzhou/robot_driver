@@ -58,6 +58,9 @@ public:
   // A bounded single attempt; false means a publication raced this read, so admission retries later.
   bool read_progress(ChassisTrajectoryProgress & progress) const noexcept;
 
+  // RT owner only: state serialization uses the same phase law as sampling.
+  coordinated::Phase phase() const noexcept;
+  double track_remaining_s() const noexcept;
   // RT owner only. Clock readings come from the controller's existing package-local helper.
   const ChassisTrajectoryStateView & step(
     std::int64_t ros_now_ns, std::int64_t steady_now_ns, bool healthy, bool clock_valid) noexcept;

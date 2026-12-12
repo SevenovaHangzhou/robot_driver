@@ -22,6 +22,13 @@ SteeringAngleLimits steering_limits(const CoreConfig & config, size_t index) noe
 SwerveSetpointParameters setpoint_parameters(const CoreConfig & config)
 {
   auto parameters = config.setpoint;
+  if (config.trajectory_mode) {
+    const SwerveSetpointParameters unused{};
+    parameters.alignment_threshold_rad = unused.alignment_threshold_rad;
+    parameters.alignment_release_rad = unused.alignment_release_rad;
+    parameters.flip_hysteresis_rad = unused.flip_hysteresis_rad;
+    parameters.translation_heading_epsilon_rad = unused.translation_heading_epsilon_rad;
+  }
   for (size_t i = 0; i < parameters.angle_limits.size(); ++i) {
     parameters.angle_limits[i] = steering_limits(config, i);
   }
@@ -47,14 +54,14 @@ void validate(const CoreConfig & c)
     !positive(c.max_linear_speed) || !positive(c.max_angular_speed) ||
     !positive(c.max_wheel_speed) || !positive(c.max_wheel_acceleration) ||
     !positive(c.max_encoder_difference) || !positive(c.max_update_period) ||
-    !positive(c.velocity_deadband) || !positive(c.slip_residual_threshold) ||
+    (!c.trajectory_mode && !positive(c.velocity_deadband)) || !positive(c.slip_residual_threshold) ||
     !positive(c.encoder_fault_window) || !(c.max_angular_speed * c.max_update_period < kPi)) {
     throw std::invalid_argument("Swerve limits and timing must be explicitly configured");
   }
-  if (
+  if (!c.trajectory_mode && (
     !positive(c.max_rotation_speed) || !positive(c.max_rotation_acceleration) ||
     !positive(c.rotation_stop_speed) || !positive(c.rotation_stop_hold) ||
-    !(c.max_rotation_speed * c.max_update_period < kPi)) {
+    !(c.max_rotation_speed * c.max_update_period < kPi))) {
     throw std::invalid_argument("Swerve limits and timing must be explicitly configured");
   }
   std::array<SwerveModuleMeasurement, 4> sample{};
