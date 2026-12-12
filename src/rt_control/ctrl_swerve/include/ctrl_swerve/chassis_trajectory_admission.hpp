@@ -1,0 +1,88 @@
+#ifndef CTRL_SWERVE__CHASSIS_TRAJECTORY_ADMISSION_HPP_
+#define CTRL_SWERVE__CHASSIS_TRAJECTORY_ADMISSION_HPP_
+
+#include "ctrl_swerve/chassis_trajectory_executor.hpp"
+
+namespace ctrl_swerve
+{
+using ChassisSession = std::array<std::uint8_t, 16>;
+enum class AdmissionReason : std::uint8_t
+{
+  accepted, stop_accepted, session, epoch, sequence, not_ready, clock_unconfirmed,
+  late_lead, limits_version, geometry, busy, not_stopped, limit, stop_reserve,
+  continuity, late_handoff, base_changed
+};
+enum class AdmissionQuantity : std::uint8_t
+{
+  none, steering_angle, steering_rate, steering_acceleration, steering_jerk,
+  wheel_speed, wheel_acceleration, linear_speed, linear_acceleration, angular_speed,
+  angular_acceleration, equivalent_jerk, centripetal, stop_reserve, continuity
+};
+struct AdmissionResult
+{
+  AdmissionReason reason{AdmissionReason::not_ready};
+  std::uint8_t segment{255U};
+  AdmissionQuantity quantity{AdmissionQuantity::none};
+  double value{0.0};
+  double limit{0.0};
+};
+struct ChassisTrajectoryRequest
+{
+  ChassisSession session{};
+  std::uint64_t epoch{0U}, sequence{0U}, base_active_sequence{0U}, limits_version{0U};
+  std::int64_t replace_from_ros_ns{0};
+  coordinated::TrajectoryRequest trajectory{};
+  std::array<coordinated::ReferenceBounds, coordinated::kMaximumTrajectorySegments> bounds{};
+};
+struct ChassisAdmissionContext
+{
+  std::int64_t ros_now_ns{0}, steady_now_ns{0};
+  bool clock_synchronized{false}, measured_stopped{false};
+};
+struct ChassisAdmissionConfig
+{
+  ChassisSession session{};
+  coordinated::Geometry geometry{};
+  coordinated::Limits limits{};
+  std::int64_t handoff_lead_ns{0}, max_state_age_ns{0};
+  double handoff_margin_s{0.0};
+};
+
+// Field order: per-module x/y/min/max/margin/tolerance, then each ModuleLimits
+// in declaration order, then the eight body Limits in declaration order. IEEE754
+// binary64 bits feed FNV-1a least-significant byte first, independent of host endian.
+std::uint64_t chassis_limits_version(
+  const coordinated::Geometry & geometry, const coordinated::Limits & limits) noexcept;
+
+class ChassisTrajectoryAdmission
+{
+public:
+  ChassisTrajectoryAdmission(ChassisTrajectoryExecutor & executor,
+    const ChassisAdmissionConfig & config) noexcept;
+  // All methods are called by the single serialized non-RT owner.
+  AdmissionResult replace(const ChassisTrajectoryRequest & request,
+    const ChassisAdmissionContext & context) noexcept;
+  AdmissionResult stop(const ChassisSession & session, std::uint64_t epoch,
+    std::uint64_t sequence) noexcept;
+  std::uint64_t limits_version() const noexcept {return limits_version_;}
+  std::uint64_t last_consumed_sequence() const noexcept {return high_water_;}
+
+private:
+  friend class ChassisAdmissionTestPeer;
+  AdmissionResult commit(const ChassisTrajectoryRequest & request) noexcept;
+  AdmissionResult consume(const ChassisSession & session, std::uint64_t epoch,
+    std::uint64_t sequence) noexcept;
+  bool refresh() noexcept;
+  AdmissionResult continuity(const ChassisTrajectoryRequest & request) const noexcept;
+  AdmissionResult check_bounds(const ChassisTrajectoryRequest & request) const noexcept;
+
+  ChassisTrajectoryExecutor & executor_;
+  ChassisAdmissionConfig config_{};
+  std::uint64_t limits_version_{0U}, epoch_{0U}, high_water_{0U}, generation_{0U};
+  ChassisTrajectoryStateView state_{};
+  bool have_state_{false}, valid_config_{false};
+  ChassisTrajectoryImage saved_{};
+  coordinated::Trajectory candidate_{};
+};
+}  // namespace ctrl_swerve
+#endif  // CTRL_SWERVE__CHASSIS_TRAJECTORY_ADMISSION_HPP_
