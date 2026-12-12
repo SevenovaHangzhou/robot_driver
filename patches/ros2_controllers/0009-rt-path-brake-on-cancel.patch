@@ -492,19 +492,18 @@ index d2bcbb1..cd0a37b 100644
  {
    SetUpExecutor();
 diff --git a/joint_trajectory_controller/test/test_trajectory_controller_utils.hpp b/joint_trajectory_controller/test/test_trajectory_controller_utils.hpp
-index 50a63ab..19e31ec 100644
 --- a/joint_trajectory_controller/test/test_trajectory_controller_utils.hpp
 +++ b/joint_trajectory_controller/test/test_trajectory_controller_utils.hpp
-@@ -367,9 +367,9 @@ public:
+@@ -367,9 +367,11 @@ public:
        cmd_interfaces.back().set_value(initial_eff_joints[i]);
-       if (separate_cmd_and_state_values)
+-      if (separate_cmd_and_state_values)
++      // The 15-axis fixture preloads its own feedback. Keep the upstream fixture's
++      // measured values independent of initial commands, which may be NaN.
++      if (separate_cmd_and_state_values && joint_names_.size() == INITIAL_POS_JOINTS.size())
        {
--        joint_state_pos_[i] = INITIAL_POS_JOINTS[i];
--        joint_state_vel_[i] = INITIAL_VEL_JOINTS[i];
--        joint_state_acc_[i] = INITIAL_ACC_JOINTS[i];
-+        joint_state_pos_[i] = initial_pos_joints[i];
-+        joint_state_vel_[i] = initial_vel_joints[i];
-+        joint_state_acc_[i] = initial_acc_joints[i];
+         joint_state_pos_[i] = INITIAL_POS_JOINTS[i];
+         joint_state_vel_[i] = INITIAL_VEL_JOINTS[i];
+         joint_state_acc_[i] = INITIAL_ACC_JOINTS[i];
        }
        state_interfaces.emplace_back(pos_state_interfaces_.back());
        state_interfaces.emplace_back(vel_state_interfaces_.back());
