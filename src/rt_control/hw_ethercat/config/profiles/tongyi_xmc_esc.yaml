@@ -26,6 +26,13 @@ adapter:
   halt_timeout: 2.0
   stopped_cycles: 20
 driver_config:
+  # ELECTRI-282: requested startup sync-error limit; UINT16 rw per V3-DOC-2026-023.
+  # Counter-to-time behavior still requires qualification on the installed firmware.
+  sdo:
+  - index: 4337
+    sub_index: 2
+    type: uint16
+    value: 18
   use_slave_pdo_defaults: true
   rpdo:
   - index: 0x1600

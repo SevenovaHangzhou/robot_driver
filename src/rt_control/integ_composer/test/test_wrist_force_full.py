@@ -2,6 +2,7 @@
 frames, saved-PDO and identity checks in the shared CiA402 topology, no second master health."""
 
 from pathlib import Path
+import shutil
 import sys
 
 import pytest
@@ -91,3 +92,45 @@ def test_the_first_peer_counts_sensors_in_the_master_health(render):
     )
     # Two sensors and the one lift drive.
     assert slaves.find("param").text == "3"
+
+
+@pytest.mark.parametrize("mock", [False, True])
+@pytest.mark.parametrize("sdos,valid", [
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 18}], True),
+    ([{"index": 0x10F1, "sub_index": 1, "type": "uint16", "value": 18}], False),
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint32", "value": 18}], False),
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 0}], False),
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 65536}], False),
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": True}], False),
+    ([{"index": 0x8000, "sub_index": 2, "type": "uint16", "value": 18}], False),
+    ([{"index": 0x10F1, "sub_index": 2, "type": "uint16", "value": 18}] * 2, False),
+])
+def test_startup_writes_only_allow_sync_limit(tmp_path, monkeypatch, mock, sdos, valid):
+    # Only the dedicated counter field may generate the single allowed startup SDO.
+    share = tmp_path / "ethercat-share"
+    shutil.copytree(RT / "hw_ethercat/config", share / "config")
+    shutil.copytree(RT / "hw_ethercat/schema", share / "schema")
+    path = share / "config/profiles/bluepoint_p140000100.yaml"
+    profile = yaml.safe_load(path.read_text())
+    if valid:
+        assert profile["full_machine_sync_limit"] == 18
+    elif len(sdos) == 1 and sdos[0]["value"] != 18:
+        profile["full_machine_sync_limit"] = sdos[0]["value"]
+    else:
+        profile["driver_config"]["sdo"] = sdos
+    path.write_text(yaml.safe_dump(profile, sort_keys=False))
+    monkeypatch.setattr(OWNER, "_share", lambda: share)
+    args = request(tmp_path, mock, [drives, itself])
+    if not valid:
+        with pytest.raises(ValueError, match="startup.*SDO"):
+            render_checked(OWNER, args, PACKAGE / "schema", DATA)
+        return
+    result = render_checked(OWNER, args, PACKAGE / "schema", DATA)
+    if mock:
+        assert not result["runtime_files"]
+        return
+    for side in ("left", "right"):
+        config = yaml.safe_load(result["runtime_files"][f"bluepoint_p140000100_{side}.yaml"])
+        assert config["sdo"] == sdos
+        assert config["use_slave_pdo_defaults"] is True
+        assert all(channel["default"] == 0 for pdo in config["rpdo"] for channel in pdo["channels"])

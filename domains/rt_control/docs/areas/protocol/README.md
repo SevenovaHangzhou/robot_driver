@@ -31,6 +31,10 @@
 
 | integration-20261014-03#F1–F4 | 头部协议Mapping/被动力传感渲染与独立只读预检，HeadPhase迁入semantic | [第四步记录](../integration/records/2026-10-14-head-force-composition.md) | PARTIAL（离线/Mock证据；真实未验） |
 
+## 待验证候选
+
+- [同步错误上限启动配置候选](records/2026-12-12-sync-error-limit-candidate.md)：ELECTRI-282；ZeroErr/通益/整机蓝点候选原始值 18。未部署，计数与 6 ms 的对应关系待确认。
+
 ## 跨区事实关联
 
 力反馈发布链与使能状态机见[control](../control/README.md)；机型/标定事实见[hw-config](../hw-config/README.md)。X503 PREOP准入属于本区，发布转换属于control。
