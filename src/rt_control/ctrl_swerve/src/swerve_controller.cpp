@@ -501,7 +501,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     command_buffer_.writeFromNonRT(Command{});
     imu_buffer_.writeFromNonRT(ImuSample{});
     rotation_buffer_.writeFromNonRT(RotationRequest{});
-    publish_elapsed_ = 0.0;
+    feedback_cadence_ = {};
     last_output_ = core_->update(feedback, {}, false, 0.004);
     if (!write_output(last_output_)) {
       throw std::runtime_error{"Swerve activation produced an unsafe output"};
@@ -762,8 +762,13 @@ controller_interface::return_type SwerveController::update(
     }
   }
   slipping_mask_.store(slipping_mask);
-  publish_elapsed_ += positive(dt) ? dt : 0.0;
-  if (publish_elapsed_ >= 0.02 && realtime_odometry_->trylock()) {
+  if (feedback_cadence_.due(period.nanoseconds())) {publish_odometry(time);}
+  return controller_interface::return_type::OK;
+}
+
+void SwerveController::publish_odometry(const rclcpp::Time & time)
+{
+  if (realtime_odometry_->trylock()) {
     auto & message = realtime_odometry_->msg_;
     message.header.stamp = time;
     message.pose.pose.position.x = last_output_.pose.x_m;
@@ -779,9 +784,7 @@ controller_interface::return_type SwerveController::update(
     message.pose.covariance = covariances_[covariance].pose;
     message.twist.covariance = covariances_[covariance].twist;
     realtime_odometry_->unlockAndPublish();
-    publish_elapsed_ = std::fmod(publish_elapsed_, 0.02);
   }
-  return controller_interface::return_type::OK;
 }
 
 void SwerveController::track_fault(

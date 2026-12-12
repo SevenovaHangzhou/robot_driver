@@ -128,6 +128,9 @@ TEST_F(ExecutorTest, ActivatesOnTheStartCycleAndHoldsBeforeIt)
   EXPECT_EQ(step(1'999'999).progress.active_sequence, 0U);
   const auto & active = step(2'000'000);
   EXPECT_EQ(active.progress.active_sequence, 10U);
+  EXPECT_TRUE(active.observed_activated);
+  EXPECT_EQ(active.active_epoch, 1U);
+  EXPECT_EQ(active.receipt_generation, generation);
   EXPECT_EQ(active.progress.state, ChassisTrajectoryState::track);
   EXPECT_FALSE(active.progress.has_pending);
   EXPECT_DOUBLE_EQ(active.reference.velocity[0], 0.2);
@@ -267,6 +270,9 @@ TEST_F(ExecutorTest, StopBeforeActivationCancelsPendingWithoutRequiringActiveGeo
   const auto & held = step(1'000'000);
   EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
   EXPECT_EQ(held.progress.epoch, 2U);
+  EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::stop);
+  EXPECT_EQ(held.observed_sequence, 10U);
+  EXPECT_FALSE(held.observed_activated);
   EXPECT_FALSE(held.progress.has_pending);
   EXPECT_EQ(step(2'000'000).progress.active_sequence, 0U);
 }
@@ -278,6 +284,8 @@ TEST_F(ExecutorTest, InvalidClockRejectsNewPendingInTheSameCycle)
   EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
   EXPECT_FALSE(held.progress.has_pending);
   EXPECT_EQ(held.stop_reason, ChassisTrajectoryReason::clock);
+  EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::clock);
+  EXPECT_FALSE(held.observed_activated);
 }
 
 TEST_F(ExecutorTest, FullCapacityActiveRemainsIndependentThroughItsLastSegment)
@@ -296,6 +304,10 @@ TEST_F(ExecutorTest, LateAndRepeatedGenerationsCannotInstallPending)
 {
   send(1U, 0U, 10U, 1'000'000, original);
   EXPECT_EQ(step(1'000'000).candidate_rejection, ChassisTrajectoryReason::late);
+  const auto late = step(1'500'000);
+  EXPECT_EQ(late.observed_sequence, 10U);
+  EXPECT_EQ(late.receipt_generation, generation);
+  EXPECT_EQ(late.candidate_rejection, ChassisTrajectoryReason::late);
   auto & image = executor.writing_image();
   image = {};
   image.epoch = 1U;

@@ -33,6 +33,11 @@ struct ChassisTrajectoryStateView
   std::int64_t active_start_ros_ns{0};
   std::int64_t pending_start_ros_ns{0};
   std::uint64_t observed_generation{0};
+  // Retained through HOLDING so even a transition between two publications is visible.
+  std::uint64_t observed_epoch{0}, observed_sequence{0};
+  std::uint64_t receipt_generation{0};
+  bool observed_activated{false};
+  std::uint64_t active_epoch{0};
   ChassisTrajectoryReason candidate_rejection{ChassisTrajectoryReason::none};
   ChassisTrajectoryReason stop_reason{ChassisTrajectoryReason::none};
   double phase_s{0.0};

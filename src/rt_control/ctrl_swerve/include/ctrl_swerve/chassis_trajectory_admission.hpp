@@ -66,6 +66,8 @@ public:
     std::uint64_t sequence) noexcept;
   std::uint64_t limits_version() const noexcept {return limits_version_;}
   std::uint64_t last_consumed_sequence() const noexcept {return high_water_;}
+  std::uint64_t consumed_epoch() const noexcept {return epoch_;}
+  std::uint64_t publication_generation() const noexcept {return generation_;}
 
 private:
   friend class ChassisAdmissionTestPeer;

@@ -24,6 +24,22 @@
 
 namespace ctrl_swerve
 {
+class ChassisFeedbackCadence
+{
+public:
+  bool due(std::int64_t dt_ns) noexcept
+  {
+    if (dt_ns <= 0) {return false;}
+    constexpr std::int64_t interval_ns = 10'000'000;
+    elapsed_ns_ += dt_ns % interval_ns;
+    const bool publish = dt_ns >= interval_ns || elapsed_ns_ >= interval_ns;
+    elapsed_ns_ %= interval_ns;
+    return publish;
+  }
+private:
+  std::int64_t elapsed_ns_{0};
+};
+
 class SwerveController final : public controller_interface::ControllerInterface
 {
 public:
@@ -77,7 +93,8 @@ private:
   controller_interface::return_type update_trajectory(
     const rclcpp::Time & time, const rclcpp::Duration & period);
   std::unique_ptr<ChassisTrajectoryTransport> trajectory_transport_;
-  double trajectory_publish_elapsed_{0.0};
+  ChassisFeedbackCadence feedback_cadence_{};
+  void publish_odometry(const rclcpp::Time & time);
   void publish_diagnostics();
 
   // Robot-model joint q -> chassis-plane steering heading (bound from the chassis renderer).
@@ -128,7 +145,7 @@ private:
   uint64_t generation_{0};
   int64_t accept_after_system_ns_{0};
   int64_t block_before_ns_{0};
-  double feedback_timeout_{0.0}, publish_elapsed_{0.0};
+  double feedback_timeout_{0.0};
   double imu_timeout_{0.0}, max_imu_yaw_step_{0.0}, quaternion_tolerance_{0.0};
   bool imu_enabled_{false};
   // drive_mode (configure-time): align_first stops the wheels until all four modules align.

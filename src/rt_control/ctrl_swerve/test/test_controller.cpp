@@ -21,6 +21,77 @@
 using CallbackReturn = controller_interface::CallbackReturn;
 using Controller = ctrl_swerve::SwerveController;
 
+TEST(ChassisFeedback, TenMillisecondCadenceRetainsFractionalPeriods)
+{
+  for (const auto period : {1'000'000, 4'000'000}) {
+    ctrl_swerve::ChassisFeedbackCadence cadence;
+    int publications = 0;
+    for (int now = period; now <= 1'000'000'000; now += period) {
+      if (cadence.due(period)) {++publications;}
+      ASSERT_EQ(publications, now / 10'000'000);
+    }
+    EXPECT_EQ(publications, 100);
+  }
+}
+
+TEST(ChassisFeedback, TerminalResultMatchesOnlyThePublishedCandidate)
+{
+  using Transport = ctrl_swerve::ChassisTrajectoryTransport;
+  using State = Transport::State;
+  using Cause = ctrl_swerve::ChassisTrajectoryReason;
+  State state{};
+  Transport::Decision decision{};
+  decision.session[0] = 42U;
+  state.activation_session.uuid = decision.session;
+  decision.epoch = decision.consumed_epoch = 2U;
+  decision.sequence = decision.consumed = 4U;
+  decision.generation = 7U;
+  decision.result.reason = ctrl_swerve::AdmissionReason::accepted;
+  ctrl_swerve::ChassisTrajectoryStateView view{};
+  view.progress.epoch = view.observed_epoch = 2U;
+  view.observed_sequence = 4U;
+  view.observed_generation = 7U;
+  view.receipt_generation = 6U;
+  view.candidate_rejection = Cause::late;
+  const auto update = [&] {Transport::fill_receipt(state, decision, view);};
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_STAGED);
+  view.receipt_generation = 7U;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_CANCELED);
+  EXPECT_EQ(state.reason, State::REASON_LATE);
+  view.observed_epoch = 1U;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_STAGED);
+  view.observed_epoch = 2U;
+  view.observed_sequence = 3U;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_STAGED);
+  view.observed_sequence = 4U;
+  view.observed_activated = true;
+  view.candidate_rejection = Cause::none;
+  view.progress.epoch = 3U;
+  view.stop_reason = Cause::track_end;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_ACTIVATED);
+  EXPECT_EQ(state.last_consumed_sequence, 0U);
+  EXPECT_EQ(state.stop_reason, State::REASON_TRACK_END);
+  view.observed_activated = false;
+  view.candidate_rejection = Cause::clock;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_CANCELED);
+  EXPECT_EQ(state.reason, State::REASON_CLOCK_JUMP);
+  decision.sequence = 5U;
+  decision.result.reason = ctrl_swerve::AdmissionReason::stop_accepted;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_STOP_ACCEPTED);
+  EXPECT_EQ(state.reason, State::REASON_NONE);
+  decision.result.reason = ctrl_swerve::AdmissionReason::busy;
+  update();
+  EXPECT_EQ(state.last_result, State::RESULT_REJECTED);
+  EXPECT_EQ(state.reason, State::REASON_BUSY);
+}
+
 class SwerveControllerTest : public testing::Test
 {
 protected:
