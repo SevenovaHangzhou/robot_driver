@@ -49,6 +49,13 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 - 工作分支：`feature/<slug>`、`bugfix/<slug>`、`hotfix/<slug>`、`release/vX.Y`。`<slug>` 用看名字就懂的英文短语描述改动内容，如 `feature/base-control-mode`、`bugfix/kinco-stale-position`；不放 Linear ID（任务号写在 commit 和 PR 里）。小写、连字符分词，禁止 `tmp`、`wip`、`test` 等无信息名称。
 - 一个 worktree 只有一个写入者；并行开发用各自的 worktree 和不重叠的范围。分支落后时把 `main` 合进来，不 rebase 后强推。
 
+#### 远端分支保留与归档
+
+- PR 合并后，由 GitHub 自动删除本仓库中允许删除的远端开发源分支。仅关闭、未合并的 PR 不适用；本地分支和 worktree 不随之删除。
+- 需要长期保留的版本使用 Git Tag 标记对应提交，不用开发分支归档。
+- 远端开发分支至少 14 天未更新，且没有关联的开放 PR（含 Draft）时，请分支负责人确认是否保留。未获确认不得删除，不按天数自动清理。
+- 手动删除历史分支前，核对分支最新提交、PR 合入情况和依赖。若有独立提交，先请负责人确认是否归档；需要归档时，先核实远端 Tag 指向目标提交，再删除分支。判断时注意 squash 合并会改变提交 SHA。
+
 ### 2.3 一个 PR 一个目的
 
 - **结构变更**（改结构不改行为）与**行为变更**分开提 PR。
