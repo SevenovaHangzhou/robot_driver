@@ -63,6 +63,7 @@ controller_interface::CallbackReturn EnableManagerController::on_init()
   auto_declare<std::vector<std::string>>("diagnostic_joints", {});
   auto_declare<std::vector<std::string>>("diagnostic_joint_interfaces", {});
 
+  auto_declare<int>("homing_budget_ms", 0);
   auto_declare<double>("batch_timeout", 4.0);
   auto_declare<double>("disable_stage_timeout", 4.0);
   auto_declare<double>("inter_batch_delay", 0.2);
@@ -166,6 +167,12 @@ controller_interface::CallbackReturn EnableManagerController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
+  const auto home_ms = get_node()->get_parameter("homing_budget_ms").as_int();
+  if (home_ms < 0 || home_ms > get_node()->get_parameter("service_result_timeout_ms").as_int()) {
+    RCLCPP_ERROR(get_node()->get_logger(), "homing_budget_ms must fit the enable service timeout");
+    return controller_interface::CallbackReturn::ERROR;
+  }
+  homing_budget_ = std::chrono::milliseconds{home_ms};
   batch_timeout_seconds_ = get_node()->get_parameter("batch_timeout").as_double();
   disable_stage_timeout_seconds_ = get_node()->get_parameter("disable_stage_timeout").as_double();
   inter_batch_delay_seconds_ = get_node()->get_parameter("inter_batch_delay").as_double();
@@ -341,7 +348,8 @@ rcl_interfaces::msg::SetParametersResult EnableManagerController::validateTopolo
       parameter.get_name() == "emergency_stop_response" ||
       parameter.get_name() == "emergency_stop_timeout_ms" ||
       parameter.get_name() == "motion_fault_topic" || parameter.get_name() == "ready_hold_time" ||
-      parameter.get_name() == "handshake_devices" || parameter.get_name() == "diagnostic_joints" ||
+      parameter.get_name() == "homing_budget_ms" || parameter.get_name() == "handshake_devices" ||
+      parameter.get_name() == "diagnostic_joints" ||
       parameter.get_name() == "diagnostic_joint_interfaces") {
       if (topology_parameters_frozen_.load(std::memory_order_acquire)) {
         result.successful = false;

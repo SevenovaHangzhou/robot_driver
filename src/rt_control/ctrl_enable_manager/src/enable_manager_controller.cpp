@@ -309,6 +309,7 @@ controller_interface::return_type EnableManagerController::update(
         current_batch_ = 0U;
         // A device-only manager has no CiA402 batch and starts with the device stage.
         device_stage_ = enable_batches_.empty();
+        homing_timer_started_ = false;
         ready_since_ns_ = -1;
         state_sources_qualified_ = ready_state_indices_.empty();
         enable_preempt_requested_ = false;
@@ -1176,9 +1177,20 @@ void EnableManagerController::updateDeviceEnable(std::int64_t now_ns)
     owner_.store(Owner::kDisable, std::memory_order_release);
     primary_failure_stage_ = Stage::kSuccess;
     startDownward(Phase::kDisabling, now_ns);
+    requestDevicesEnable(false);
     return;
   }
   requestDevicesEnable(true);
+  // Start the bounded movement window once, after motor enable has been acknowledged.
+  if (
+    !homing_timer_started_ && homing_budget_.count() > 0 && now_ns < stage_deadline_ns_ &&
+    std::any_of(handshake_devices_.begin(), handshake_devices_.end(), [](const auto & device) {
+      return device->status().phase == HandshakeDevice::Phase::homing;
+    })) {
+    homing_timer_started_ = true;
+    stage_deadline_ns_ =
+      now_ns + std::chrono::duration_cast<std::chrono::nanoseconds>(homing_budget_).count();
+  }
   if (allDevicesEnabled()) {
     device_stage_ = false;
     // Publish phase before signalling the service thread that hardware is ready.
