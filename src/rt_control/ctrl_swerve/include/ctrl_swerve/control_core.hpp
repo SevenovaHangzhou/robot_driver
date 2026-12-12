@@ -17,6 +17,7 @@ struct CoreConfig
   std::array<double, 4> steering_min{};
   std::array<double, 4> steering_max{};
   std::array<double, 4> steering_limit_margin{};
+  bool trajectory_mode{false};
   std::array<double, 4> steering_limit_tolerance{};
   double max_linear_speed{0.0}, max_angular_speed{0.0}, max_wheel_speed{0.0};
   double max_wheel_acceleration{0.0}, velocity_deadband{0.0};
