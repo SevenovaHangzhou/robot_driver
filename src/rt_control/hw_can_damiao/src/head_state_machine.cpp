@@ -1,6 +1,7 @@
 #include "hw_can_damiao/head_state_machine.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace hw_can_damiao
@@ -33,13 +34,23 @@ namespace
 }  // namespace
 
 HeadStateMachine::HeadStateMachine(
-  std::chrono::nanoseconds feedback_timeout, std::chrono::nanoseconds transition_timeout)
-: feedback_timeout_(feedback_timeout), transition_timeout_(transition_timeout)
+  std::chrono::nanoseconds feedback_timeout, std::chrono::nanoseconds transition_timeout,
+  std::optional<EnableHome> home)
+: home_(home), feedback_timeout_(feedback_timeout), transition_timeout_(transition_timeout)
 {
   if (
     feedback_timeout_ <= std::chrono::nanoseconds::zero() ||
     transition_timeout_ <= std::chrono::nanoseconds::zero()) {
     throw std::invalid_argument{"DaMiao head state-machine timeouts must be positive"};
+  }
+  if (
+    home_ &&
+    !(home_->index < 2 && std::isfinite(home_->lower) && std::isfinite(home_->upper) &&
+      home_->lower < home_->target && home_->target < home_->upper &&
+      std::isfinite(home_->position_tolerance) && home_->position_tolerance > 0 &&
+      std::isfinite(home_->stopped_velocity) && home_->stopped_velocity > 0 &&
+      std::isfinite(home_->speed) && home_->speed > 0 && home_->timeout_margin.count() > 0)) {
+    throw std::invalid_argument{"Invalid head homing configuration"};
   }
 }
 
@@ -49,6 +60,17 @@ HeadActions HeadStateMachine::step(
 {
   const bool fresh = all_fresh(now, motors);
   const bool transition_timed_out = now - transition_started_at_ > transition_timeout_;
+  const auto within_recovery = [&]() {
+    if (!home_) return true;
+    const auto & sample = motors[home_->index];
+    return std::isfinite(sample.velocity) && sample.position >= home_->lower &&
+           sample.position <= home_->upper;
+  };
+  const auto settled = [&]() {
+    const auto & sample = motors[home_->index];
+    return std::abs(sample.position - home_->target) <= home_->position_tolerance &&
+           std::abs(sample.velocity) <= home_->stopped_velocity;
+  };
 
   switch (phase_) {
     case HandshakePhase::disabled:
@@ -59,6 +81,7 @@ HeadActions HeadStateMachine::step(
         handled_reset_generation_ = reset_generation;
       }
       if (enable_requested && fresh && all_status(motors, 0U)) {
+        if (!within_recovery()) return latch_fault();
         transition(HandshakePhase::enabling, now);
         return HeadActions{true, true, true, false, false, false};
       }
@@ -69,15 +92,41 @@ HeadActions HeadStateMachine::step(
         transition(HandshakePhase::disabling, now);
         return HeadActions{false, false, false, true, false, false};
       }
-      if (!fresh || any_fault(motors) || transition_timed_out) {
+      if (!fresh || any_fault(motors) || transition_timed_out || !within_recovery()) {
         return latch_fault();
       }
       if (all_received_after_transition(motors) && all_status(motors, 1U)) {
+        if (home_ && !settled()) {
+          const auto travel = std::chrono::duration<double>(
+            std::abs(motors[home_->index].position - home_->target) / home_->speed);
+          home_deadline_ =
+            now + std::chrono::ceil<std::chrono::nanoseconds>(travel) + home_->timeout_margin;
+          transition(HandshakePhase::homing, now);
+          HeadActions actions{};
+          actions.home_only = true;
+          return actions;
+        }
         transition(HandshakePhase::enabled, now);
         return HeadActions{true, true, false, false, false, true};
       }
       return HeadActions{false, true, true, false, false, false};
 
+    case HandshakePhase::homing: {
+      if (!enable_requested) {
+        transition(HandshakePhase::disabling, now);
+        return HeadActions{false, false, false, true, false, false};
+      }
+      if (!fresh || !all_status(motors, 1U) || !within_recovery() || now >= home_deadline_) {
+        return latch_fault();
+      }
+      if (motors[home_->index].received_at > transition_started_at_ && settled()) {
+        transition(HandshakePhase::enabled, now);
+        return HeadActions{true, true, false, false, false, true};
+      }
+      HeadActions actions{};
+      actions.home_only = true;
+      return actions;
+    }
     case HandshakePhase::enabled:
       if (!enable_requested) {
         transition(HandshakePhase::disabling, now);

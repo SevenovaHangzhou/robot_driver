@@ -287,3 +287,5 @@
 | 2026-12-10 | peripheral-control | [研华电池 Key 断电服务](docs/areas/peripheral-control/records/2026-12-10-advantech-battery-key-power-off.md) | PARTIAL（T2）：单块关断、锁存到人工确认更换、不能两块同断；研华部署服务在线，实际断电换电待操作员 |
 | 2026-12-10 | peripheral-control | [研华真空传感器改 4–20 mA](docs/areas/peripheral-control/records/2026-12-10-advantech-vacuum-4-20ma.md) | PASS（T2）：模块 AI0/AI1 切电流 0–20000，零点左 4058.1、右 4123.8，16 mA = −101 kPa，有效 3600–21000；现场泵关 ≈ 0、吸附正常；断线未试 |
 | 2026-12-12 | protocol | [同步错误上限候选 ELECTRI-282](docs/areas/protocol/records/2026-12-12-sync-error-limit-candidate.md) | PREOP 只读原值：升降及双腕 4，双臂 10；未写入、未部署，候选计数 18 与 6 ms 的对应关系未验证 |
+
+2026-12-12 · ELECTRI-285：用户反馈研华 H2 使能回零现场测试通过。[验证范围](docs/areas/control/records/2026-12-12-head-enable-homing.md)
