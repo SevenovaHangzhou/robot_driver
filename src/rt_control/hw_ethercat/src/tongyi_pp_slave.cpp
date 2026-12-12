@@ -112,7 +112,8 @@ bool TongyiPpSlave::setupSlave(
       const auto index = sdo["index"].as<unsigned int>();
       if (index == 0x10f1) {
         const auto value = sdo["value"].as<unsigned int>();
-        if (sync_limit_written || sdo["sub_index"].as<unsigned int>() != 2 ||
+        if (
+          sync_limit_written || sdo["sub_index"].as<unsigned int>() != 2 ||
           sdo["type"].as<std::string>() != "uint16" || value == 0 || value > 65535U) {
           return false;
         }

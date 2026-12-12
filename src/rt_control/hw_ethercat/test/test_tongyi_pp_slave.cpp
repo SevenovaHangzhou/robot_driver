@@ -230,8 +230,7 @@ TEST_F(TongyiPpSlaveTest, AllowsOnlyDocumentedSyncLimitAlongsideMandatoryRamps)
 {
   TemporaryProfile file;
   auto original = YAML::LoadFile(TONGYI_FIXTURE);
-  original["sdo"].push_back(YAML::Load(
-    "{index: 0x10f1, sub_index: 2, type: uint16, value: 18}"));
+  original["sdo"].push_back(YAML::Load("{index: 0x10f1, sub_index: 2, type: uint16, value: 18}"));
   parameters["slave_config"] = file.path.data();
   std::ofstream(file.path.data()) << original;
   TongyiPpSlave valid;
