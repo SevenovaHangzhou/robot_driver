@@ -39,7 +39,6 @@ void SwerveController::activate_trajectory(const ModuleFeedbackArray & feedback)
   std::array<double,4> angles{};
   for(std::size_t i=0;i<4;++i) {angles[i]=feedback[i].steering_position;}
   trajectory_transport_->activate(angles,get_node()->now().nanoseconds(),steady_now());
-  trajectory_publish_elapsed_=0.0;
 }
 controller_interface::return_type SwerveController::update_trajectory(
   const rclcpp::Time & time,const rclcpp::Duration & period)
@@ -73,26 +72,9 @@ controller_interface::return_type SwerveController::update_trajectory(
   status_.store(last_output_.status);
   track_fault(last_output_.status,feedback,now);
   ready_.store(healthy && !fault_latched_.load());
-  trajectory_publish_elapsed_+=std::isfinite(dt) && dt>0.?dt:0.;
-  if(trajectory_publish_elapsed_>=0.02) {
+  if (feedback_cadence_.due(period.nanoseconds())) {
     trajectory_transport_->publish(time,view,feedback,observed_steering_rates_);
-    if(realtime_odometry_->trylock()) {
-      auto & message=realtime_odometry_->msg_;
-      message.header.stamp=time;
-      message.pose.pose.position.x=last_output_.pose.x_m;
-      message.pose.pose.position.y=last_output_.pose.y_m;
-      message.pose.pose.orientation.z=std::sin(last_output_.pose.heading_rad/2.0);
-      message.pose.pose.orientation.w=std::cos(last_output_.pose.heading_rad/2.0);
-      message.twist.twist.linear.x=last_output_.measured_twist.vx_mps;
-      message.twist.twist.linear.y=last_output_.measured_twist.vy_mps;
-      message.twist.twist.angular.z=last_output_.measured_twist.omega_radps;
-      const std::size_t covariance=(last_output_.imu_fallback?1U:0U)+
-        (last_output_.valid_modules<4?2U:0U)+(last_output_.slip_detected?4U:0U);
-      message.pose.covariance=covariances_[covariance].pose;
-      message.twist.covariance=covariances_[covariance].twist;
-      realtime_odometry_->unlockAndPublish();
-    }
-    trajectory_publish_elapsed_=std::fmod(trajectory_publish_elapsed_,0.02);
+    publish_odometry(time);
   }
   return controller_interface::return_type::OK;
 }

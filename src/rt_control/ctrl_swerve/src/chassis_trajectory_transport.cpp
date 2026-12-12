@@ -166,9 +166,73 @@ void ChassisTrajectoryTransport::accept(const Command & message)
       clock_valid_.load(),measured_stopped_.load()});
   } else {accepted.reason=AdmissionReason::geometry;}
   decisions_.writingSlot()={message.activation_session.uuid,message.epoch,message.sequence,
-    admission_->last_consumed_sequence(),accepted};
+    admission_->last_consumed_sequence(), admission_->consumed_epoch(),
+    admission_->publication_generation(), accepted};
   decisions_.publish();
 }
+
+namespace
+{
+std::uint8_t realtime_reason(ChassisTrajectoryReason cause) noexcept
+{
+  using S = ChassisTrajectoryTransport::State;
+  switch (cause) {
+    case ChassisTrajectoryReason::none: return S::REASON_NONE;
+    case ChassisTrajectoryReason::late: return S::REASON_LATE;
+    case ChassisTrajectoryReason::busy: return S::REASON_BUSY;
+    case ChassisTrajectoryReason::not_ready: return S::REASON_NOT_READY;
+    case ChassisTrajectoryReason::stale_epoch: return S::REASON_EPOCH;
+    case ChassisTrajectoryReason::stale_generation: return S::REASON_SEQUENCE;
+    case ChassisTrajectoryReason::stop: return S::REASON_STOP_REQUESTED;
+    case ChassisTrajectoryReason::clock: return S::REASON_CLOCK_JUMP;
+    case ChassisTrajectoryReason::track_end: return S::REASON_TRACK_END;
+    case ChassisTrajectoryReason::stop_reserve: return S::REASON_STOP_RESERVE;
+    case ChassisTrajectoryReason::envelope_mismatch: return S::REASON_ENVELOPE_MISMATCH;
+    default: return S::REASON_FAULT;
+  }
+}
+}  // namespace
+
+void ChassisTrajectoryTransport::fill_receipt(
+  State & m, const Decision & decision, const ChassisTrajectoryStateView & view) noexcept
+{
+  m.last_command_session.uuid = decision.session;
+  m.last_command_epoch = decision.epoch;
+  m.last_sequence = decision.sequence;
+  m.last_consumed_sequence = decision.consumed_epoch == view.progress.epoch ? decision.consumed : 0U;
+  m.stop_reason = realtime_reason(view.stop_reason);
+  m.reject_segment = decision.result.segment;
+  m.reject_quantity = static_cast<std::uint8_t>(decision.result.quantity);
+  m.reject_value = decision.result.value;
+  m.reject_limit = decision.result.limit;
+  m.reason = reason(decision.result.reason);
+  if (decision.sequence == 0U && decision.epoch == 0U && decision.session == ChassisSession{}) {
+    m.last_result = State::RESULT_NONE;
+    m.reason = State::REASON_NONE;
+  } else if (decision.result.reason == AdmissionReason::stop_accepted) {
+    m.last_result = State::RESULT_STOP_ACCEPTED;
+  } else if (decision.result.reason != AdmissionReason::accepted) {
+    m.last_result = State::RESULT_REJECTED;
+  } else {
+    const bool matched = decision.session == m.activation_session.uuid &&
+      decision.epoch == view.observed_epoch && decision.sequence == view.observed_sequence &&
+      decision.generation == view.receipt_generation;
+    if (matched && view.observed_activated) {
+      m.last_result = State::RESULT_ACTIVATED;
+    } else if (matched && view.candidate_rejection != ChassisTrajectoryReason::none &&
+      view.candidate_rejection != ChassisTrajectoryReason::stale_epoch)
+    {
+      m.last_result = State::RESULT_CANCELED;
+      m.reason = realtime_reason(view.candidate_rejection);
+    } else if (decision.epoch != view.progress.epoch) {
+      m.last_result = State::RESULT_CANCELED;
+      m.reason = m.stop_reason == State::REASON_NONE ? State::REASON_EPOCH : m.stop_reason;
+    } else {
+      m.last_result = State::RESULT_STAGED;
+    }
+  }
+}
+
 const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
   const rclcpp::Time & time,std::int64_t steady_now,bool healthy,
   const ModuleFeedbackArray & feedback,const std::array<double,4> & rates)
@@ -201,23 +265,9 @@ void ChassisTrajectoryTransport::publish(const rclcpp::Time & time,
     m.command_ready=active_.load() && clock_valid_.load() &&
       (m.phase==State::HOLDING || m.phase==State::TRACK);
     m.active_sequence=view.progress.active_sequence;
-    m.active_epoch=m.active_sequence ? view.progress.epoch-(m.phase==State::STOPPING?1U:0U) : 0;
+    m.active_epoch=view.active_epoch;
     m.staged_sequence=view.pending_sequence;
-    m.last_command_session.uuid=decision_.session;m.last_command_epoch=decision_.epoch;
-    m.last_sequence=decision_.sequence;
-    m.last_consumed_sequence=decision_.epoch==view.progress.epoch?decision_.consumed:0U;
-    m.last_result=decision_.sequence==0?State::RESULT_NONE:
-      decision_.result.reason==AdmissionReason::accepted?State::RESULT_STAGED:
-      decision_.result.reason==AdmissionReason::stop_accepted?State::RESULT_STOP_ACCEPTED:State::RESULT_REJECTED;
-    if(m.last_result==State::RESULT_STAGED && m.active_sequence==m.last_sequence) {m.last_result=State::RESULT_ACTIVATED;}
-    m.reason=reason(decision_.result.reason);m.reject_segment=decision_.result.segment;
-    m.reject_quantity=static_cast<std::uint8_t>(decision_.result.quantity);
-    m.reject_value=decision_.result.value;m.reject_limit=decision_.result.limit;
-    m.stop_reason=view.stop_reason==ChassisTrajectoryReason::none?State::REASON_NONE:
-      view.stop_reason==ChassisTrajectoryReason::stop?State::REASON_STOP_REQUESTED:
-      view.stop_reason==ChassisTrajectoryReason::clock?State::REASON_CLOCK_JUMP:
-      view.stop_reason==ChassisTrajectoryReason::track_end?State::REASON_TRACK_END:
-      view.stop_reason==ChassisTrajectoryReason::envelope_mismatch?State::REASON_ENVELOPE_MISMATCH:State::REASON_FAULT;
+    fill_receipt(m, decision_, view);
     m.active_replace_from=rclcpp::Time(view.active_start_ros_ns);
     m.staged_replace_from=rclcpp::Time(view.pending_start_ros_ns);
     const auto phase=executor_.phase();

@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
 # Swerve P0 bounds and limits_version; retains Rolling 15 axes (ELECTRI-281).
-commit: caf474c0d28135ae94b54720276f5e4860fe9c52
+commit: e64f03f4e0563ca7f3e433954b2efd2870a9b2fe
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

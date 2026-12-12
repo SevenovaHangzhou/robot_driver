@@ -64,6 +64,7 @@ void ChassisTrajectoryExecutor::hold() noexcept
   view_.reference_valid = true;
   view_.progress.state = ChassisTrajectoryState::holding;
   view_.progress.active_sequence = 0U;
+  view_.active_epoch = 0U;
   view_.active_start_ros_ns = 0;
   has_active_ = false;
 }
@@ -75,6 +76,7 @@ void ChassisTrajectoryExecutor::fault(ChassisTrajectoryReason reason) noexcept
     ++view_.progress.epoch;
   }
   view_.progress.state = ChassisTrajectoryState::fault;
+  if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
   view_.progress.has_pending = false;
   view_.pending_sequence = 0U;
   view_.pending_start_ros_ns = 0;
@@ -103,6 +105,7 @@ void ChassisTrajectoryExecutor::begin_stop(
     }
   }
   ++view_.progress.epoch;
+  if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
   view_.progress.has_pending = false;
   view_.pending_sequence = 0U;
   view_.pending_start_ros_ns = 0;
@@ -123,6 +126,10 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
 {
   const auto * image = images_.acquire();
   if (!image) {return;}
+  view_.observed_epoch = image->epoch;
+  view_.observed_sequence = image->pending_sequence;
+  view_.receipt_generation = image->generation;
+  view_.observed_activated = false;
   view_.candidate_rejection = ChassisTrajectoryReason::none;
   // A canceled epoch may still be queued or be published after the RT STOP fence.
   // Retire it before comparing its formerly-active identity with the current one.
@@ -140,6 +147,7 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
     image->active_sequence != view_.progress.active_sequence ||
     (has_active_ && image->active_start_ros_ns != view_.active_start_ros_ns))
   {
+    view_.candidate_rejection = ChassisTrajectoryReason::invariant;
     fault(ChassisTrajectoryReason::invariant);
     return;
   }
@@ -241,6 +249,9 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   {
     std::swap(active_slot_, pending_slot_);
     has_active_ = true;
+    view_.active_epoch = view_.progress.epoch;
+    view_.observed_activated = view_.observed_epoch == view_.active_epoch &&
+      view_.observed_sequence == view_.pending_sequence;
     view_.progress.active_sequence = view_.pending_sequence;
     view_.active_start_ros_ns = view_.pending_start_ros_ns;
     view_.progress.has_pending = false;

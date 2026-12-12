@@ -48,12 +48,18 @@ private:
   std::uint64_t activation_{0U}, state_sequence_{0U};
   std::int64_t clock_baseline_ns_{0};
   std::atomic<bool> active_{false}, clock_valid_{false}, measured_stopped_{false};
+
+public:
   struct Decision
   {
     ChassisSession session{};
-    std::uint64_t epoch{0U}, sequence{0U}, consumed{0U};
+    std::uint64_t epoch{0U}, sequence{0U}, consumed{0U}, consumed_epoch{0U}, generation{0U};
     AdmissionResult result{};
   };
+  static void fill_receipt(State & message, const Decision & decision,
+    const ChassisTrajectoryStateView & view) noexcept;
+
+private:
   infra_triple_buffer::TripleBuffer<Decision> decisions_{};
   Decision decision_{};
   std::mutex command_mutex_;
