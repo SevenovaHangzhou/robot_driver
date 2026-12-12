@@ -3113,7 +3113,7 @@
   "joint_overrides": {
     "H1_joint": "H1 mount 50 mm forward along local +X at zero (ELECTRI-244)",
     "base_footprint_to_base_link": "User-approved xyz=0.07478297093,0,0.370 m",
-    "updown": "Calibrated prismatic base_link -> arm_carriage; CAD-only frames collapsed, geometry/inertia transformed into arm_carriage",
+    "updown": "Origin z 1.6429011602730945 m, 20 mm below the approved preview (ELECTRI-269 field check: carriage clears the upper stop by ~20 mm at +0.017 m); travel unchanged",
     "left_tool0_fixed": "agreed own TCP distance and axes",
     "right_tool0_fixed": "agreed own TCP distance and axes",
     "steer3_joint": "Approved preview mount and orientation, without additional +90deg correction",
@@ -3808,15 +3808,15 @@
   "artifacts": {
     "canonical_urdf": {
       "path": "urdf/robot_alfav3_mobile.urdf",
-      "sha256": "c1b7c47197332664fa6df61a247373e650e41a9c1cd291a7fb8086156a025952"
+      "sha256": "5ee08b2a85bdabf73e52a07b5c8514991cae3da897993f050fea04bbad769d4d"
     },
     "visual_urdf": {
       "path": "urdf/variants/robot_visual.urdf",
-      "sha256": "7255b7a13f88a49ac34e8d6404139f9c1c7c2b2c7232c3ef9a922405fe2ef1bc"
+      "sha256": "3e6737ea0f53c1949b51553d5b6df65df58483c46e1f4598cbee65aeff589d8b"
     },
     "collision_urdf": {
       "path": "urdf/variants/robot_collision.urdf",
-      "sha256": "dbdabaa34005adf773ac134f11958a4b96512fb9a5cff19fab0c243e6dd20134"
+      "sha256": "d1262f887cffca32cd8cdf539cbe7901854388870e18e07deef8723d3823297f"
     },
     "curobo_config": {
       "path": "config/curobo/robot.yaml",

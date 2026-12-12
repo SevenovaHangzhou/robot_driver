@@ -84,7 +84,7 @@ def test_complete_github_inventory_and_local_joint_contract():
             for tag in ('limit', 'axis'):
                 assert structure(j.find(tag)) == structure(original.find(tag))
             continue
-        if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed'):
+        if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed', 'updown'):
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
         if j.get('name') in ('chest_camera_left_fixed', 'mid360_joint'):
             continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
@@ -101,7 +101,8 @@ def test_head_sensor_follows_original_dynamic_chain():
     for lift in (0.,-.5,-1.):
         for yaw,pitch in ((0,0),(.3,-.2)):
             a=frames(m,{'updown':lift,'H1_joint':yaw,'H2_joint':pitch})
-            b=frames(source,{'updown':lift+1.05,'H1_joint':yaw,'H2_joint':pitch})
+            # The lift zero is 20 mm below the approved preview (ELECTRI-269).
+            b=frames(source,{'updown':lift+1.05-.02,'H1_joint':yaw,'H2_joint':pitch})
             for dest,src in [('H1_Link','H1_Link'),('H2_Link','H2_Link'),('Leye_link','head_camera_left')]:
                 np.testing.assert_allclose(np.linalg.inv(a['base_link'])@a[dest],b[src],atol=1e-7,rtol=0)
 
@@ -116,6 +117,7 @@ def test_mid360_to_left_eye_calibration():
 
 
 def test_chest_camera_pose_from_j1_intersection():
+    from scipy.spatial.transform import Rotation
     m = ET.parse(ENTRY).getroot()
     joint = m.find("joint[@name='chest_camera_left_fixed']")
     assert joint.find('parent').get('link') == 'arm_carriage'
@@ -123,7 +125,7 @@ def test_chest_camera_pose_from_j1_intersection():
         fk = frames(m, {'updown': lift, 'left_joint1': .4, 'right_joint1': -.3})
         # Mechanical intersection at lift zero from the carriage acceptance fixture.
         reference = fk['base_link'].copy()
-        reference[:3, 3] = ([.443, 0., 1.66774990748]
+        reference[:3, 3] = ([.443, 0., 1.64774990748]  # 20 mm lower lift zero (ELECTRI-269)
                              + fk['arm_carriage'][:3, :3] @ np.array([0., 0., -lift]))
         for side in ('left', 'right'):
             shoulder = fk[side+'_link1']
@@ -132,7 +134,7 @@ def test_chest_camera_pose_from_j1_intersection():
         measured = np.linalg.solve(reference, fk['chest_camera_left'])
         np.testing.assert_allclose(measured[:3, 3], [.126073813473, .059999764642, -.163683808459],
                                    atol=1e-10, rtol=0)
-        np.testing.assert_allclose(measured[:3, :3], rotation(np.deg2rad([0, 70, 0])),
+        np.testing.assert_allclose(measured[:3, :3], Rotation.from_euler('y', 70, degrees=True).as_matrix(),
                                    atol=1e-9, rtol=0)
 
 
@@ -179,6 +181,21 @@ def test_root_lift_and_fixed_radars():
     j=m.find("joint[@name='updown']")
     assert j.find('child').get('link')=='arm_carriage'
     assert [float(j.find('limit').get(k)) for k in ('lower','upper','velocity')]==[-1.033,.017,.1666]
+
+
+def test_lift_zero_20mm_below_preview():
+    # ELECTRI-269: at updown = +0.017 m the real carriage still clears the upper stop by ~20 mm.
+    m=ET.parse(ENTRY).getroot()
+    source=ET.parse(ROOT/'preview/chassis_head_20261124/urdf/preview_corrected.urdf').getroot()
+    for q in (.017,0.,-.5,-1.033):
+        a,b=frames(m,{'updown':q}),frames(source,{'updown':q})
+        np.testing.assert_allclose(a['base_link'],b['base_link'],atol=1e-12)
+        # Head sensors carry their own calibration overrides; compare the unmodified chain.
+        for name in ('arm_carriage','left_link1','right_link1','H1_Link'):
+            np.testing.assert_allclose(a[name][:3,3]-b[name][:3,3],[0,0,-.02],atol=1e-9)
+            np.testing.assert_allclose(a[name][:3,:3],b[name][:3,:3],atol=1e-12)
+    j=m.find("joint[@name='updown']")
+    assert [float(j.find('limit').get(k)) for k in ('lower','upper')]==[-1.033,.017]
 
 
 def test_suspension_lifts_only_the_rear_axle():

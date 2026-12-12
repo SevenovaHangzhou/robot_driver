@@ -17,6 +17,11 @@ TOOL0_Z_M = 0.2087  # link7 to tool0, metres
 CHEST_XYZ_M = np.array([.126073813473, .059999764642, -.163683808459])
 CHEST_QUAT_XYZW = np.array([0., .573576436, 0., .819152044])
 
+# ELECTRI-269 (field check 2026-12-09): at the electrical upper limit updown = +0.017 m the
+# carriage still clears the upper mechanical stop by about 20 mm, so the lift zero is 20 mm
+# lower than the approved preview. Everything mounted on arm_carriage moves with it.
+UPDOWN_ORIGIN_Z_M = 1.6429011602730945  # preview 1.6629011602730945
+
 
 def j1_reference(fk):
     left, right = (fk[name + '_link1'] for name in ('left', 'right'))
@@ -68,6 +73,8 @@ def build(root=ROOT):
     lidar = model.find("joint[@name='mid360_joint']/origin")
     lidar.set('xyz', '0.062014214333454554 0.066689150155830129 -0.010834970764795275')
     lidar.set('rpy', '-1.5605701801944774 -0.015680667179376107 -0.36617725872285517')
+    model.find("joint[@name='updown']/origin").set(
+        'xyz', f'0.10221702907332161 -4.6924356516980034e-06 {UPDOWN_ORIGIN_Z_M!r}')
     set_chest_camera(model)
     # The command-interface renderer reads the same limits file as the model builder.
     head_limits = yaml.safe_load((root/'config/joint_limits_alfav3_mobile.yaml').read_text())['joints']
@@ -97,6 +104,9 @@ def build(root=ROOT):
     d['candidate_head_collision_fit']={'source':'preview/chassis_head_20261124/config/curobo/collision_spheres.preview.yaml','method':'vertex clusters plus 1mm; candidate, not full collision validation'}
     for i in range(1,5):
         d['joint_overrides'][f'steer{i}_joint']='Approved preview mount and orientation, without additional +90deg correction'
+    d['joint_overrides']['updown'] = (
+        f'Origin z {UPDOWN_ORIGIN_Z_M} m, 20 mm below the approved preview (ELECTRI-269 field check: '
+        'carriage clears the upper stop by ~20 mm at +0.017 m); travel unchanged')
     d['composition']['tool_link_geometry_inertia_and_ft_sensors'] = (
         'robot_v3.5.2 dual-circuit ten-cup visual and collision meshes; '
         'tool inertia included in link7 per robot_v3.5.3; FT sensor transforms retained')

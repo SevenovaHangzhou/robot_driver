@@ -45,7 +45,7 @@ runtime_log_recorder:
   enabled: true
   slots: 2000
 # Chassis IMU (LPMS-NAV3, can3 node 1): receive-only on the encoder bus; started with chassis_only.
-# The full machine no longer starts it: the IMU was removed on 2026-11-25 (ELECTRI-261).
+# Re-added to the full machine 2026-12-09 after the IMU was reinstalled (100 Hz PDOs verified, ELECTRI-271).
 optional_peripherals:
 # Left battery slot BMS (Golden Phoenix, can0 250k); the field stack has run it since 2026-11-24.
 - name: bms_can0
@@ -60,6 +60,21 @@ optional_peripherals:
   config_file: lpms_nav3.yaml
   scopes:
   - chassis_only
+  - advantech_full
+# Right battery slot BMS (can1 250k), same battery as can0 (user 2026-12-09, ELECTRI-271).
+- name: bms_can1
+  package: periph_bms
+  executable: bms_node
+  config_file: bms_can1.yaml
+  scopes:
+  - advantech_full
+# Ultrasonic E08 x2 via RS485-ETH 192.168.1.14:504 (user 2026-12-09, ELECTRI-271).
+- name: ultrasonic
+  package: periph_led_ultrasonic
+  executable: ultrasonic_node
+  config_file: ultrasonic_advantech.yaml
+  scopes:
+  - advantech_full
 # Vacuum pump/valves and pressure (ELECTRI-257); the field stack has run it since 2026-11-27.
 - name: plc_io_modbus
   package: periph_plc_io

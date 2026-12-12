@@ -655,3 +655,83 @@ TEST_F(SwerveControllerTest, EncoderReceiveAgeControlsObservedVelocityAcrossLife
   });
   EXPECT_DOUBLE_EQ(joints->velocity[0], 0.0);
 }
+
+TEST_F(SwerveControllerTest, SubscriptionsAreCreatedAtConfigureAndSurviveDeactivation)
+{
+  // ELECTRI-276: on_activate runs in the 1 kHz RT thread; creating DDS subscriptions there cost
+  // about 1 ms on the field IPC. They belong to configure and live until cleanup.
+  spin_until([&]() { return publisher->get_subscription_count() == 1; });
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+  while (std::chrono::steady_clock::now() < until) {
+    executor.spin_some();
+  }
+  EXPECT_EQ(publisher->get_subscription_count(), 1U);
+  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  spin_until([&]() { return publisher->get_subscription_count() == 0; });
+  ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  spin_until([&]() { return publisher->get_subscription_count() == 1; });
+}
+
+TEST_F(SwerveControllerTest, CommandReceivedWhileInactiveCannotMoveAfterActivation)
+{
+  spin_until([&]() { return publisher->get_subscription_count() == 1; });
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  geometry_msgs::msg::Twist msg;
+  msg.linear.x = 1.0;
+  publisher->publish(msg);
+  ASSERT_TRUE(publisher->wait_for_all_acked(std::chrono::seconds(1)));
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  for (int i = 0; i < 10; ++i) {
+    executor.spin_some();
+    expect_stopped();
+  }
+  send(1.0);
+  EXPECT_GT(commands[1], 0.0);
+}
+
+TEST_F(SwerveControllerTest, AlignFirstReleaseAboveThresholdIsRejectedWhenSet)
+{
+  // The release/threshold relation used to be checked only inside on_activate (RT thread).
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  auto node = controller.get_node();
+  ASSERT_TRUE(node->set_parameter({"drive_mode", "align_first"}).successful);
+  ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  EXPECT_FALSE(node->set_parameter({"align_first_release", 0.2}).successful);
+  EXPECT_FALSE(node->set_parameter({"align_first_threshold", 0.04}).successful);
+  EXPECT_TRUE(node->set_parameter({"align_first_release", 0.06}).successful);
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+}
+
+TEST_F(SwerveControllerTest, SteeringParameterChangeWhileActiveAppliesAtNextActivation)
+{
+  configure_finite_feedback_limits();
+  ASSERT_FALSE(HasFatalFailure());
+  using W = ctrl_swerve::ExecutionStateWire;
+  std_msgs::msg::Float64MultiArray::SharedPtr execution;
+  auto state_sub = client->create_subscription<std_msgs::msg::Float64MultiArray>(
+    "/rt/base/execution_state", robot_interfaces_qos::fast_state(),
+    [&](std_msgs::msg::Float64MultiArray::SharedPtr value) { execution = value; });
+  auto tick_until_jerk = [&](double jerk) {
+    spin_until([&]() {
+      controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+      return execution && execution->data[W::SteeringJerk] == jerk;
+    });
+  };
+  send_without_wait(0.0);
+  tick_until_jerk(10.0);
+  ASSERT_TRUE(controller.get_node()->set_parameter({"max_steering_jerk", 12.0}).successful);
+  for (int i = 0; i < 20; ++i) {
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.004));
+    executor.spin_some();
+  }
+  EXPECT_DOUBLE_EQ(execution->data[W::SteeringJerk], 10.0);
+  ASSERT_EQ(controller.on_deactivate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  bind();
+  ASSERT_EQ(controller.on_activate(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  send_without_wait(0.0);
+  tick_until_jerk(12.0);
+}

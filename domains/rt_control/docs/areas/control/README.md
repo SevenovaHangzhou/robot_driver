@@ -80,3 +80,5 @@
 [arm-control-20261210-03](records/2026-12-10-rolling-execution-queues-pr.md)#F1–F4：执行器/接收与就绪队列分离，M-09无界点序列，21个CTest目标与4097点三模式通过；预算与生产实时性分开，未部署（PARTIAL，T0）。
 
 [control-20261210-rolling-main-integration](records/2026-12-10-rolling-main-integration.md)：三步重构保留主线jerk停车、位置守卫与15轴契约，补齐队列加速度；22个CTest目标通过，整机两项既有配置校验失败在干净main复现（PARTIAL，T0）。
+
+[chassis-control-20261211-01](records/2026-12-11-swerve-activation-cost.md)#F1–F5：舵轮控制器激活不再在实时线程里创建订阅、读参数或重建核心（研华实测激活 1.29 ms 拖长使能那一拍）；旧消息按 DDS 接收时间隔离，align_first 参数组合设置时即拒绝。包测试 128 项通过，研华复测待做（PARTIAL）。

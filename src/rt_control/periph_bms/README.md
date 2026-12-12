@@ -19,6 +19,25 @@ only when the SOC range identifies one unique order, then locks that order for t
 process lifetime. Set `big_endian` or `little_endian` explicitly after a captured frame
 or vendor confirmation. Ambiguous auto-detection never updates the published sample.
 
+## One replaceable pack per bus
+
+Set `single_pack_per_bus: true` for a bus carrying one replaceable battery. Both configured
+addresses are still polled, but only `battery_state_topic` and `battery_diagnostics_topic` are
+published. The topic identifies the physical slot; `serial_number` retains the selected CAN
+address (not a manufacturer serial number). Secondary topics are not published in this mode.
+
+A fresh decoded total-status (0x90) frame establishes address presence. Exactly one responding
+address is routed to the slot. Two addresses within `frame_timeout_s` produce an ERROR diagnostic,
+`present=false`, empty address and NaN measurements; neither address is preferred. No response
+produces STALE with the same invalid measurements. After replacement, an overlapping old address
+must age out before the new one is adopted (at most the configured timeout plus one publication
+period). Full status/MOS/fault freshness is still required by the existing measurement-validity
+rules. Faulty batteries are reported, not hidden by selecting another address.
+
+This mode requires `automatic_discharge_control: false`; combining them rejects startup. It does
+not configure the CAN interface or change BMS addresses, and never sends MOS commands. The default
+`false` retains the existing two-pack publication and control behavior.
+
 ## Configuration
 
 The installed configuration is `share/periph_bms/config/bms_node.yaml`. The host must

@@ -19,8 +19,10 @@ igh_dc_patch="${repository_root}/patches/igh/0002-dc-offset-use-sent-application
 [[ -r "${igh_dc_patch}" ]] || { echo "missing IgH DC offset patch" >&2; exit 1; }
 igh_preop_patch="${repository_root}/patches/igh/0003-preop-only-coe.patch"
 [[ -r "${igh_preop_patch}" ]] || { echo "missing IgH PREOP CoE policy patch" >&2; exit 1; }
+igh_dc_trigger_patch="${repository_root}/patches/igh/0004-dc-offset-trigger-100us.patch"
+[[ -r "${igh_dc_trigger_patch}" ]] || { echo "missing IgH DC offset trigger patch" >&2; exit 1; }
 # Installed patch identity: file names in apply order (user 2026-11-04: no content hashes).
-igh_patches="0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch"
+igh_patches="0001-preserve-verified-pdo-config.patch 0002-dc-offset-use-sent-application-time.patch 0003-preop-only-coe.patch 0004-dc-offset-trigger-100us.patch"
 
 if [[ "${IGH_VERSION}" != "stable-1.6" ]]; then
   echo "IGH_VERSION must remain frozen at stable-1.6" >&2
@@ -182,6 +184,8 @@ git -C "${build_root}" apply --check "${igh_dc_patch}"
 git -C "${build_root}" apply "${igh_dc_patch}"
 git -C "${build_root}" apply --check "${igh_preop_patch}"
 git -C "${build_root}" apply "${igh_preop_patch}"
+git -C "${build_root}" apply --check "${igh_dc_trigger_patch}"
+git -C "${build_root}" apply "${igh_dc_trigger_patch}"
 cd "${build_root}"
 ./bootstrap
 ./configure \

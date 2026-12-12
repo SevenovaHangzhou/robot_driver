@@ -14,3 +14,9 @@
     publish_period_s: 1.0
     frame_timeout_s: 3.0
     automatic_discharge_control: false
+    # A replaceable pack may use address 1 or 2; can0 always identifies the left slot.
+    single_pack_per_bus: true
+    battery_state_topic: /rt/battery/left/state
+    battery_diagnostics_topic: /rt/battery/left/diagnostics
+    secondary_battery_state_topic: /rt/battery/can0_secondary/state
+    secondary_battery_diagnostics_topic: /rt/battery/can0_secondary/diagnostics
