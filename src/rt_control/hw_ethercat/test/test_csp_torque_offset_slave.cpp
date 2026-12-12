@@ -51,6 +51,14 @@ struct Rig
     cycle(0x40);
     commands[1] = 0xf;
     cycle(0x27);
+    // The enable edge invalidates the previous position. A fresh hold takes ownership.
+    EXPECT_TRUE(std::isnan(commands[0]));
+    commands[2] = 4.0;
+    cycle(0x27);
+    EXPECT_EQ(offset(), 0);
+    commands[0] = states[0];
+    commands[2] = 0.0;
+    cycle(0x27);
   }
   int16_t offset() const { return EC_READ_S16(pdo[2].data()); }
 };
