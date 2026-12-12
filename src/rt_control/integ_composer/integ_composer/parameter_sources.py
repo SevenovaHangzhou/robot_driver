@@ -168,6 +168,20 @@ def _evaluate(kind, source, name, binding, env):
         share = Path(env["package_share"](source["package"]))
         data = yaml.safe_load(resolve_share_path(share, source["file"]).read_text())
         value = _lookup(data, source["path"], env["context"])
+        if "overlay" in source:
+            overlay = source["overlay"]
+            overlay_share = Path(env["package_share"](overlay["package"]))
+            overlay_data = yaml.safe_load(
+                resolve_share_path(overlay_share, overlay["file"]).read_text()
+            )
+            overrides = _lookup(overlay_data, overlay["path"], env["context"])
+            if not isinstance(value, dict) or not isinstance(overrides, dict):
+                raise ValueError(f"YAML overlay for {name} requires mapping subtrees")
+            value = {**value, **overrides}
+        if "exclude" in source:
+            if not isinstance(value, dict):
+                raise ValueError(f"YAML exclude for {name} requires a mapping subtree")
+            value = {key: item for key, item in value.items() if key not in source["exclude"]}
         if "joint_order" in source:
             order = source["joint_order"]
             joints = _lookup(env["policies"][order["policy"]], order["path"], env["context"])

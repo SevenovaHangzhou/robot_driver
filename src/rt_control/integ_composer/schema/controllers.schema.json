@@ -96,6 +96,22 @@
                         "type": "string",
                         "minLength": 1
                       },
+                      "exclude": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                        "uniqueItems": true
+                      },
+                      "overlay": {
+                        "type": "object",
+                        "description": "Shallow parameter overlay within this source only; overlay values win.",
+                        "properties": {
+                          "package": {"type": "string", "minLength": 1},
+                          "file": {"$ref": "module_envelope.schema.json#/definitions/share_path"},
+                          "path": {"type": "string", "minLength": 1}
+                        },
+                        "required": ["package", "file", "path"],
+                        "additionalProperties": false
+                      },
                       "joint_order": {
                         "type": "object",
                         "properties": {

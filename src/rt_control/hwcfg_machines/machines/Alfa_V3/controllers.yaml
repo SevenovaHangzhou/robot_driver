@@ -37,6 +37,35 @@ controllers:
         package: ctrl_swerve
         file: config/controller.draft.yaml
         path: '{controller}.ros__parameters'
+  swerve_trajectory:
+    module: swerve_chassis
+    plugin: ctrl_swerve/SwerveController
+    package: ctrl_swerve
+    actuator_groups: [steering_csp, drive_csv]
+    required_state_modules: [swerve_encoders]
+    motion_group: base
+    tags: [enable_target, fault_reporting]
+    name: swerve_trajectory_controller
+    # N-08 / R-OUT-33, still the base VELOCITY_READY writer (steering CSP, drive CSV).
+    capabilities:
+    - name: chassis_trajectory_command
+      topic: /rt/base/trajectory/command
+      type: robot_navigation_interfaces/msg/SwerveTrajectoryCommand
+    - name: chassis_trajectory_state
+      topic: /rt/base/trajectory/state
+      type: robot_rt_control_interfaces/msg/SwerveTrajectoryStateV2
+    parameters:
+    - yaml:
+        package: ctrl_swerve
+        file: config/controller.draft.yaml
+        path: swerve_controller.ros__parameters
+        overlay:
+          package: ctrl_swerve
+          file: config/trajectory.draft.yaml
+          path: swerve_controller.ros__parameters
+        exclude: [max_rotation_speed, max_rotation_acceleration, rotation_stop_speed,
+          rotation_stop_hold, drive_mode, align_first_threshold, align_first_release,
+          alignment_threshold, flip_hysteresis, translation_heading_epsilon, velocity_deadband]
   # R-OUT-29: read-only per-wheel feedback for navigation; active from startup, also while
   # the chassis is disabled or base_wheel_jtc owns the wheels.
   wheel_observations:
