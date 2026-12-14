@@ -26,7 +26,7 @@
 - **一个事实一个拥有者**：硬件事实在协议包（`hw_*`）；机型事实（轴、关节名、模块、几何）在 `hwcfg_machines/machines/`；台套事实（零位、标定、部署）在 `hwcfg_machines/units/<unit>/`；策略在拥有者包且不带机型名；机器人模型和限位在 `robot_description`；公共接口在 `robot_interfaces`，公共 ROS 名在 `integ_composer/config/interface_naming.yaml`。同一事实出现在两处就是缺陷。
 - **跨包只用 4 种方式**：ros2_control 接口名、ROS 契约（topic/service/action）、composer 显式绑定、共享叶子库函数调用。
 - **入口校验一次**：composer 生成 artifact 时完成全部校验，launch 和控制器信任 artifact。
-- **改什么去哪**：查 `ARCHITECTURE.md` §2.1 的对照表；表里没有的改动类型，先补表再动手。
+- **改什么去哪**：按 `ARCHITECTURE.md` §2.1 确定归属和验证方法，未列类型也按该节判断是否可直接处理。暂停条件见 `ARCHITECTURE.md` §7。
 
 ## 2. 一次改动的流程
 
@@ -41,7 +41,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
   - Linear Issue 中贴 GitHub Issue 链接。
 - 分工：Linear 承载背景、验收标准、阻塞、裁决与进度评论；GitHub Issue 承载与代码直接相关的讨论，并由 PR 关闭。两边结论不一致时以 Linear 为准，并回填 GitHub。
 - 跨域接口任务先在 `robot_interfaces` 开 design Issue 承载裁决。
-- 例外：架构规范及其门禁工具（`ARCHITECTURE.md`、`tools/arch_check.py` 等）的改动用 `feature/arch-<slug>` 分支，不建 Issue（用户 2026-10-28）。
+- 架构规范及其门禁工具（`ARCHITECTURE.md`、`tools/arch_check.py` 等）沿用 `feature/arch-<slug>` 分支，同样须互链 Linear 和 GitHub Issue。仅做只读分析、不产生交付改动时无需建单。
 
 ### 2.2 分支与 worktree
 
@@ -111,7 +111,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 
 - `type`：`feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `ci` `revert`。
 - `scope` 按资产：`rt-control`（`src/rt_control/**`、`docker/rt-control/**`、`hostsetup/**`）、`interfaces`、`description`、`deploy`、`tools`、`ci`、`docs`、`governance`；也可用包名（如 `enable_manager`）。跨 scope 优先拆提交。
-- `[任务号]` 写 Linear ID；无 Issue 的架构任务写 `arch-<slug>`。
+- `[任务号]` 统一写 Linear ID，包括架构规范及门禁工具的提交。
 - 一个提交只做一件可描述、可回滚的事；不夹带无关格式化、生成物、调试代码；禁止 `update`、`fix bug`、`wip` 之类描述。
 - 提交前：`git status --short --branch`、`git diff --check`，逐行审查 `git diff` 与 `git diff --cached`（含未跟踪文件）。
 
@@ -190,4 +190,4 @@ Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGE
 - **实机时间线**：实机验证在 `PROGRESS.md` 追加一行，历史行不改。
 - **阻塞与裁决**：`BLOCKED-questions.md` 只记缺少权威事实的阻塞问题和用户裁决，写入前须用户确认；解决后标 `RESOLVED` 并写明证据。
 - **Issue 进度**：Linear 评论只写本次新增事实，用 §6.2 的摘要格式；PR 链接回填到 Linear 和 GitHub Issue。
-- **必须暂停并请求裁决**的情形见 `AGENTS.md` §8：与已有规则或裁决冲突、需要猜测硬件或安全事实、破坏性接口变更的迁移顺序不明、需要未授权的硬件动作、构建或测试失败而无法支撑完成声明等。
+- **失败与暂停**：离线构建或测试失败按 `AGENTS.md` §6 定位、修复并复验。触发 `AGENTS.md` §8 或 `ARCHITECTURE.md` §7 时，暂停受影响部分并请求裁决。

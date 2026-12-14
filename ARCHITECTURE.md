@@ -92,7 +92,9 @@ periph（独立外设节点：BMS、IMU、LED/超声、PLC IO）只依赖 infra�
 | 结构变更（不改行为） | — | `arch_check compose --against origin/main`（§7） |
 | 任何改动提交前 | — | `tools/quality_gate.sh` + `run_scoped_tests.sh` |
 
-表里没有的改动类型，先补表再动手。
+表中未列的普通软件或文档改动，若能按 §1 确定唯一归属和依赖方向，按现有契约及
+[`tools/README.md`](tools/README.md) 确定验证方法，且不触发 §7 的暂停条件，可在授权范围内直接处理，
+无需先补表。说明归属依据和实际验证结果；提交前门禁仍适用。
 
 ## 3. 硬指标
 
@@ -145,8 +147,9 @@ periph（独立外设节点：BMS、IMU、LED/超声、PLC IO）只依赖 infra�
 
 - 一个 PR 只做一个目的。结构变更不改行为：改前改后对每个 scope 生成的 artifact 逐字节一致（`tools/arch_check.py compose --against origin/main`）。
 - 行为变更单独开 PR，描述第一行写"行为变更"，列出被删除的 topic/service/action。
-- 遇到 §6 的底线、硬件事实，或本文没覆盖的情况：停下来问，不猜。
+- 涉及 §6 的底线或硬件事实时，停下来问，不猜。若无法按现有规则确定归属、依赖方向或验证标准，
+  或需要新增架构例外、改变既有契约，暂停受影响部分并请求裁决。仅未列入 §2.1 不构成暂停理由。
 - 发现本文有错或不可执行：改本文（独立 PR），不绕过。
-- 本文与其门禁工具的后续改动沿用 `feature/arch-<slug>` 分支，不走 Linear（用户 2026-10-28 裁定）。
+- 本文与门禁工具的改动沿用 `feature/arch-<slug>` 分支，按[协作指南](.github/CONTRIBUTING.md) §2 互链 Linear 和 GitHub Issue。
 
 迁移记录：2026-10-28 至 2026-11-06 按本文完成死代码清理、配置归属收敛、`infra` 层、超大单元拆分、包改名、诊断重做与 Rolling 精简。开工必读原定约 15 KB，现 `ARCHITECTURE.md` + 根 `AGENTS.md` 约 18 KB，用户 2026-11-06 决定不再瘦身。
