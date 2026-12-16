@@ -70,6 +70,8 @@ def load_case_covers(cases_dir: Path) -> dict[str, list[str]]:
     covers = {}
     for file in sorted(Path(cases_dir).glob("*.yaml")):
         for case in (yaml.safe_load(file.read_text()) or {}).get("cases", []):
+            if case.get("status") == "retired":
+                continue
             covers[case["id"]] = case.get("covers", [])
     return covers
 

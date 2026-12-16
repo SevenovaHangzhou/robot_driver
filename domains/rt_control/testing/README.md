@@ -11,6 +11,25 @@ schema 和发布门禁映射；`cases/` 按分类存放用例，运行器见下�
 [governance-20260813-02](../docs/areas-archive/governance/records/2026-08-13-test-case-catalog-v1.md)；
 Linear 任务：ELECTRI-74。
 
+## V3 发布前先复核
+
+`python3 tools/release_test_runner.py inventory` 只输出目录元数据和 `traces`，含退役条目，不连接设备、不生成执行卡、不判定验收。`plan --gate v010` 是历史筛选，不是 V3 清单。`covers` 命中只提示复核，不能触发现场操作。
+
+1. 先确认候选版本、机型、台套和作用域。对照 [配置归属](../docs/areas/hw-config/README.md)、[领域记录](../docs/areas/README.md) 与目标台套部署数据，不从旧用例抄参数。
+2. 逐项核对下表。记录适用性、现行判据来源及候选版本证据；范围不明或无可比证据时写 `UNVERIFIED`，由责任人裁决。`planned`、`blocked` 是缺口，`retired` 仅追溯。
+3. 按风险等级与授权执行适用验证。离线包测试不代替全图 Mock、目标机时序或现场验收。实机结果按 [AGENTS.md](../../../AGENTS.md) 回填[现场时间线](../PROGRESS.md)。
+
+| 历史条目（省略 `TC-`） | V3 复核重点 |
+| --- | --- |
+| ST-01、02、04、05 | 对照当前[质量门禁与包测试](../../../tools/README.md)、依赖锁和发布身份。ST-02 的历史包数不是现行覆盖标准；ST-03 已退役。 |
+| RO-01～04、06、07 | 对照当前接口、启动作用域和镜像验证全图；RO-03、04 仍为计划项，RO-07 的履带心跳不能证明舵轮链路；RO-05 已退役。 |
+| LC-01～06 | 核对主机、控制器组合、分组与生命周期。旧 14 轴批次不能套到其他作用域；LC-06 仍为计划项。 |
+| FM-01～04 | 按候选运动组、底盘类型和外设配置复核；旧履带用例 FM-02 不能替代舵轮验证。FM-04 为计划项。 |
+| RT-01～04、LS-01～02 | 核对目标主机、隔离核、负载、观测窗口及台套。旧主机基线不可直接比较，静置与带载结论不可互代。 |
+| AR-01～05 | AR-03 为阻塞项，其余为计划项。对应故障的程序级测试不等于现场恢复证据。 |
+
+`status: automated` 表示存在自动化流程，不等于配置了 runner 的 `auto`，更不代表执行通过或获授权。ST-02 由构建流程验证；ST-01、RT-04 有 `auto` 字段，其中 RT-04 含历史 CPU 选择，须先核实目标机，不能直接批量执行。
+
 ## 风险分层：授权边界决定层级
 
 本表也是根 `AGENTS.md` §6 验证分级和开发记录 `risk` 字段的唯一定义（用户 2026-11-07 统一为 T0–T4）。
@@ -34,11 +53,11 @@ Linear 任务：ELECTRI-74。
 | --- | --- | --- |
 | 静态 | [cases/static.yaml](cases/static.yaml) | T0 |
 | 只读运行 | [cases/readonly-runtime.yaml](cases/readonly-runtime.yaml) | T1/T2 |
-| 生命周期 | [cases/lifecycle.yaml](cases/lifecycle.yaml) | T3 |
+| 生命周期 | [cases/lifecycle.yaml](cases/lifecycle.yaml) | T2/T3 |
 | 功能运动 | [cases/motion.yaml](cases/motion.yaml) | T4 |
 | 实时性能 | [cases/realtime-perf.yaml](cases/realtime-perf.yaml) | T2 |
 | 长稳 | [cases/endurance.yaml](cases/endurance.yaml) | T2/T4 |
-| 异常恢复 | [cases/recovery.yaml](cases/recovery.yaml) | T3 |
+| 异常恢复 | [cases/recovery.yaml](cases/recovery.yaml) | T2/T3 |
 
 用例 ID：`TC-<分类码>-<两位序号>`，分类码 ST/RO/LC/FM/RT/LS/AR 与上表一一对应。
 ID 一经使用不复用；用例作废保留条目并置 `status: retired`。
@@ -76,7 +95,7 @@ PASS，输出归档为证据）。**runner 只会自动执行 risk ∈ {T0,T1,T2
 
 ## Runner
 
-入口：`tools/release_test_runner.py`（子命令 `validate` / `plan` / `identity` /
+入口：`tools/release_test_runner.py`（子命令 `validate` / `inventory` / `plan` / `identity` /
 `run` / `delta`）。典型用法：
 
 ```bash
@@ -89,8 +108,8 @@ python3 tools/release_test_runner.py plan --gate v010 --cards cards.md
 # 发布身份六元组（TC-ST-04；--image 可选）
 python3 tools/release_test_runner.py identity --image rt-control:<sha>
 
-# 执行 auto 用例、合并人工结果、产出报告
-python3 tools/release_test_runner.py run --gate v010 --execute \
+# 仅合并历史结果并产出报告，不执行 auto；缺少证据为 UNVERIFIED
+python3 tools/release_test_runner.py run --gate v010 \
   --results-dir results/ --out report.json --summary summary.md
 
 # 候选指标 vs baseline
@@ -115,12 +134,9 @@ commit、镜像 label、镜像 digest），见 TC-ST-04。
 
 ## Baseline
 
-首个 baseline 以既有实测登记，登记文件在 [baselines/](baselines/)：性能窗口指标来自
-`domains/rt_control/docs/docker-deployment-performance-summary.md`（180 s 窗口，
-当前主机）。**cyclictest 无可登记记录**：当前主机的 30 分钟运行被意外断电中止
-（BQ-105），T-009 未完成；`host-setup-record.md` 中的完整 30 分钟记录属已退役
-alfa-two 主机，仅作历史参考，不得用作当前主机 baseline——TC-RT-01 首次在当前
-主机通过后补登记。候选版本跑同口径用例产出 delta（指标、baseline 值、差值、判定）。
+[历史基线 v0](baselines/v0.yaml) 对应当时记录的主机和 180 秒性能窗口，不是所有 V3 台套的默认基线。
+该基线未登记完整的 cyclictest 结果（BQ-105）；已退役 alfa-two 主机的记录不得补作其他主机的证据。
+新主机须按相同口径独立验证并新增基线版本，保留原始记录。仅对可比的测量结果计算 delta。
 delta 判定阈值已由 BQ-134 裁决，固化于 [thresholds.yaml](thresholds.yaml)。
 
 ## 用例功能区归属
