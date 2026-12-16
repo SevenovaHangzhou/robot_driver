@@ -172,13 +172,13 @@ Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGE
 
 | 事件 | 执行 |
 | --- | --- |
-| PR opened / synchronize / reopened / labeled | `rt-control-ci`：`governance`（pre-commit = `tools/quality_gate.sh` + PR 契约门禁） |
-| PR 带 `full-ci` 标签 | 另跑完整 `build`（干净环境：上游依赖、补丁、IgH、全量构建与测试） |
+| PR opened / synchronize / reopened / labeled | 始终执行 `governance`（质量与 PR 契约门禁）。普通包改动另构建受影响包、下游和所需依赖，测试改动包及下游；纯文档不构建 ROS。 |
+| 高风险、影响范围未知或带 `full-ci` 标签的 PR | 完整 `build`（干净环境：上游依赖、补丁、IgH、全域构建与回归） |
 | 每晚 23:00（北京时间；GitHub 可能推迟数小时启动）、手动触发 | 在 `main` 上跑完整 `build`；失败时由提交者第二天修复 |
 | PR edited | `pr-metadata-governance`：只校验 PR 契约 |
 | push(main) | 不运行 |
 
-用户 2026-10-30 选定方案 A：PR 只等快速门禁，完整构建改为每晚。改动构建配置、包清单（`package.xml`/`CMakeLists.txt`/`deps.repos`/`patches/`/`docker/`/`.github/`/`tools/bootstrap_native_dev.sh`）的 PR 应打 `full-ci` 标签或由作者本地完成对应构建。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不构建生产镜像。
+按[选测规则](../tools/README.md#scope)自动确定范围。可以追加测试或用 `full-ci` 升级，不得手动缩减必跑项。上游关节轨迹控制器测试在完整验证中单独串行执行。PR 修改说明不重跑编译。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不构建生产镜像。
 
 ### 6.7 权限
 
