@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 import yaml
+from jsonschema import ValidationError
 
 from integ_composer.compose import RECORDER_NAME, RECORDER_PLUGIN, compose
 from integ_composer.schema.primitives import load_yaml
@@ -114,5 +115,7 @@ def test_enabled_recorder_records_every_state_interface_outside_controller_order
 
 def test_recorder_settings_are_schema_checked(shares, tmp_path):
     set_recorder(shares, {"enabled": True, "slots": 10})
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError) as error:
         build(shares, tmp_path)
+    assert list(error.value.absolute_path) == ["runtime_log_recorder", "slots"]
+    assert error.value.validator == "minimum"
