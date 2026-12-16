@@ -416,10 +416,9 @@ def check_ci_workflow_policy(workflow_text: str) -> list[str]:
     build = jobs.get("build")
     if not isinstance(governance, dict) or not isinstance(build, dict):
         return findings + ["CI workflow must define governance and build jobs"]
-    if "full-ci" not in str(build.get("if", "")):
-        findings.append(
-            "CI full V3 build job must run only nightly, on dispatch or for the full-ci label"
-        )
+    build_condition = str(build.get("if", ""))
+    if "full-ci" not in build_condition or "needs.governance.outputs.mode" not in build_condition:
+        findings.append("CI build must honor the impact plan and full-ci override")
     needs = build.get("needs")
     if needs != "governance" and not (
         isinstance(needs, list) and "governance" in needs
@@ -431,6 +430,8 @@ def check_ci_workflow_policy(workflow_text: str) -> list[str]:
         findings.append("CI governance job must run pre-commit on all files")
     if "tools/pr_contract_gate.py" not in governance_commands:
         findings.append("CI governance job must enforce the pull request contract")
+    if "tools/scoped_tests.py" not in governance_commands:
+        findings.append("CI governance job must resolve the PR impact plan")
 
     build_commands = _step_commands(build)
     if "vcs import" not in build_commands:
@@ -443,6 +444,10 @@ def check_ci_workflow_policy(workflow_text: str) -> list[str]:
         findings.append("CI build job must install ROS test dependencies")
     if "--packages-up-to" not in build_commands:
         findings.append("CI build job must limit colcon to the RT-Control package closure")
+    if "--packages-above-and-dependencies" not in build_commands or "--packages-above " not in build_commands:
+        findings.append("CI must build dependencies and test affected packages and downstream")
+    if "--return-code-on-test-failure" not in build_commands or "colcon test-result" not in build_commands:
+        findings.append("CI must propagate test failures and check the test report")
     for required_command, description in (
         ("colcon build", "colcon build"),
         ("colcon test", "colcon test"),

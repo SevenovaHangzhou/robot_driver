@@ -1,7 +1,7 @@
 name: rt-control-ci
 
-# Plan A (user 2026-10-30): pull requests are gated only by governance (fast); the full V3
-# build runs nightly on main, on manual dispatch, or on a pull request labelled full-ci.
+# PRs always run governance. The impact plan may add package tests or a full build.
+# Nightly, manual dispatch and full-ci always select the complete offline suite.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -26,6 +26,9 @@ env:
 jobs:
   governance:
     if: github.event_name == 'pull_request'
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      packages: ${{ steps.scope.outputs.packages }}
     runs-on: ubuntu-22.04
     container: ${{ vars.RT_CONTROL_CI_IMAGE || 'ros:humble-ros-base' }}
     timeout-minutes: 10
@@ -39,7 +42,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .ci/apt
-          key: rt-control-governance-apt-${{ runner.os }}-${{ hashFiles('pre-commit-config.yaml') }}
+          key: rt-control-governance-apt-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
           restore-keys: |
             rt-control-governance-apt-${{ runner.os }}-
       - name: Trust the checked-out workspace inside the job container
@@ -86,15 +89,22 @@ jobs:
         if: github.event_name == 'pull_request'
         shell: bash
         run: python3 tools/pr_contract_gate.py --event-path "${GITHUB_EVENT_PATH}"
+      - name: Select affected packages from the PR diff
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/scoped_tests.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
 
   build:
     needs: governance
     if: >-
-      always() && needs.governance.result != 'failure' && needs.governance.result != 'cancelled' &&
-      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+      always() && !cancelled() && (github.event_name != 'pull_request' ||
+      (needs.governance.result == 'success' && (needs.governance.outputs.mode != 'gate' ||
+      contains(github.event.pull_request.labels.*.name, 'full-ci'))))
     runs-on: ubuntu-22.04
     container: ${{ vars.RT_CONTROL_CI_IMAGE || 'ros:humble-ros-base' }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       RT_CONTROL_NATIVE_WS: /tmp/rt-control-ci-ws
       RT_CONTROL_VENDOR_CACHE: ${{ github.workspace }}/.ci/vendor
@@ -160,6 +170,20 @@ jobs:
           apt-get install -y --no-install-recommends python3-jsonschema python3-scipy
           python3 -c "import jsonschema; assert jsonschema.__version__.startswith('3.2.')"
           python3 -c "from scipy.spatial.transform import Rotation"
+      - name: Resolve build and test selection
+        id: selection
+        shell: bash
+        env:
+          FORCE_FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          MODE: ${{ needs.governance.outputs.mode }}
+          PACKAGES: ${{ needs.governance.outputs.packages }}
+        run: |
+          if [[ "$FORCE_FULL" == true || "$MODE" == full ]]; then
+            python3 tools/scoped_tests.py --full --github-output "$GITHUB_OUTPUT"
+          else
+            [[ "$MODE" == scoped && -n "$PACKAGES" ]]
+            printf 'mode=scoped\npackages=%s\n' "$PACKAGES" >> "$GITHUB_OUTPUT"
+          fi
       - name: Import frozen source dependencies
         shell: bash
         run: |
@@ -196,45 +220,23 @@ jobs:
           ldconfig
       - name: Install package dependencies
         shell: bash
+        env:
+          MODE: ${{ steps.selection.outputs.mode }}
+          PACKAGES: ${{ steps.selection.outputs.packages }}
         run: |
           rosdep init 2>/dev/null || true
           rosdep update
-          rt_control_packages=(
-            robot_rt_control_interfaces
-            robot_system_interfaces
-            robot_interfaces_qos
-            periph_bms
-            periph_imu_lpms
-            periph_led_ultrasonic
-            canopen_master_driver
-            canopen_ros2_control
-            integ_diagnostics
-            integ_head_move
-            ethercat_driver
-            ethercat_generic_cia402_drive
-            joint_trajectory_controller
-            gripper_controllers
-            periph_plc_io
-            robot_description
-            rt_control_interfaces
-            hw_ethercat
-            hw_canopen
-            hw_can_damiao
-            ctrl_enable_manager
-            hw_semantic_components
-            ctrl_rolling_trajectory
-            ctrl_force_torque_broadcaster
-            ctrl_swerve
-            integ_composer
-            hwcfg_machines
-            integ_bringup
-          )
-          mapfile -t dependency_paths < <(
-            colcon list \
-              --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
-              --paths-only \
-              --packages-up-to "${rt_control_packages[@]}"
-          )
+          read -ra packages <<< "$PACKAGES"
+          (( ${#packages[@]} > 0 ))
+          selector=--packages-up-to
+          if [[ "$MODE" == scoped ]]; then
+            selector=--packages-above-and-dependencies
+          fi
+          printf 'BUILD_SELECTOR=%s\n' "$selector" >> "$GITHUB_ENV"
+          paths=$(colcon list --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
+            --paths-only "$selector" "${packages[@]}")
+          [[ -n "$paths" ]]
+          mapfile -t dependency_paths <<< "$paths"
           rosdep install --from-paths "${dependency_paths[@]}" \
             --ignore-src \
             --rosdistro humble \
@@ -248,46 +250,22 @@ jobs:
             -r -y
       - name: Build
         shell: bash
+        env:
+          PACKAGES: ${{ steps.selection.outputs.packages }}
         run: |
           source /opt/ros/humble/setup.bash
           ccache --zero-stats
+          read -ra packages <<< "$PACKAGES"
           colcon build --symlink-install \
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
-            --packages-up-to \
-            robot_rt_control_interfaces \
-            robot_system_interfaces \
-            robot_interfaces_qos \
-            periph_bms \
-            periph_imu_lpms \
-            periph_led_ultrasonic \
-            canopen_master_driver \
-            canopen_ros2_control \
-            integ_diagnostics \
-            integ_head_move \
-            ethercat_driver \
-            ethercat_generic_cia402_drive \
-            joint_trajectory_controller \
-            gripper_controllers \
-            periph_plc_io \
-            robot_description \
-            rt_control_interfaces \
-            hw_ethercat \
-            hw_canopen \
-            hw_can_damiao \
-            ctrl_enable_manager \
-            hw_semantic_components \
-            ctrl_rolling_trajectory \
-            ctrl_force_torque_broadcaster \
-            ctrl_swerve \
-            integ_composer \
-            hwcfg_machines \
-            integ_bringup \
+            "$BUILD_SELECTOR" "${packages[@]}" \
             --cmake-args -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Report compiler cache
         if: always()
         shell: bash
         run: ccache --show-stats
       - name: Install upstream controller test hardware
+        if: steps.selection.outputs.mode == 'full'
         shell: bash
         run: |
           source /opt/ros/humble/setup.bash
@@ -309,52 +287,37 @@ jobs:
             --cmake-args -DBUILD_TESTING=OFF
       - name: Test
         shell: bash
+        env:
+          MODE: ${{ steps.selection.outputs.mode }}
+          PACKAGES: ${{ steps.selection.outputs.packages }}
         run: |
           source /opt/ros/humble/setup.bash
+          source install/setup.bash
+          read -ra packages <<< "$PACKAGES"
+          if [[ "$MODE" == scoped ]]; then
+            colcon test --return-code-on-test-failure --event-handlers console_direct+ \
+              --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
+              --packages-above "${packages[@]}"
+            colcon test-result --verbose
+            exit 0
+          fi
+          [[ "$MODE" == full ]]
           source "${RUNNER_TEMP}/ros2-control-test-fixtures/install/setup.bash"
-          colcon test --event-handlers console_direct+ \
+          colcon test --return-code-on-test-failure --event-handlers console_direct+ \
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
-            --packages-up-to \
-            robot_rt_control_interfaces \
-            robot_system_interfaces \
-            robot_interfaces_qos \
-            periph_bms \
-            periph_imu_lpms \
-            periph_led_ultrasonic \
-            canopen_master_driver \
-            canopen_ros2_control \
-            integ_diagnostics \
-            integ_head_move \
-            ethercat_driver \
-            ethercat_generic_cia402_drive \
-            joint_trajectory_controller \
-            gripper_controllers \
-            periph_plc_io \
-            robot_description \
-            rt_control_interfaces \
-            hw_ethercat \
-            hw_canopen \
-            hw_can_damiao \
-            ctrl_enable_manager \
-            hw_semantic_components \
-            ctrl_rolling_trajectory \
-            ctrl_force_torque_broadcaster \
-            ctrl_swerve \
-            integ_composer \
-            hwcfg_machines \
-            integ_bringup \
+            --packages-up-to "${packages[@]}" \
             --packages-skip joint_trajectory_controller \
               controller_interface hardware_interface controller_manager \
               controller_manager_msgs hardware_interface_testing ros2_control_test_assets
           # Vendored ros2_control (lifecycle id cache): run the deterministic interface suites,
           # including the cache tests. The upstream controller_manager suite (spawner/wall-clock
           # tests) stays out of CI; it is run when the vendored revision changes.
-          colcon test --event-handlers console_direct+ \
+          colcon test --return-code-on-test-failure --event-handlers console_direct+ \
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
             --packages-select controller_interface hardware_interface
           # Upstream JTC tests use wall-clock sleeps and tight publication windows.
           # Run the unchanged suite alone after other packages to avoid cross-package load.
-          colcon test --event-handlers console_direct+ --executor sequential \
+          colcon test --return-code-on-test-failure --event-handlers console_direct+ --executor sequential \
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
             --packages-select joint_trajectory_controller
           colcon test-result --verbose
@@ -384,6 +347,7 @@ jobs:
               print(f"::error title=Failed test {index}::{message}")
           PY
       - name: Validate shared robot description
+        if: steps.selection.outputs.mode == 'full'
         shell: bash
         run: |
           source /opt/ros/humble/setup.bash

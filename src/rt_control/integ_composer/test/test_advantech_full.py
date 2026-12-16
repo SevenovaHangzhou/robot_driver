@@ -2,6 +2,8 @@
 arms, the wrist force sensors, the steering encoders and the head; the arms and chassis groups
 switch modes independently."""
 
+from copy import deepcopy
+from functools import cache
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -23,31 +25,35 @@ ARMS = [f"{side}_joint{index}" for side in ("right", "left") for index in range(
 CHASSIS = [joint for n in range(1, 5) for joint in (f"wheel{n}_joint", f"steer{n}_joint")]
 
 
-@pytest.fixture
-def shares(monkeypatch):
-    monkeypatch.setattr(ETHERCAT, "_share", lambda: RT / "hw_ethercat")
-    monkeypatch.setattr(CANOPEN, "_share", lambda: RT / "hw_canopen")
-    monkeypatch.setattr(HEAD, "_share", lambda: RT / "hw_can_damiao")
+@pytest.fixture(scope="module")
+def full(tmp_path_factory):
+    runtime = tmp_path_factory.mktemp("advantech_full")
     lookup = {path.name: path for path in RT.iterdir() if path.is_dir()}
     lookup["robot_description"] = RT.parent / "description/robot_description"
-    return lookup
 
+    @cache
+    def build(mock):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ETHERCAT, "_share", lambda: RT / "hw_ethercat")
+            patch.setattr(CANOPEN, "_share", lambda: RT / "hw_canopen")
+            patch.setattr(HEAD, "_share", lambda: RT / "hw_can_damiao")
+            return compose(
+                robot_variant="Alfa_V3",
+                machine_unit="Alfa_V3-Advantech-01",
+                physical_profile="advantech_full",
+                control_scope="advantech_full",
+                package_share=lambda name: str(lookup[name]),
+                runtime_dir=runtime / ("mock" if mock else "real"),
+                use_mock_hardware=mock,
+            )
 
-def full(shares, tmp_path, mock):
-    return compose(
-        robot_variant="Alfa_V3",
-        machine_unit="Alfa_V3-Advantech-01",
-        physical_profile="advantech_full",
-        control_scope="advantech_full",
-        package_share=lambda name: str(shares[name]),
-        runtime_dir=tmp_path / ("mock" if mock else "real"),
-        use_mock_hardware=mock,
-    )
+    # Composed is frozen, but its nested controller and lifecycle data are mutable.
+    return lambda mock: deepcopy(build(mock))
 
 
 @pytest.mark.parametrize("mock", [True, False])
-def test_two_motion_groups_and_one_enable_state(shares, tmp_path, mock):
-    result = full(shares, tmp_path, mock)
+def test_two_motion_groups_and_one_enable_state(full, mock):
+    result = full(mock)
     manager = result.controllers["enable_manager"]["ros__parameters"]
     assert manager["motion_groups"] == ["arms", "base"]
     arms, base = manager["arms"], manager["base"]
@@ -79,8 +85,8 @@ def test_two_motion_groups_and_one_enable_state(shares, tmp_path, mock):
     ]
 
 
-def test_trajectory_rolling_and_joint_states(shares, tmp_path):
-    result = full(shares, tmp_path, mock=True)
+def test_trajectory_rolling_and_joint_states(full):
+    result = full(mock=True)
     jtc = result.controllers["arms_jtc"]["ros__parameters"]
     assert jtc["joints"] == ARMS + ["updown"]
     assert jtc["joint_velocity_limits"][-1] == pytest.approx(0.1666)
@@ -110,9 +116,9 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
 
 @pytest.mark.parametrize("mock", [True, False])
 def test_lift_rolling_uses_nominal_travel_without_deducting_external_hard_stop_clearance(
-    shares, tmp_path, mock
+    full, mock
 ):
-    result = full(shares, tmp_path, mock)
+    result = full(mock)
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
     jtc = result.controllers["arms_jtc"]["ros__parameters"]
     axis = rolling["joints"].index("updown")
@@ -133,22 +139,25 @@ def test_lift_rolling_uses_nominal_travel_without_deducting_external_hard_stop_c
 
 
 @pytest.mark.parametrize("mock", [True, False])
-def test_head_command_velocity_limits(shares, tmp_path, mock):
-    result = full(shares, tmp_path, mock)
+def test_head_command_velocity_limits(full, mock):
+    result = full(mock)
     robot = ET.fromstring(result.robot_description)
     head = robot.findall("ros2_control[@name='damiao_head']/joint")
-    limits = {joint.attrib["name"]: float(joint.findtext("param[@name='velocity_limit']")) for joint in head}
+    limits = {
+        joint.attrib["name"]: float(joint.findtext("param[@name='velocity_limit']"))
+        for joint in head
+    }
     assert limits == {"H1_joint": 0.2, "H2_joint": 0.3}
-    assert result.controllers['enable_manager']['ros__parameters']['homing_budget_ms'] == 4037
+    assert result.controllers["enable_manager"]["ros__parameters"]["homing_budget_ms"] == 4037
     assert head[0].find("param[@name='home_position_rad']") is None
-    pitch = {p.get('name'): float(p.text) for p in head[1].findall('param')}
-    assert pitch['home_position_rad'] == 0.0
-    assert pitch['home_stopped_velocity_rad_s'] == 0.03
-    assert pitch['home_recovery_margin_rad'] == pytest.approx(0.08726646259971647)
+    pitch = {p.get("name"): float(p.text) for p in head[1].findall("param")}
+    assert pitch["home_position_rad"] == 0.0
+    assert pitch["home_stopped_velocity_rad_s"] == 0.03
+    assert pitch["home_recovery_margin_rad"] == pytest.approx(0.08726646259971647)
 
 
-def test_one_ethercat_system_covers_the_scanned_bus(shares, tmp_path):
-    result = full(shares, tmp_path, mock=False)
+def test_one_ethercat_system_covers_the_scanned_bus(full):
+    result = full(mock=False)
     systems = {item["result"]["hardware_system_id"]: item["result"] for item in result.systems}
     assert set(systems) == {"ecat_arms", "canopen_swerve_encoders", "damiao_head"}
     topology = systems["ecat_arms"]["expected_topology"]
@@ -170,8 +179,8 @@ def test_one_ethercat_system_covers_the_scanned_bus(shares, tmp_path):
     ]
 
 
-def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(shares, tmp_path):
-    real = full(shares, tmp_path, False)
+def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(full):
+    real = full(mock=False)
     bms = next(p for p in real.lifecycle["optional_peripherals"] if p["name"] == "bms_can0")
     assert (bms["package"], bms["executable"]) == ("periph_bms", "bms_node")
     parameters = yaml.safe_load(real.files[bms["config_file"]])["/**"]["ros__parameters"]
@@ -185,19 +194,25 @@ def test_real_full_machine_starts_the_left_battery_bms_and_mock_does_not(shares,
         assert params["battery_state_topic"] == f"/rt/battery/{side}/state"
         assert (params["primary_bms_address"], params["secondary_bms_address"]) == (1, 2)
         assert params["automatic_discharge_control"] is False
-    assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
+    assert "optional_peripherals" not in full(mock=True).lifecycle
 
 
-def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tmp_path):
-    real = full(shares, tmp_path, False)
+def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
+    real = full(mock=False)
     plc = next(p for p in real.lifecycle["optional_peripherals"] if p["name"] == "plc_io_modbus")
     assert (plc["package"], plc["executable"]) == ("periph_plc_io", "plc_io_modbus")
     parameters = yaml.safe_load(real.files[plc["config_file"]])["plc_io_modbus"]["ros__parameters"]
     outputs = parameters["digital"]["outputs"]
-    assert (outputs["vacuum_pump_relay"]["do_address"], outputs["left_vacuum_valve"]["do_address"],
-            outputs["right_vacuum_valve"]["do_address"]) == (8, 5, 4)
+    assert (
+        outputs["vacuum_pump_relay"]["do_address"],
+        outputs["left_vacuum_valve"]["do_address"],
+        outputs["right_vacuum_valve"]["do_address"],
+    ) == (8, 5, 4)
     sensors = parameters["analog"]["inputs"]
-    assert (sensors["left_vacuum_sensor"]["register"], sensors["right_vacuum_sensor"]["register"]) == (0, 1)
+    assert (
+        sensors["left_vacuum_sensor"]["register"],
+        sensors["right_vacuum_sensor"]["register"],
+    ) == (0, 1)
     # 4–20 mA transmitters read in uA: 4 mA ~ 0 kPa, +16 mA = -101 kPa, open loop (< 3.6 mA) invalid.
     for sensor in (sensors["left_vacuum_sensor"], sensors["right_vacuum_sensor"]):
         assert 3900 < sensor["raw_at_zero_kpa"] < 4300
@@ -210,11 +225,11 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(shares, tm
     assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
     assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
     assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
-    assert "optional_peripherals" not in full(shares, tmp_path, True).lifecycle
+    assert "optional_peripherals" not in full(mock=True).lifecycle
 
 
-def test_release_records_at_one_kilohertz_and_drives_align_first(shares, tmp_path):
-    real = full(shares, tmp_path, False)
+def test_release_records_at_one_kilohertz_and_drives_align_first(full):
+    real = full(mock=False)
     assert real.lifecycle["recorder_controllers"] == ["runtime_log_recorder"]
     assert real.controllers["runtime_log_recorder"]["ros__parameters"]["slots"] == 2000
     names = [p["name"] for p in real.lifecycle["optional_peripherals"]]
