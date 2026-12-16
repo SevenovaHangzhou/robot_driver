@@ -118,6 +118,9 @@ std::uint8_t RollingTrajectoryController::publicStopReason(StopReason reason) no
       return StateMessage::STOP_DEACTIVATED;
     case StopReason::kCompleted:
       return StateMessage::STOP_COMPLETED;
+    case StopReason::kVelocityGuard:
+      // The pinned wire contract reserves STOP_POSITION_GUARD for position excursions.
+      return StateMessage::STOP_INTERNAL;
     default:
       return StateMessage::STOP_INTERNAL;
   }

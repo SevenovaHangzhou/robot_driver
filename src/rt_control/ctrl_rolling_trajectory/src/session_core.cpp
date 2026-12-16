@@ -25,6 +25,62 @@ bool durationToNanoseconds(double duration_seconds, std::uint64_t & duration_ns)
   return true;
 }
 
+StopReason checkAxis(
+  const StopAxis & start, const StopProfile & profile, const AxisEnvelope & limits,
+  double & terminal) noexcept
+{
+  const double lower = limits.position_lower + limits.position_margin_lower;
+  const double upper = limits.position_upper - limits.position_margin_upper;
+  const auto inSpeedRange = [&limits](double v) {
+    return v >= -limits.velocity_negative && v <= limits.velocity_positive;
+  };
+  if (start.position < lower || start.position > upper) {
+    return StopReason::kPositionGuard;
+  }
+  if (!inSpeedRange(start.velocity)) {
+    return StopReason::kVelocityGuard;
+  }
+  double velocity = 0.0, acceleration = 0.0;
+  const auto evaluate = [&](double t, double & position) {
+    return ctrl_rolling_trajectory::sample(
+      profile, start.position, start.velocity, start.acceleration, t, position, velocity,
+      acceleration);
+  };
+  if (!evaluate(profile.duration(), terminal)) {
+    return StopReason::kInternalInvariant;
+  }
+  if (terminal < lower || terminal > upper) {
+    return StopReason::kPositionGuard;
+  }
+
+  // In the braking frame, acceleration is nonpositive after phase 1 and velocity
+  // decreases to zero. Only an initially positive acceleration can produce a
+  // speed peak or a reversal before that monotone tail (also for stretched arms).
+  const double a = profile.sigma * start.acceleration;
+  if (a > 0.0) {
+    const double j = -profile.jerk1;
+    double position = 0.0;
+    if (!(j > 0.0) || !evaluate(a / j, position)) {
+      return StopReason::kInternalInvariant;
+    }
+    if (!inSpeedRange(velocity)) {
+      return StopReason::kVelocityGuard;
+    }
+    const double v = profile.sigma * start.velocity;
+    if (v < 0.0) {
+      // Earlier zero of v + a*t - j*t²/2; rationalized to avoid cancellation.
+      const double root = -2.0 * v / (a + std::sqrt(std::max(0.0, a * a + 2.0 * j * v)));
+      if (!evaluate(root, position)) {
+        return StopReason::kInternalInvariant;
+      }
+      if (position < lower || position > upper) {
+        return StopReason::kPositionGuard;
+      }
+    }
+  }
+  return StopReason::kNone;
+}
+
 }  // namespace
 
 bool StopTrajectory::configure(
@@ -47,55 +103,67 @@ bool StopTrajectory::configure(
   return true;
 }
 
-bool StopTrajectory::begin(const JointPoint & desired) noexcept
+StopReason StopTrajectory::plan(
+  const JointPoint & desired, std::array<StopProfile, kAxisCount> & profiles,
+  std::array<double, kAxisCount> & terminal_positions, double & duration_seconds,
+  std::uint64_t & duration_ns) const noexcept
 {
   if (!limit_checker_.configured() || state_ != StopTrajectoryState::kIdle) {
-    return false;
+    return StopReason::kInternalInvariant;
   }
   std::array<StopAxis, kAxisCount> axes{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     if (
       !std::isfinite(desired.positions[axis]) || !std::isfinite(desired.velocities[axis]) ||
       !std::isfinite(desired.accelerations[axis])) {
-      return false;
+      return StopReason::kInternalInvariant;
     }
     axes[axis] = StopAxis{desired.positions[axis],     desired.velocities[axis],
                           desired.accelerations[axis], stop_envelope_.deceleration[axis],
                           stop_envelope_.jerk[axis],   stop_envelope_.lift[axis]};
   }
 
-  std::array<StopProfile, kAxisCount> profiles{};
   double arm_duration = 0.0;
   if (!groupStop(axes.data(), kAxisCount, profiles.data(), &arm_duration)) {
-    return false;
+    return StopReason::kInternalInvariant;
   }
-  double duration_seconds = arm_duration;
+  duration_seconds = arm_duration;
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     duration_seconds = std::max(duration_seconds, profiles[axis].duration());
   }
-  std::uint64_t duration_ns = 0U;
   if (!durationToNanoseconds(duration_seconds, duration_ns)) {
-    return false;
+    return StopReason::kInternalInvariant;
   }
 
-  std::array<double, kAxisCount> terminal_positions{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    double position = 0.0;
-    double velocity = 0.0;
-    double acceleration = 0.0;
-    if (!ctrl_rolling_trajectory::sample(
-          profiles[axis], desired.positions[axis], desired.velocities[axis],
-          desired.accelerations[axis], profiles[axis].duration(), position, velocity,
-          acceleration)) {
-      return false;
+    const auto reason = checkAxis(
+      axes[axis], profiles[axis], limit_checker_.envelope().axes[axis], terminal_positions[axis]);
+    if (reason != StopReason::kNone) {
+      return reason;
     }
-    const AxisEnvelope & limits = limit_checker_.envelope().axes[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
-      return false;
-    }
-    terminal_positions[axis] = position;
+  }
+  return StopReason::kNone;
+}
+
+StopReason StopTrajectory::check(const JointPoint & desired) const noexcept
+{
+  std::array<StopProfile, kAxisCount> profiles{};
+  std::array<double, kAxisCount> terminal_positions{};
+  double duration_seconds = 0.0;
+  std::uint64_t duration_ns = 0U;
+  return plan(desired, profiles, terminal_positions, duration_seconds, duration_ns);
+}
+
+bool StopTrajectory::begin(const JointPoint & desired) noexcept
+{
+  std::array<StopProfile, kAxisCount> profiles{};
+  std::array<double, kAxisCount> terminal_positions{};
+  double duration_seconds = 0.0;
+  std::uint64_t duration_ns = 0U;
+  if (
+    plan(desired, profiles, terminal_positions, duration_seconds, duration_ns) !=
+    StopReason::kNone) {
+    return false;
   }
 
   start_ = desired;

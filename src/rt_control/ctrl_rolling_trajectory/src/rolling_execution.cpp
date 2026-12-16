@@ -100,6 +100,7 @@ bool RollingExecution::startSession(
   view_.session_state = SessionState::kPriming;
   view_.desired = hold;
   view_.desired.time_ns = 0U;
+  view_.desired.accelerations.fill(0.0);
   start_ros_ns_ = start_ros_ns;
   publication_floor_ = publication_floor;
   consumed_publication_ = publication_floor - 1U;
@@ -218,7 +219,9 @@ RollingExecution::ConsumeResult RollingExecution::consumeLatest(bool priming) no
   }
   active_trajectory_ = &image;
   sampling_cursor_ = cursor;
-  view_.desired = candidate;
+  // Acquiring a snapshot is not a motion step. In particular the first
+  // cubic's a(0) has not been commanded while holding the scheduled start.
+  // If this cycle stops, brake from the last output, not the incoming curve.
   view_.active_generation = image.generation;
   view_.buffered_until_ns = image.points[image.point_count - 1U].time_ns;
   view_.replaceable_from_ns = boundary_ns;
@@ -299,18 +302,21 @@ bool RollingExecution::advanceTrajectory(std::int64_t period_ns, bool final) noe
   if (completed) {
     next_ns = view_.buffered_until_ns;
   }
+  // Check the watermark before sampling: a sub-cycle suffix may already end
+  // before next_ns. That is a source underrun, not a corrupt trajectory.
+  if (
+    !final && (view_.buffered_until_ns < next_ns ||
+               view_.buffered_until_ns - next_ns < configuration_.low_water_guard_ns)) {
+    return beginStop(StopReason::kLowWater);
+  }
   JointPoint candidate;
   if (!sample(*active_trajectory_, next_ns, sampling_cursor_, candidate)) {
     return false;
   }
   if (!final) {
-    if (
-      view_.buffered_until_ns < next_ns ||
-      view_.buffered_until_ns - next_ns < configuration_.low_water_guard_ns) {
-      return beginStop(StopReason::kLowWater);
-    }
-    if (!positionGuardAllows(candidate)) {
-      return beginStop(StopReason::kPositionGuard);
+    const auto guard = stop_trajectory_.check(candidate);
+    if (guard != StopReason::kNone) {
+      return beginStop(guard);
     }
   }
   view_.desired = candidate;
@@ -423,42 +429,6 @@ bool RollingExecution::desiredIsValid(const JointPoint & point) const noexcept
       point.positions[index] > axis.position_upper - axis.position_margin_upper ||
       point.velocities[index] > axis.velocity_positive ||
       point.velocities[index] < -axis.velocity_negative) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool RollingExecution::positionGuardAllows(const JointPoint & candidate) const noexcept
-{
-  std::array<StopAxis, kAxisCount> axes{};
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    axes[axis] = StopAxis{
-      candidate.positions[axis],
-      candidate.velocities[axis],
-      candidate.accelerations[axis],
-      configuration_.stop_envelope.deceleration[axis],
-      configuration_.stop_envelope.jerk[axis],
-      configuration_.stop_envelope.lift[axis]};
-  }
-  std::array<StopProfile, kAxisCount> profiles{};
-  if (!groupStop(axes.data(), kAxisCount, profiles.data())) {
-    return false;
-  }
-  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    double position = 0.0;
-    double velocity = 0.0;
-    double acceleration = 0.0;
-    if (!ctrl_rolling_trajectory::sample(
-          profiles[axis], candidate.positions[axis], candidate.velocities[axis],
-          candidate.accelerations[axis], profiles[axis].duration(), position, velocity,
-          acceleration)) {
-      return false;
-    }
-    const AxisEnvelope & limits = envelope_.axes[axis];
-    const double safe_lower = limits.position_lower + limits.position_margin_lower;
-    const double safe_upper = limits.position_upper - limits.position_margin_upper;
-    if (!std::isfinite(position) || position < safe_lower || position > safe_upper) {
       return false;
     }
   }

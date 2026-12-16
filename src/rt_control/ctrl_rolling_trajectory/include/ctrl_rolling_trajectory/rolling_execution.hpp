@@ -112,7 +112,6 @@ private:
   bool sample(
     const TrajectoryImage & image, std::uint64_t time_ns, MonotonicTrajectoryCursor & cursor,
     JointPoint & point) noexcept;
-  bool positionGuardAllows(const JointPoint & candidate) const noexcept;
   bool validPeriod(std::int64_t period_ns) const noexcept;
   bool updateReplaceableBoundary() noexcept;
   void storeLiveProgress() noexcept;

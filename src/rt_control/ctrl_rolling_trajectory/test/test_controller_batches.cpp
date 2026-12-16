@@ -286,10 +286,10 @@ public:
     controller.execution_.live_execution_ns_.store(execution_ns, std::memory_order_release);
   }
 
-  static bool positionGuardAllows(
+  static StopReason stopGuard(
     RollingTrajectoryController & controller, const JointPoint & candidate)
   {
-    return controller.execution_.positionGuardAllows(candidate);
+    return controller.execution_.stop_trajectory_.check(candidate);
   }
 
   static void consumePendingTrajectory(RollingTrajectoryController & controller)
@@ -629,6 +629,28 @@ TEST_F(ControllerBatchTest, RejectionsAreReportedWithTheirSequence)
   EXPECT_EQ(Peer::state(*controller_).state, State::STARTING);
 }
 
+TEST_F(ControllerBatchTest, TimeoutBeforeFirstAdvanceKeepsTheNonzeroHoldAndAllowsRestart)
+{
+  const auto held = command_positions_;
+  const auto start = now() + rclcpp::Duration::from_seconds(0.3);
+  Peer::submit(*controller_, move(1U, start, 0.5, 0.05));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  ASSERT_EQ(update(start), controller_interface::return_type::OK);
+  Peer::expireAcceptedUpdate(*controller_);
+  run(start + rclcpp::Duration::from_nanoseconds(kCycleNs), 50U);
+  const auto state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_UPDATE_TIMEOUT);
+  EXPECT_EQ(command_positions_, held);
+  auto restart = move(2U, now() + rclcpp::Duration::from_seconds(0.1), 0.5, 0.01);
+  restart.final = true;
+  Peer::submit(*controller_, restart);
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  run(rclcpp::Time(restart.replace_from), 130U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  EXPECT_NEAR(command_positions_[0], held[0] + 0.01, 1e-12);
+}
+
 TEST_F(ControllerBatchTest, UpdateTimeoutStopsAndTheNextBatchStartsAgain)
 {
   const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
@@ -801,9 +823,9 @@ TEST_F(ControllerBatchTest, PositionGuardRejectsAStopOutsideTheMargin)
   candidate.accelerations.fill(0.0);
   candidate.positions[0] = 9.98;
   candidate.velocities[0] = 0.5;
-  EXPECT_FALSE(Peer::positionGuardAllows(*controller_, candidate));
+  EXPECT_EQ(Peer::stopGuard(*controller_, candidate), StopReason::kPositionGuard);
   candidate.velocities[0] = 0.1;
-  EXPECT_TRUE(Peer::positionGuardAllows(*controller_, candidate));
+  EXPECT_EQ(Peer::stopGuard(*controller_, candidate), StopReason::kNone);
 }
 
 TEST_F(ControllerBatchTest, HomeCameraReplayCompletesWithoutStopping)

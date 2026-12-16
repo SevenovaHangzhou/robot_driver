@@ -88,3 +88,5 @@
 研华 H2 使能回零的接管范围、停稳条件和验证见[行为记录](records/2026-12-12-head-enable-homing.md)。
 
 [control-20261215-01](records/2026-12-15-rolling-direct-sampling.md)：Rolling 保留独立执行器，改回直接采样、有限源容量及主干协议。此前队列和无界消息记录仅适用于历史候选（T0，实机未验）。
+
+[control-20261216-01](records/2026-12-16-rolling-stop-boundaries.md)：非末批制动速度峰值、反向位置极值、预约起播超时及亚周期断流回归（T0，实机未验）。

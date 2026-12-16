@@ -89,11 +89,22 @@ and admission-time stopping proof are superseded by this implementation.
 
 Admission still checks continuous q/v/a limits and splicing, but does not reject
 an entire window because one future point could not stop. During non-final
-playback RT checks whether stopping from the next commanded point would leave
-the configured position margin; it stops from the current point and reports
-`STOP_POSITION_GUARD` if so. A non-final source also stops when the remaining
+playback RT checks the next command's synchronized stop, including the velocity
+peak during jerk ramp-down and the position extremum on reversal. It brakes
+from the last output before crossing a limit. Position excursions report
+`STOP_POSITION_GUARD`. An internal `kVelocityGuard` reports `STOP_INTERNAL`
+because the pinned protocol has no separate velocity-guard code.
+A non-final source also stops when the remaining
 source horizon after the next step is below `low_water_guard_ms` (2 ms in the
 Advantech policy). Equality is allowed. Braking is generated independently of the remaining input.
+
+The non-final update timeout is measured from the latest accepted batch on
+the steady clock, including time spent waiting for the scheduled ROS start.
+Equality is valid. The first running tick acquires the snapshot at time zero;
+it does not yet command the incoming cubic's acceleration. A timeout before
+the first advance leaves the stationary command unchanged. Once advancing,
+braking uses the last output q/v/a, including at zero-velocity reversals.
+An accepted replacement refreshes the arrival time. A final batch is exempt.
 
 ## Reusable execution policy
 

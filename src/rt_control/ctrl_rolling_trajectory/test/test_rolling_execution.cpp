@@ -8,6 +8,7 @@
 #include <limits>
 #include <new>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "ctrl_rolling_trajectory/rolling_execution.hpp"
@@ -157,6 +158,303 @@ protected:
   BufferConfiguration buffer_configuration;
   std::uint64_t steady{kArrival};
 };
+
+// Synthetic 15-axis trace. Only axis 0 accelerates at 6 rad/s² unless specified.
+class GuardedStopTest : public RollingExecutionTest
+{
+protected:
+  void SetUp() override
+  {
+    RollingExecutionTest::SetUp();
+    configuration.replace_lead_ns = 4U * kMs;
+    configuration.update_timeout_ns = 200U * kMs;
+    buffer_configuration.max_horizon_ns = 600U * kMs;
+    for (std::size_t i = 0; i < kAxisCount; ++i) {
+      const bool lift = i == kAxisCount - 1;
+      const double limit = lift         ? 0.4
+                           : i % 7 < 3  ? 6.511125307490046
+                           : i % 7 == 3 ? 8.698895524864938
+                                        : 15.62680545773123;
+      envelope.axes[i] = {-1., 1., 1., 1., limit, limit, limit, limit, 0., 0.};
+      configuration.stop_envelope.deceleration[i] = lift ? 0.8 : limit;
+      configuration.stop_envelope.jerk[i] = lift ? 20.0 : 250.0;
+    }
+    ASSERT_TRUE(buffer.configure(buffer_configuration, envelope));
+    ASSERT_TRUE(buffer.reset(JointPoint{}));
+  }
+
+  JointPoint end(double sign = 1.) const
+  {
+    auto last = point(160U);
+    last.positions[0] = sign * .0768;
+    last.velocities[0] = sign * .96;
+    return last;
+  }
+
+  void checkCycle(int elapsed_ms, int lead_ms)
+  {
+    const auto stamp = kArrival + static_cast<std::uint64_t>(elapsed_ms + lead_ms) * kMs;
+    ASSERT_TRUE(execution.tick(kStartRos + elapsed_ms * 1'000'000LL, stamp, kMs))
+      << "elapsed ms " << elapsed_ms;
+    execution.publishState(stamp);
+    const auto & q = execution.desired();
+    for (std::size_t i = 0; i < kAxisCount; ++i) {
+      const auto & axis = envelope.axes[i];
+      ASSERT_TRUE(std::isfinite(q.accelerations[i]));
+      ASSERT_GE(q.positions[i], axis.position_lower + axis.position_margin_lower);
+      ASSERT_LE(q.positions[i], axis.position_upper - axis.position_margin_upper);
+      ASSERT_GE(q.velocities[i], -axis.velocity_negative);
+      ASSERT_LE(q.velocities[i], axis.velocity_positive);
+    }
+  }
+};
+
+TEST_F(GuardedStopTest, LossOfInputNeverEntersAnInfeasibleBrake)
+{
+  activate();
+  start();
+  admit({point(0U), end()}, false);
+  bool braking = false;
+  double peak = 0.;
+  for (int t = -10; t <= 500; ++t) {
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, 10));
+    peak = std::max(peak, execution.desired().velocities[0]);
+    if (execution.state() == SessionState::kStopping) {
+      if (!braking) {
+        EXPECT_EQ(t, 155);
+        EXPECT_NEAR(execution.desired().velocities[0], .924, 1e-12);
+      }
+      braking = true;
+    }
+    if (braking) {
+      EXPECT_EQ(execution.stopReason(), StopReason::kVelocityGuard);
+    }
+  }
+  EXPECT_TRUE(braking);
+  EXPECT_NEAR(peak, .996, 1e-12);
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.desired().velocities, JointPoint{}.velocities);
+  EXPECT_EQ(execution.desired().accelerations, JointPoint{}.accelerations);
+}
+
+TEST_F(GuardedStopTest, ScheduledStartExpiredBeforeMotionStaysAtRest)
+{
+  activate();
+  start();
+  admit({point(0U), end()}, false);
+  for (int t = -300; t <= 100; ++t) {
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, 300));
+    ASSERT_EQ(execution.desired().positions, JointPoint{}.positions) << t;
+    ASSERT_EQ(execution.desired().velocities, JointPoint{}.velocities) << t;
+  }
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.stopReason(), StopReason::kUpdateTimeout);
+}
+
+class ScheduledStartTest : public GuardedStopTest,
+                           public ::testing::WithParamInterface<std::tuple<int, bool, bool>>
+{
+};
+
+TEST_P(ScheduledStartTest, OnlyFreshOrFinalWindowsCanStartMoving)
+{
+  const auto [lead, renew, final] = GetParam();
+  activate();
+  start();
+  auto last = end();
+  if (final) {
+    last.positions[0] = .0256;  // Same initial acceleration, rest-to-rest.
+    last.velocities[0] = 0.0;
+  }
+  admit({point(0U), last}, final);
+  const bool expired = !final && !renew && lead >= 200;
+  int first_motion = -1;
+  for (int t = -lead; t <= 500; ++t) {
+    if (renew && t == -10) {
+      admit({point(0U), last}, final, kArrival + static_cast<std::uint64_t>(lead - 10) * kMs);
+    }
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, lead));
+    const auto & q = execution.desired();
+    if (first_motion < 0 && q.positions[0] != 0.0) first_motion = t;
+    if (t <= 0 || expired) {
+      ASSERT_EQ(q.positions, JointPoint{}.positions) << t;
+      ASSERT_EQ(q.velocities, JointPoint{}.velocities) << t;
+      ASSERT_EQ(q.accelerations, JointPoint{}.accelerations) << t;
+    }
+    if (t <= 0) {
+      ASSERT_EQ(execution.state(), t < 0 ? SessionState::kPriming : SessionState::kRunning);
+      ASSERT_EQ(execution.stopReason(), StopReason::kNone);
+    } else if (expired) {
+      ASSERT_EQ(execution.state(), SessionState::kHolding);
+      ASSERT_EQ(execution.stopReason(), StopReason::kUpdateTimeout);
+    } else if (final) {
+      ASSERT_EQ(execution.state(), t < 160 ? SessionState::kRunning : SessionState::kHolding);
+      ASSERT_EQ(execution.stopReason(), t < 160 ? StopReason::kNone : StopReason::kCompleted);
+    } else {
+      // 199 + 1 == 200 is still valid. A new prestart batch resets the arrival clock.
+      const int brake_at = renew ? 155 : 2;
+      if (t < brake_at) {
+        ASSERT_EQ(execution.state(), SessionState::kRunning);
+        ASSERT_EQ(execution.stopReason(), StopReason::kNone);
+      } else {
+        ASSERT_TRUE(
+          execution.state() == SessionState::kStopping ||
+          execution.state() == SessionState::kHolding);
+        ASSERT_EQ(
+          execution.stopReason(), renew ? StopReason::kVelocityGuard : StopReason::kUpdateTimeout);
+        if (!renew && t == 2) {
+          EXPECT_NEAR(q.positions[0], .000003, 1e-14);
+          EXPECT_NEAR(q.velocities[0], .006, 1e-14);
+          EXPECT_NEAR(q.accelerations[0], 6., 1e-12);
+        }
+      }
+    }
+  }
+  EXPECT_EQ(first_motion, expired ? -1 : 1);
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.desired().velocities, JointPoint{}.velocities);
+  if (final) {
+    EXPECT_EQ(execution.desired().positions, last.positions);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  Reservation, ScheduledStartTest,
+  ::testing::Combine(::testing::Values(199, 200, 201, 300), ::testing::Bool(), ::testing::Bool()));
+
+TEST_F(GuardedStopTest, ReversePeakIsGuardedWithSynchronizedArmsAndIndependentLift)
+{
+  activate();
+  start();
+  auto last = end(-1.);
+  last.positions[7] = .0128;
+  last.velocities[7] = .16;
+  last.positions.back() = .00128;
+  last.velocities.back() = .016;
+  admit({point(0U), last}, false);
+  double minimum = 0.;
+  bool lift_held_during_arm_brake = false;
+  for (int t = -10; t <= 500; ++t) {
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, 10));
+    const auto & q = execution.desired();
+    minimum = std::min(minimum, q.velocities[0]);
+    if (t >= 155) {
+      ASSERT_EQ(execution.stopReason(), StopReason::kVelocityGuard);
+    }
+    if (
+      execution.state() == SessionState::kStopping && q.velocities.back() == 0.0 &&
+      q.velocities[0] < -.1 && q.velocities[7] > .01) {
+      lift_held_during_arm_brake = true;
+    }
+  }
+  EXPECT_TRUE(lift_held_during_arm_brake);
+  EXPECT_NEAR(minimum, -.996, 1e-12);
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.desired().velocities, JointPoint{}.velocities);
+}
+
+TEST_F(GuardedStopTest, FeasibleStopKeepsTheOriginalLowWaterReason)
+{
+  activate();
+  start();
+  auto last = end();
+  last.positions[0] *= .5;
+  last.velocities[0] *= .5;
+  admit({point(0U), last}, false);
+  for (int t = -10; t <= 500; ++t) {
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, 10));
+    ASSERT_EQ(execution.stopReason(), t < 159 ? StopReason::kNone : StopReason::kLowWater);
+  }
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.desired().velocities, JointPoint{}.velocities);
+}
+
+TEST_F(GuardedStopTest, StretchedBrakeChecksInteriorExtremaBetweenSamples)
+{
+  for (double sign : {-1., 1.}) {
+    auto limits = envelope;
+    auto candidate = point(0);
+    candidate.velocities[1] = .7;  // Stretches the shorter arm stop.
+    candidate.velocities[0] = sign * .2;
+    candidate.accelerations[0] = sign * 1.125;  // Peak after 4.5 ms.
+    const double exact_peak = .2 + 1.125 * 1.125 / 500.;
+    (sign > 0 ? limits.axes[0].velocity_positive : limits.axes[0].velocity_negative) =
+      exact_peak - .00001;
+    StopTrajectory stop;
+    ASSERT_TRUE(stop.configure(limits, configuration.stop_envelope));
+    EXPECT_EQ(stop.check(candidate), StopReason::kVelocityGuard);
+    EXPECT_FALSE(stop.begin(candidate));
+    EXPECT_EQ(stop.state(), StopTrajectoryState::kIdle);
+
+    // The initial velocity opposes the acceleration. The terminal position
+    // is legal but velocity reverses after ~4.4 ms, outside the position margin.
+    candidate.velocities[0] = -sign * .02;
+    candidate.accelerations[0] = sign * 5.;
+    candidate.positions[0] = -sign * .99997;
+    ASSERT_EQ(stop.check(candidate), StopReason::kPositionGuard);
+    EXPECT_FALSE(stop.begin(candidate));
+    candidate.positions[0] = -sign * .9999;
+    ASSERT_EQ(stop.check(candidate), StopReason::kNone);
+    ASSERT_TRUE(stop.begin(candidate));
+  }
+}
+
+TEST_F(GuardedStopTest, SubcycleNonFinalInputExpiresWithoutSamplingPastItsEnd)
+{
+  activate();
+  start();
+  JointPoint tiny;
+  tiny.time_ns = kMs / 2;
+  tiny.positions[0] = .00000075;
+  tiny.velocities[0] = .003;
+  admit({point(0U), tiny}, false);
+  ASSERT_NO_FATAL_FAILURE(checkCycle(0, 10));
+  ASSERT_NO_FATAL_FAILURE(checkCycle(1, 10));
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+  EXPECT_EQ(execution.stopReason(), StopReason::kLowWater);
+  EXPECT_EQ(execution.desired().positions, JointPoint{}.positions);
+}
+
+TEST_F(GuardedStopTest, ZeroVelocityDuringMotionIsNotAStationaryStart)
+{
+  activate();
+  start();
+  auto middle = point(50U);
+  middle.positions[0] = .001;
+  admit({point(0U), middle, point(100U)}, false);
+  for (int t = -10; t <= 50; ++t) {
+    ASSERT_NO_FATAL_FAILURE(checkCycle(t, 10));
+  }
+  const auto prior = execution.desired();
+  ASSERT_EQ(prior.velocities[0], 0.0);
+  ASSERT_LT(prior.accelerations[0], 0.0);
+  ASSERT_TRUE(execution.tick(kStartRos + 51'000'000, kArrival + 201U * kMs, kMs));
+  EXPECT_EQ(execution.stopReason(), StopReason::kUpdateTimeout);
+  EXPECT_EQ(execution.state(), SessionState::kStopping);
+  EXPECT_EQ(execution.desired().accelerations, prior.accelerations);
+  ASSERT_TRUE(execution.tick(kStartRos + 52'000'000, kArrival + 202U * kMs, kMs));
+  EXPECT_LT(execution.desired().positions[0], prior.positions[0]);
+}
+
+TEST_F(GuardedStopTest, GuardAndBrakeDoNotAllocate)
+{
+  activate();
+  start();
+  admit({point(0U), end()}, false);
+  execution_allocations = 0U;
+  track_execution_allocations = true;
+  bool good = true;
+  for (int t = 0; t <= 500; ++t) {
+    const auto stamp = kArrival + static_cast<std::uint64_t>(t + 10) * kMs;
+    good &= execution.tick(kStartRos + t * 1'000'000LL, stamp, kMs);
+    execution.publishState(stamp);
+  }
+  track_execution_allocations = false;
+  EXPECT_TRUE(good);
+  EXPECT_EQ(execution_allocations, 0U);
+  EXPECT_EQ(execution.stopReason(), StopReason::kVelocityGuard);
+  EXPECT_EQ(execution.state(), SessionState::kHolding);
+}
 
 TEST_F(RollingExecutionTest, RequiresUsableExplicitConfiguration)
 {
