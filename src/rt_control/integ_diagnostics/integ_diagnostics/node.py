@@ -11,6 +11,7 @@ import time
 import uuid
 
 from control_msgs.msg import DynamicJointState
+from controller_manager_msgs.msg import ControllerState, HardwareComponentState
 from controller_manager_msgs.srv import ListControllers, ListHardwareComponents
 from diagnostic_msgs.msg import DiagnosticArray
 import rclpy
@@ -19,6 +20,7 @@ from rclpy.node import Node
 import robot_interfaces_qos
 from robot_rt_control_interfaces.msg import SensorStatusArray
 from robot_system_interfaces.msg import DomainReadiness, ErrorCode, ErrorInfo
+from rt_control_interfaces.msg import ControlInventory
 from std_srvs.srv import Trigger
 import yaml
 
@@ -36,6 +38,7 @@ SENSORS_TOPIC = "/rt/sensors/state"
 ENABLE_DIAGNOSTIC = "/robot/rt_control/enable_manager"
 # enable_manager publishes its diagnostics at 1 Hz; older values count as unavailable.
 ENABLE_STALE_S = 2.5
+QUERY_PERIOD_S = 1.0
 SEVERITY = {"WARN": ErrorInfo.WARN, "FAULT": ErrorInfo.FAULT}
 
 
@@ -110,7 +113,9 @@ class DiagnosticsNode(Node):
             SensorStatusArray, SENSORS_TOPIC, self._on_sensors, robot_interfaces_qos.state()
         )
         self.create_service(Trigger, SELF_CHECK_SERVICE, self._on_self_check)
-        self.create_timer(1.0, self._tick)
+        self._inventory = self.create_publisher(ControlInventory, "/rt/control_inventory", 1)
+        self._pending = {}
+        self.create_timer(QUERY_PERIOD_S, self._tick)
         self._publish(force=True)
 
     def _on_state(self, message):
@@ -169,13 +174,51 @@ class DiagnosticsNode(Node):
                 self._publish()
 
     def _tick(self):
+        previous, self._pending = self._pending, {}
+        for client, future in previous.values():
+            if not future.done():
+                client.remove_pending_request(future)
+        self._requested = self._monotonic()
+        self._answers = {}
         for client, request, store in (
             (self._list_controllers, ListControllers.Request(), self._store_controllers),
             (self._list_hardware, ListHardwareComponents.Request(), self._store_hardware),
         ):
             if client.service_is_ready():
-                client.call_async(request).add_done_callback(store)
+                future = client.call_async(request)
+                self._pending[store] = (client, future)
+                future.add_done_callback(lambda done, key=store: self._answer(key, done))
         self._publish(force=True)
+
+    def _answer(self, store, future):
+        current = self._pending.get(store)
+        if not current or current[1] is not future:
+            return
+        del self._pending[store]
+        if future.cancelled() or future.exception() is not None:
+            return
+        if self._monotonic() - self._requested >= QUERY_PERIOD_S:
+            return
+        store(future)
+        self._answers[store] = future.result()
+        if len(self._answers) != 2:
+            return
+        controllers = self._answers[self._store_controllers].controller
+        hardware = self._answers[self._store_hardware].component
+        self._inventory.publish(
+            ControlInventory(
+                requested_monotonic_ns=int(self._requested * 1e9),
+                producer_instance_id=self._instance,
+                control_scope=self._scope,
+                controller=[
+                    ControllerState(name=c.name, type=c.type, state=c.state) for c in controllers
+                ],
+                component=[
+                    HardwareComponentState(name=h.name, class_type=h.class_type, state=h.state)
+                    for h in hardware
+                ],
+            )
+        )
 
     def _store_controllers(self, future):
         states = {item.name: item.state for item in future.result().controller}
