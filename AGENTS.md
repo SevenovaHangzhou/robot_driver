@@ -73,12 +73,17 @@
 验证按级升级，前一级失败不得进入后一级；每级结论只能写成该级。完整生产验收按发布门禁执行（同一 README）。
 编译、mock、仿真和离线校验不得写成"实机验证通过"。
 
+离线构建或测试失败时，可在已有授权内定位原因。对本次改动引入的问题或任务明确要求修复的问题，
+若不触发第 8 节其他暂停条件，可在任务范围内自主修复，重跑原失败项及受影响的检查。记录失败原因、
+修复和复验结果；不得削弱断言、跳过门禁或降低验收标准。此规则不授权任何现场操作或重试。
+
 ## 7. 提交与交付
 
 - 每次提交前：`git status --short --branch`、`git diff --check`、逐行审查 `git diff` 与 `git diff --cached`
   （含 `??` 未跟踪文件），再跑 `tools/quality_gate.sh`（含 `arch_check`）和 [`tools/README.md`](tools/README.md)
   中对应改动类型的命令；结构变更另附 `tools/arch_check.py compose --against origin/main` 的结果（`ARCHITECTURE.md` §7）。
-- 分支、commit 和 PR 引用同一任务的 Linear Issue 与 GitHub Issue（[`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) §2）。
+- 每个交付任务（含架构规范及门禁工具）均须互链 Linear 和 GitHub Issue。分支名不含 Linear ID；
+  commit 和 PR 写 Linear ID，PR 用 `Closes #<GitHub Issue>` 关闭对应任务（[协作指南](.github/CONTRIBUTING.md) §2、§6）。
 - 提交、推送、开 PR 只在用户明确要求时执行。在任务系统里把 Issue 派给某个 agent，即视为授权它在自己的分支上
   提交、推送并开 PR。此授权不含合并、打 tag、上传发布物或硬件操作。
 - 合并由人完成；用户针对某个 PR 明确要求合并时，Agent 可在 CI 每个 workflow 的最新一次运行通过、本地
@@ -92,12 +97,15 @@
 
 ## 8. 必须暂停并请求裁决
 
+以下情形只暂停受影响的工作，说明阻塞原因、已有证据和所需裁决：
+
 - 新需求与本文件、`ARCHITECTURE.md`、冻结接口或已裁决问题冲突；
 - 需要猜测硬件、标定、安全或资源分配事实；
 - 破坏性修改 Robot Model 或跨域接口，但消费者、迁移和发布顺序不明；
 - 需要扩大容器、设备、网络、Docker socket 或宿主权限；
 - 需要第 5 节中任何未获单独授权的动作；
 - 用户已有改动与任务重叠且无法安全合并；
-- 适用的构建/测试失败，或验证环境不足以支持当前完成声明。
+- 实机验证失败，或离线失败经排查不属于第 6 节的自主修复范围、无法修复或复验；
+- 验证环境不足以支持当前完成声明。
 
 **接口先冻结，责任边界不越界，证据可追溯，未验证就写未验证。**
