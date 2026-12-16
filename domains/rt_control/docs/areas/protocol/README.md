@@ -15,7 +15,8 @@
 | 历史来源坐标 | 事实 | 原始记录 | 原验证状态 |
 | --- | --- | --- | --- |
 | canopen-chassis/F3 | 三代机四路舵角 provider 复用 Lely/ros2_canopen 主站，导出 position/feedback_age_ms 且无 command interface；硬件 profile 保持 draft/TBD | [CANopen 舵角 provider](../../areas-archive/canopen-chassis/records/2026-09-16-swerve-encoder-state-provider.md)#F1-F4 | PARTIAL（T1 单元/Mock；EDS、总线与实机待验） |
-| ecat-axes/X503-PREOP-1 | 两侧单位/小数位每次初始化只在 PREOP 读取一次，OP 用本次快照与 PDO；离开 OP 或断链后快照失效。主站拒绝非 PREOP CoE 请求。 | [ecat-axes-20260912-01](../../areas-archive/ecat-axes/records/2026-09-12-x503-preop-snapshot.md)#F1-F4 | PASS（T3不使能；PDI固件根因、长期/运动未闭环） |
+| ecat-axes/X503-PREOP-1 | 两侧单位/小数位每次初始化只在 PREOP 读取一次，OP 用本次快照与 PDO；离开 OP 或断链后快照失效。外部诊断不刷新快照。 | [ecat-axes-20260912-01](../../areas-archive/ecat-axes/records/2026-09-12-x503-preop-snapshot.md)#F1、F3、F4 | PASS（原 T3 不使能；不覆盖 OP 诊断） |
+| CoE/OP-READ | 所有从站含 X503 在正常 OP 仅放行外部 SDO 读取；写入和自动字典仍限正常 PREOP。 | [protocol-20261216-01](records/2026-12-16-op-sdo-read.md)#F1-F2 | PARTIAL（T1；邮箱与实时性待实测） |
 | ecat-axes/TI5-PDO-1 | 四份Ti5 profile保留已校验PDO，失败在外层终止；三轮映射abort为0，PDO阶段由4.224秒降至约3.454秒，最终新配置保留、14轴失能无故障位。 | [ecat-axes-20260909-03](../../areas-archive/ecat-axes/records/2026-09-09-electri-97-ti5-preserved-pdo.md)#F1-F4 | PASS（T3失能启动；DC/长期/运动未闭环） |
 | ecat-axes/DC-HANDOFF-1 | Native 用短期周期维护覆盖初始化返回至正常 read 接管；三轮交接窗口最大间隔4.005/4.018/4.019 ms，双X503无0x001A、接管后WKC完整。 | [ecat-axes-20260909-01](../../areas-archive/ecat-axes/records/2026-09-09-electri-97-continuous-handoff.md)#F1-F4 | PASS（T3三轮暖启动；初始DC等待、长期/运动未关闭） |
 | ecat-axes/DC-TIME-1 | ICube application_time 四条路径统一使用 CLOCK_MONOTONIC uptime 纳秒；三轮时基单变量测试仍有启动等待及 X503 0x001A 瞬态。 | [ecat-axes-20260908-01](../../areas-archive/ecat-axes/records/2026-09-08-electri-97-monotonic-application-time.md)#F1-F2 | PARTIAL（T3 Native） |
