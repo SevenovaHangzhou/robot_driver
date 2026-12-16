@@ -38,7 +38,7 @@
   - 不做 CANopen 节点的自动局部 NMT 恢复，故障恢复走完整 rt-control 重启；
   - 不为 CPU 绑核、总线设备、对象字典或安全阈值提供猜测性默认值。
 - 软件诊断不得代替急停、安全继电器、STO、驱动器保护和机械限位。
-- 本 Agent 只做只读证据与离线检查；现场停启控制栈、复位、使能等操作由操作台（唯一执行者）完成，即使获得授权也不越界执行，改为给出精确的交接程序。
+- 现场操作按第 5–6 节授权和分级。同一设备同一时刻只有一个执行者（操作台或 Agent），现场人员始终保有急停和接管权。
 - 执行器相关变更必须检查 configure/activate/deactivate/cleanup/error、信号退出、通信中断和部分设备未就绪，
   最终状态必须可解释且保守。
 
@@ -51,9 +51,16 @@
 
 ## 5. 硬件与宿主授权
 
-代码任务不构成硬件授权。以下动作每一项都需要用户针对该动作的单独明确授权：
-上电、使能、运动、写 SDO、启停总线、启动生产 Compose、运行 `hostsetup` 或任何 root 脚本、修改宿主机。
-没有授权时只做静态检查。生产容器必须以安装后的 `rt_control_start` 作为 PID 1；Compose 一律通过
+开发委托不含硬件和宿主授权。访问实机（含只读）、上电、启停控制栈或总线、
+复位、使能、失能、运动、写 SDO 或 PLC、启动生产 Compose、运行 `hostsetup` 或 root 脚本、修改宿主机，
+均须用户针对本次目标和具体动作逐项明确授权。急停可用不等于授权。
+
+现场人员可指定 Agent 执行已授权的动作。执行前说明目标、动作和运动风险，确认执行权已交接、
+本级前提满足。T3/T4 须现场人员在场监护、确认急停可用并亲自完成规定的人工确认；Agent 不代填、不绕过。
+授权撤回、人员接管、监护或通信中断、结果异常或状态不明时，Agent 中止后续操作，由现场人员按预案接管。
+停止发指令不代表设备已停稳。不得自动重试或恢复；再次执行须重新核实现场条件并取得授权。
+
+生产容器必须以安装后的 `rt_control_start` 作为 PID 1；Compose 一律通过
 `tools/rt_control_compose.sh` 调用，`RT_CONTROL_CPUSET` 与 `RT_CONTROL_START_CPUSET` 必须来自目标机验证，
 不设仓库默认值。不得扩大 `privileged`、device、capability、网络暴露、宿主写权限或 Docker socket。
 
@@ -75,12 +82,21 @@
 
 ## 7. 提交与交付
 
+**正式开发默认交付到 PR。** 用户直接委托实现、修复或重构，与指派 Issue 同样属于下文的“明确要求”。
+咨询、讨论、审查或只读排查不构成开发委托；用户指定的“只改本地”“不要推送”等限制优先。
+
+Agent 复用或创建并互链 Linear 和 GitHub Issue，在独立工作树实施、验证（可含与硬件隔离的 Mock），
+提交、推送、开 PR、回填链接并跟进 CI 至可评审，无需逐步确认。
+
+本次改动引入或任务明确要求修复的离线构建、测试和 CI 失败，可在任务范围内自主修复、复验并记录结果，不得削弱门禁。
+第 8 节的失败暂停条件仅适用于实机验证失败、超出上述范围或无法修复、复验的情况。其他暂停条件仍然适用。
+
 - 每次提交前：`git status --short --branch`、`git diff --check`、逐行审查 `git diff` 与 `git diff --cached`
   （含 `??` 未跟踪文件），再跑 `tools/quality_gate.sh`（含 `arch_check`）和 [`tools/README.md`](tools/README.md)
   中对应改动类型的命令；结构变更另附 `tools/arch_check.py compose --against origin/main` 的结果（`ARCHITECTURE.md` §7）。
 - 分支、commit 和 PR 引用同一任务的 Linear Issue 与 GitHub Issue（[`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) §2）。
 - 提交、推送、开 PR 只在用户明确要求时执行。在任务系统里把 Issue 派给某个 agent，即视为授权它在自己的分支上
-  提交、推送并开 PR。此授权不含合并、打 tag、上传发布物或硬件操作。
+  提交、推送并开 PR。开发授权不含合并、打 tag、上传发布物、部署、宿主变更或硬件操作。
 - 合并由人完成；用户针对某个 PR 明确要求合并时，Agent 可在 CI 每个 workflow 的最新一次运行通过、本地
   `tools/quality_gate.sh` 通过后执行 squash 合并（用户 2026-11-07）。`safety_policy.yaml` 的改动仍须人工 approve。
 - 禁止：直接推 `main`、`--no-verify`、force push、改写共享历史、擅自 amend 他人提交、把无关任务塞进一个提交；
