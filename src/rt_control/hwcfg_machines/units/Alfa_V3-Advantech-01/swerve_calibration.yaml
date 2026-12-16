@@ -12,13 +12,12 @@ authorities:
     arm side, wheels at q=0 roll forward; hand-turn readback 2026-11-22 module_1..4 = front-left,
     front-right, rear-left, rear-right; hw-config-20261122-05). Supersedes the 2026-11-16 chassis-only
     frame (+X old base_link -Y, all four negated after rotation was reversed)
-  steering_zero_counts: 'user 2026-11-22 (ELECTRI-233): after the 0x7320 fault was cleared with 0x2690=10
-    (resets the fault state and clears the multi-turn count) the zeros were recomputed, without enable or
-    motion, from the external encoders with the unchanged direction/installation offsets and 140:1; all
-    four wheels then read within +/-3 deg of straight, confirmed visually by the user. Sign corrected
-    2026-11-22 (hw-config-20261122-04), then recomputed against the external encoder of each module after
-    the encoder-to-module mapping was corrected (hw-config-20261122-05). Superseded: the 2026-10
-    four-axis inward 135 deg capture'
+  steering_zero_counts: 'recaptured 2026-12-16 (hw-config-20261216-01) after the user reset the multi-turn
+    count of all four steering drives to clear 0x7320: q = -external heading, from the disabled-stack mean of
+    /rt_internal_state_broadcaster/dynamic_joint_states with the unchanged external encoder direction,
+    installation offsets and 140:1; the user saw all four wheels near 90 deg. The motor single-turn value
+    survived the reset and matched the external encoders within 0.12 deg against the 2026-12-14 run.
+    Supersedes 88244/77701/41338/-19355 (hw-config-20261122-05), whose motor count origin was lost'
   drive_zero_counts: continuous wheel keeps raw-count origin; 0 is a software offset, not a wheel phase
     calibration
   effective_wheel_radius_m: deployed value 0.1 m (nominal); four-wheel 50 mm command test travelled 50.003 mm
@@ -41,7 +40,7 @@ spec:
     module_x_m: 0.305
     module_y_m: 0.305
     effective_wheel_radius_m: 0.1
-    steering_zero_counts: 88244
+    steering_zero_counts: 2243595
     drive_zero_counts: 0
     external_encoder_direction: -1
     external_encoder_installation_offset_rad: -23.973339374474527
@@ -50,7 +49,7 @@ spec:
     module_x_m: 0.305
     module_y_m: -0.305
     effective_wheel_radius_m: 0.1
-    steering_zero_counts: 77701
+    steering_zero_counts: 2305367
     drive_zero_counts: 0
     external_encoder_direction: -1
     external_encoder_installation_offset_rad: -2.1915319248055973
@@ -59,7 +58,7 @@ spec:
     module_x_m: -0.305
     module_y_m: 0.305
     effective_wheel_radius_m: 0.1
-    steering_zero_counts: 41338
+    steering_zero_counts: 2341371
     drive_zero_counts: 0
     external_encoder_direction: -1
     external_encoder_installation_offset_rad: -0.07118492631211457
@@ -68,7 +67,7 @@ spec:
     module_x_m: -0.305
     module_y_m: -0.305
     effective_wheel_radius_m: 0.1
-    steering_zero_counts: -19355
+    steering_zero_counts: 2273576
     drive_zero_counts: 0
     external_encoder_direction: -1
     external_encoder_installation_offset_rad: -0.9971827011120579
