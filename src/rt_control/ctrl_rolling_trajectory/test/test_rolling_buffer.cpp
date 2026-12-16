@@ -10,11 +10,11 @@ namespace ctrl_rolling_trajectory::test
 
 TEST_F(BufferFixture, ConfigurationAndHoldRequireUsableLimits)
 {
-  for (const auto capacity : {1U}) {
+  for (const auto capacity : {0U, 1U}) {
     config.capacity = capacity;
     EXPECT_FALSE(buffer.configure(config, envelope));
   }
-  for (const auto capacity : {0U, 2U, 256U, 257U, 65536U}) {
+  for (const auto capacity : {2U, 256U, 257U, 65536U}) {
     config.capacity = capacity;
     EXPECT_TRUE(buffer.configure(config, envelope));
   }
@@ -172,19 +172,17 @@ TEST_F(BufferFixture, ConfiguredCapacityAcceptsDenseInputsBeyondTwoHundredFiftyS
   EXPECT_EQ(buffer.image().point_count, 4096U);
 }
 
-TEST_F(BufferFixture, SourceWithoutPointLimitAcceptsMoreThanAFullReceiveRing)
+TEST_F(BufferFixture, InvalidCommitLengthLeavesTheAcceptedTrajectoryIntact)
 {
-  config.capacity = 0U;
-  configure();
-  std::vector<JointPoint> points(65537);
-  for (std::size_t i = 0; i < points.size(); ++i) points[i].time_ns = i * 10'000U;
-  ASSERT_EQ(admit(points), RejectCode::kNone);
-  EXPECT_EQ(buffer.image().point_count, points.size());
-  JointPoint actual;
-  MonotonicTrajectoryCursor cursor;
-  ASSERT_TRUE(sampleTrajectoryImageMonotonic(buffer.image(), 655'355'000U, cursor, actual));
-  EXPECT_EQ(cursor.point_index, 65535U);
-  EXPECT_DOUBLE_EQ(actual.positions.back(), 0.0);
+  ASSERT_EQ(admit({point(0U), point(100U)}), RejectCode::kNone);
+  const auto generation = buffer.image().generation;
+  TrajectoryImage bad;
+  EXPECT_EQ(buffer.commit(bad, {}), RejectCode::kInvalidShape);
+  bad.points.resize(2U);
+  bad.point_count = 3U;
+  EXPECT_EQ(buffer.commit(bad, {}), RejectCode::kInvalidShape);
+  EXPECT_EQ(buffer.image().generation, generation);
+  EXPECT_EQ(buffer.image().point_count, 2U);
 }
 
 TEST_F(BufferFixture, LiftAxisUsesItsOwnPositionLimits)

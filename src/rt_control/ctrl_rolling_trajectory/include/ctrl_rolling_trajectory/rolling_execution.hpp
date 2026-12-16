@@ -22,22 +22,6 @@ struct RollingExecutionConfiguration
   StopEnvelope stop_envelope{};
 };
 
-// Called only by the execution thread. The function must be bounded, allocation-free and
-// non-blocking. It must return the requested time and generation's q/v, including the old
-// prefix when validating a replacement. A failed call must not invalidate the last command.
-// The context must outlive this execution. nullptr selects the existing cubic sampler.
-// This interface permits a ready-queue provider; the default itself does not use a queue.
-struct RollingSampleSource
-{
-  using Function = bool (*)(
-    void * context, const TrajectoryImage & image, std::uint64_t time_ns,
-    MonotonicTrajectoryCursor & cursor, JointPoint & desired) noexcept;
-  Function sample{nullptr};
-  void * context{nullptr};
-  using ReadyFunction = StopReason (*)(void * context, std::uint64_t execution_ns) noexcept;
-  ReadyFunction readiness{nullptr};
-};
-
 struct RollingExecutionView
 {
   std::uint64_t session_epoch{0U};
@@ -70,8 +54,7 @@ class RollingExecution
 {
 public:
   bool configure(
-    const RollingExecutionConfiguration & configuration, const DynamicEnvelope & envelope,
-    RollingSampleSource source = {}) noexcept;
+    const RollingExecutionConfiguration & configuration, const DynamicEnvelope & envelope) noexcept;
   bool activate(
     const JointPoint & held_command, const std::array<double, kAxisCount> & actual_positions,
     const std::array<double, kAxisCount> & takeover_tolerances) noexcept;
@@ -140,7 +123,6 @@ private:
   std::atomic_bool active_{false};
   RollingExecutionConfiguration configuration_{};
   DynamicEnvelope envelope_{};
-  RollingSampleSource source_{};
   RollingSnapshotExchange trajectory_exchange_{};
   LatestSnapshotExchange<RollingExecutionView> state_exchange_{};
   RollingExecutionView confirmed_view_{};

@@ -12,7 +12,6 @@ void RollingTrajectoryController::queryHeldState(
   const QueryState::Request & request, QueryState::Response & response)
 {
   std::lock_guard<std::mutex> lock(callback_mutex_);
-  synchronizeQueuedLifecycle();
   response = QueryState::Response{};
   response.message = "current stationary command unavailable";
   if (request.time.sec != 0 || request.time.nanosec != 0U) {
@@ -57,13 +56,6 @@ RollingTrajectoryController::readRtStateView() noexcept
 bool RollingTrajectoryController::buildAdmissionContext(
   AdmissionContext & context, const char ** failure) noexcept
 {
-  if (
-    queued_source_ &&
-    (!active_.load(std::memory_order_acquire) ||
-     queued_callback_epoch_ != queued_lifecycle_epoch_.load(std::memory_order_acquire))) {
-    if (failure) *failure = "queued_lifecycle_changed";
-    return false;
-  }
   // Admission of the initial window may precede the execution-thread handoff. It is still
   // anchored to the held command and must retain the old protocol's priming semantics.
   if (session_epoch_.load(std::memory_order_acquire) != execution_.sessionEpoch()) {
@@ -80,7 +72,6 @@ bool RollingTrajectoryController::buildAdmissionContext(
 bool RollingTrajectoryController::buildPublicState(StateMessage & state)
 {
   std::lock_guard<std::mutex> lock(callback_mutex_);
-  synchronizeQueuedLifecycle();
   const auto & view = readRtStateView();
   // The serialized admission side can acknowledge STARTING before RT observes a new epoch.
   // All execution state and stop reasons otherwise come from one completed RT publication.

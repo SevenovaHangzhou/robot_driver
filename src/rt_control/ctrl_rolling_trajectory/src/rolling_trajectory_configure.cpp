@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <type_traits>
 #include <vector>
 
 #include "rclcpp/subscription_options.hpp"
@@ -27,7 +26,7 @@ constexpr std::uint64_t kNanosecondsPerMillisecond = 1'000'000U;
 
 // Every value comes from the composed artifact (motion policy and robot model); a missing one
 // leaves its sentinel here and is rejected at configure.
-constexpr std::array<std::string_view, 32> kManagedParameterNames = {
+constexpr std::array<std::string_view, 23> kManagedParameterNames = {
   "joints",
   "joint_position_lower",
   "joint_position_upper",
@@ -47,15 +46,6 @@ constexpr std::array<std::string_view, 32> kManagedParameterNames = {
   "takeover_tolerances",
   "splice_position_tolerances",
   "splice_velocity_tolerances",
-  "queued_source_enabled",
-  "queued_source_async",
-  "queued_source_capacity",
-  "queued_source_high_water",
-  "queued_source_samples_per_cycle",
-  "queued_source_work_units_per_cycle",
-  "queued_source_input_point_capacity",
-  "queued_source_worker_period_us",
-  "queued_source_ready_guard_ms",
   "stop_deceleration",
   "stop_jerk",
   "stop_groups",
@@ -100,14 +90,6 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_init()
     auto_declare<std::int64_t>(name, 0);
   }
   auto_declare<std::int64_t>("buffer_capacity", -1);
-  auto_declare<bool>("queued_source_enabled", false);
-  auto_declare<bool>("queued_source_async", true);
-  for (const char * name :
-       {"queued_source_capacity", "queued_source_high_water", "queued_source_samples_per_cycle",
-        "queued_source_work_units_per_cycle", "queued_source_input_point_capacity",
-        "queued_source_worker_period_us", "queued_source_ready_guard_ms"}) {
-    auto_declare<std::int64_t>(name, 0);
-  }
   auto_declare<double>("position_margin", -1.0);
   auto_declare<double>("feedback_age_limit_ms", 0.0);
   auto_declare<std::string>("feedback_age_state_interface", kFeedbackAgeInterface);
@@ -145,18 +127,11 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
   static_assert(
     std::tuple_size_v<decltype(wire_point.velocities)> == kAxisCount,
     "Rolling requires the fixed 15-axis public interface");
-  static_assert(
-    std::is_same_v<
-      BatchMessage::_points_type,
-      std::vector<
-        BatchMessage::_points_type::value_type, BatchMessage::_points_type::allocator_type>>,
-    "Rolling requires the unbounded public points sequence");
   const std::int64_t capacity = get_node()->get_parameter("buffer_capacity").as_int();
   if (
-    capacity < 0 || capacity == 1 ||
-    static_cast<std::uint64_t>(capacity) >
-      static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-    error = "buffer_capacity must be 0 (no point limit) or a representable count of at least 2";
+    capacity < 2 || static_cast<std::uint64_t>(capacity) >
+                      static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+    error = "buffer_capacity must be a finite count of at least 2";
     return false;
   }
   candidate.buffer_capacity = static_cast<std::size_t>(capacity);
@@ -213,52 +188,6 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
     !read_axis_values("splice_position_tolerances", candidate.splice_position_tolerances) ||
     !read_axis_values("splice_velocity_tolerances", candidate.splice_velocity_tolerances)) {
     return false;
-  }
-
-  candidate.queued_source_enabled = get_node()->get_parameter("queued_source_enabled").as_bool();
-  candidate.queued_source_async = get_node()->get_parameter("queued_source_async").as_bool();
-  if (candidate.queued_source_enabled) {
-    const auto read_count = [this, &error](const char * name, std::size_t & value) {
-      const auto configured = get_node()->get_parameter(name).as_int();
-      if (
-        configured <= 0 || static_cast<std::uint64_t>(configured) >
-                             static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-        error = std::string(name) + " must be a positive representable count";
-        return false;
-      }
-      value = static_cast<std::size_t>(configured);
-      return true;
-    };
-    if (
-      !read_count("queued_source_capacity", candidate.queued_source_capacity) ||
-      !read_count("queued_source_high_water", candidate.queued_source_high_water) ||
-      !read_count("queued_source_samples_per_cycle", candidate.queued_source_samples_per_cycle) ||
-      !read_count(
-        "queued_source_work_units_per_cycle", candidate.queued_source_work_units_per_cycle) ||
-      !read_count(
-        "queued_source_input_point_capacity", candidate.queued_source_input_point_capacity) ||
-      !read_duration("queued_source_ready_guard_ms", candidate.queued_source_ready_guard_ns)) {
-      return false;
-    }
-    const auto period_us = get_node()->get_parameter("queued_source_worker_period_us").as_int();
-    if (
-      period_us <= 0 ||
-      static_cast<std::uint64_t>(period_us) >
-        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) / 1000U) {
-      error = "queued_source_worker_period_us must be a positive representable duration";
-      return false;
-    }
-    candidate.queued_source_worker_period_ns = static_cast<std::uint64_t>(period_us) * 1000U;
-    if (
-      candidate.queued_source_input_point_capacity < 2U ||
-      candidate.queued_source_high_water > candidate.queued_source_capacity ||
-      candidate.queued_source_work_units_per_cycle < 2U ||
-      candidate.queued_source_ready_guard_ns < candidate.maximum_controller_period_ns ||
-      candidate.queued_source_worker_period_ns > candidate.queued_source_ready_guard_ns ||
-      candidate.queued_source_ready_guard_ns > candidate.max_horizon_ns) {
-      error = "queued source capacity, budgets, period and ready guard are inconsistent";
-      return false;
-    }
   }
 
   // Limits of the robot model; the brake decelerates at the acceleration limit (user 2026-11-05).
@@ -344,25 +273,7 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
     candidate.update_timeout_ns,
     candidate.low_water_guard_ns,
     StopEnvelope{candidate.stop_deceleration, candidate.stop_jerk, candidate.stop_lift}};
-  RollingSampleSource sample_source;
-  if (candidate.queued_source_enabled) {
-    try {
-      // RT retirement work is bounded by the ready ring, independently of input length.
-      const auto discard = candidate.queued_source_capacity;
-      queued_source_ = std::make_unique<RollingQueuedSource>(QueuedSourceConfiguration{
-        candidate.queued_source_capacity, candidate.queued_source_high_water, discard});
-      queued_inputs_.assign(candidate.queued_source_input_point_capacity / 2U, nullptr);
-      sample_source = {
-        &RollingTrajectoryController::sampleQueued, this,
-        &RollingTrajectoryController::queuedReadiness};
-    } catch (const std::exception & exception) {
-      error = std::string("queued source allocation/configuration failed: ") + exception.what();
-      return false;
-    }
-  } else {
-    queued_source_.reset();
-  }
-  if (!execution_.configure(execution_configuration, envelope, sample_source)) {
+  if (!execution_.configure(execution_configuration, envelope)) {
     error = "rolling execution configuration is invalid";
     return false;
   }
@@ -375,11 +286,6 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
 {
   configured_ = false;
   active_.store(false, std::memory_order_release);
-  stopQueuedWorker();
-  clearQueuedInputs();
-  queued_overflow_.reset();
-  queued_pending_.reset();
-  queued_candidate_.reset();
   std::string configuration_error;
   if (!loadRuntimeConfiguration(configuration_error)) {
     RCLCPP_ERROR(
@@ -420,22 +326,6 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
   session_epoch_.store(execution_.sessionEpoch(), std::memory_order_relaxed);
   session_publication_floor_.store(1U, std::memory_order_relaxed);
   initial_handoff_gate_.clear(std::memory_order_relaxed);
-  queued_worker_failed_.store(false, std::memory_order_release);
-  queued_shutdown_.store(false, std::memory_order_release);
-  queued_lifecycle_epoch_.store(0U, std::memory_order_release);
-  queued_ready_epoch_.store(0U, std::memory_order_release);
-  queued_callback_epoch_ = 0U;
-  if (runtime_configuration_.queued_source_enabled) {
-    state_publisher_->on_activate();
-    rejection_publisher_->on_activate();
-    try {
-      queued_worker_ = std::thread([this]() { queuedWorkerLoop(); });
-    } catch (const std::exception & exception) {
-      RCLCPP_ERROR(
-        get_node()->get_logger(), "Cannot start queued Rolling worker: %s", exception.what());
-      return controller_interface::CallbackReturn::ERROR;
-    }
-  }
   configured_ = true;
   parameters_frozen_.store(true, std::memory_order_release);
   return controller_interface::CallbackReturn::SUCCESS;

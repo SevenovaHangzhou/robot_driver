@@ -8,8 +8,7 @@ namespace ctrl_rolling_trajectory
 {
 
 bool RollingExecution::configure(
-  const RollingExecutionConfiguration & configuration, const DynamicEnvelope & envelope,
-  RollingSampleSource source) noexcept
+  const RollingExecutionConfiguration & configuration, const DynamicEnvelope & envelope) noexcept
 {
   if (active_.load(std::memory_order_acquire)) {
     return false;
@@ -25,7 +24,6 @@ bool RollingExecution::configure(
   }
   configuration_ = configuration;
   envelope_ = envelope;
-  source_ = source;
   configured_ = true;
   return true;
 }
@@ -152,16 +150,6 @@ bool RollingExecution::tick(
       success = beginStop(StopReason::kClockAnomaly);
     } else if (active_trajectory_ == nullptr) {
       success = beginStop(StopReason::kInternalInvariant);
-    } else if (
-      source_.readiness != nullptr &&
-      (requested_stop = source_.readiness(source_.context, view_.execution_time_ns)) !=
-        StopReason::kNone) {
-      // The public BUFFER_END reason is defined for a non-final stream. A final source
-      // already contains its endpoint, so an unprepared ready queue is an internal failure.
-      if (requested_stop == StopReason::kLowWater && active_trajectory_->final) {
-        requested_stop = StopReason::kInternalInvariant;
-      }
-      success = beginStop(requested_stop);
     } else if (active_trajectory_->final) {
       success = advanceTrajectory(period_ns, true);
       if (!success) {
@@ -341,9 +329,7 @@ bool RollingExecution::sample(
   const TrajectoryImage & image, std::uint64_t time_ns, MonotonicTrajectoryCursor & cursor,
   JointPoint & point) noexcept
 {
-  const bool sampled = source_.sample != nullptr
-                         ? source_.sample(source_.context, image, time_ns, cursor, point)
-                         : sampleTrajectoryImageMonotonic(image, time_ns, cursor, point);
+  const bool sampled = sampleTrajectoryImageMonotonic(image, time_ns, cursor, point);
   return sampled && point.time_ns == time_ns && desiredIsValid(point);
 }
 

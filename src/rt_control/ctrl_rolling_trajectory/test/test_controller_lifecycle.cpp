@@ -252,6 +252,7 @@ TEST_F(ControllerLifecycleTest, InvalidRuntimeParameterMatrixFailsConfigureWitho
     rclcpp::Parameter("joint_acceleration_limits", std::vector<double>(kAxisCount, 0.0)),
     rclcpp::Parameter("position_margin", -0.01),
     rclcpp::Parameter("position_margin", 10.0),
+    rclcpp::Parameter("buffer_capacity", std::int64_t{0}),
     rclcpp::Parameter("buffer_capacity", std::int64_t{1}),
     rclcpp::Parameter("buffer_capacity", std::int64_t{-1}),
     rclcpp::Parameter("replace_lead_ms", std::int64_t{0}),
@@ -514,19 +515,6 @@ TEST_F(ControllerLifecycleTest, RosCleanupReconfigurationKeepsOneRegisteredCallb
   }
   ASSERT_EQ(node->shutdown().label(), "finalized");
   EXPECT_NO_THROW(executor.remove_node(node->get_node_base_interface()));
-}
-
-TEST_F(ControllerLifecycleTest, QueuedModeRequiresExplicitResourceBudgets)
-{
-  ASSERT_EQ(
-    controller_->on_cleanup(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::SUCCESS);
-  ASSERT_TRUE(controller_->get_node()
-                ->set_parameter(rclcpp::Parameter("queued_source_enabled", true))
-                .successful);
-  EXPECT_EQ(
-    controller_->on_configure(rclcpp_lifecycle::State()),
-    controller_interface::CallbackReturn::ERROR);
 }
 
 TEST_F(ControllerLifecycleTest, ClaimsTheConfiguredSimulationFeedbackAgeAndFreezesItsName)

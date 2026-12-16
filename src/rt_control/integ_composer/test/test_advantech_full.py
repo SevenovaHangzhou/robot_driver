@@ -88,7 +88,7 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
     rolling = result.controllers["arms_rolling"]["ros__parameters"]
     assert rolling["joints"] == ARMS + ["updown"]
-    assert rolling["buffer_capacity"] == 0
+    assert rolling["buffer_capacity"] == 64
     assert rolling["position_margins"] == [0.0] * 15
     assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
     assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
@@ -97,15 +97,7 @@ def test_trajectory_rolling_and_joint_states(shares, tmp_path):
     assert rolling["stop_jerk"][-1] == pytest.approx(20.0)
     assert rolling["stop_groups"] == ["arms"] * 14 + ["lift"]
     assert rolling["low_water_guard_ms"] == 2
-    assert rolling["queued_source_enabled"] is True
-    assert rolling["queued_source_async"] is True
-    assert rolling["queued_source_capacity"] == 8192
-    assert rolling["queued_source_high_water"] == 8192
-    assert rolling["queued_source_input_point_capacity"] == 65536
-    assert rolling["queued_source_samples_per_cycle"] == 8
-    assert rolling["queued_source_work_units_per_cycle"] == 32
-    assert rolling["queued_source_worker_period_us"] == 1000
-    assert rolling["queued_source_ready_guard_ms"] == 4
+    assert not any(key.startswith("queued_source_") for key in rolling)
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"

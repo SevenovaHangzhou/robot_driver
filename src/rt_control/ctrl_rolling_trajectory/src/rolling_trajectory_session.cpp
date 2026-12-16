@@ -68,59 +68,6 @@ void RollingTrajectoryController::handleBatch(const BatchMessage::SharedPtr mess
   if (!message) {
     return;
   }
-  if (runtime_configuration_.queued_source_enabled) {
-    {
-      std::lock_guard<std::mutex> lock(callback_mutex_);
-      synchronizeQueuedLifecycle();
-      if (!active_.load(std::memory_order_acquire)) {
-        return;
-      }
-      const auto reject = [this, &message](std::uint8_t result, const char * reason) {
-        last_sequence_ = message->sequence;
-        last_result_ = result;
-        admission_failure_ = reason;
-        batch_rejection_ = BufferRejection{};
-        publishRejection(*message);
-      };
-      // Invalid identities must not consume capacity or supersede pending work.
-      if (message->epoch != activation_epoch_) {
-        reject(State::WRONG_EPOCH, "wrong_epoch");
-        return;
-      }
-      if (message->sequence <= queued_received_sequence_) {
-        reject(State::STALE_SEQUENCE, "stale_sequence");
-        return;
-      }
-      queued_received_sequence_ = message->sequence;
-      if (
-        message->points.size() < 2U ||
-        message->points.size() > runtime_configuration_.queued_source_input_point_capacity ||
-        (runtime_configuration_.buffer_capacity != 0U &&
-         message->points.size() > runtime_configuration_.buffer_capacity)) {
-        reject(State::INVALID_BATCH, "input_capacity");
-        return;
-      }
-      if (queued_worker_failed_.load(std::memory_order_acquire)) {
-        reject(State::NOT_ACCEPTING, "queued_worker_failed");
-        return;
-      }
-      if (
-        message->points.size() >
-        runtime_configuration_.queued_source_input_point_capacity - queued_input_point_count_) {
-        // The overflow marker supersedes unacknowledged input. Already accepted source
-        // versions keep running; the worker reports this newest request as NOT_ACCEPTING.
-        queued_overflow_ = message;
-        clearQueuedInputs();
-      } else {
-        queued_inputs_[queued_input_write_] = message;
-        queued_input_write_ = (queued_input_write_ + 1U) % queued_inputs_.size();
-        ++queued_input_count_;
-        queued_input_point_count_ += message->points.size();
-      }
-    }
-    queued_wake_.notify_one();
-    return;
-  }
   std::vector<PointView> point_views{};
   std::unique_lock<std::mutex> lock(callback_mutex_, std::defer_lock);
   {
@@ -144,16 +91,17 @@ std::uint8_t RollingTrajectoryController::admitBatch(
   const BatchMessage & message, std::vector<PointView> & point_views)
 {
   if (message.epoch != activation_epoch_) {
+    admission_failure_ = "wrong_epoch";
     return State::WRONG_EPOCH;
   }
   if (message.sequence <= epoch_sequence_) {
+    admission_failure_ = "stale_sequence";
     return State::STALE_SEQUENCE;
   }
   epoch_sequence_ = message.sequence;
   const std::size_t point_count = message.points.size();
-  if (
-    point_count < 2U || (runtime_configuration_.buffer_capacity != 0U &&
-                         point_count > runtime_configuration_.buffer_capacity)) {
+  if (point_count < 2U || point_count > runtime_configuration_.buffer_capacity) {
+    admission_failure_ = "input_capacity";
     return State::INVALID_BATCH;
   }
   const auto now_ns = get_node()->now().nanoseconds();
@@ -177,13 +125,7 @@ std::uint8_t RollingTrajectoryController::admitBatch(
       replace_from_ns - now_ns > static_cast<std::int64_t>(runtime_configuration_.max_horizon_ns)) {
       return State::HORIZON_EXCEEDED;
     }
-    std::uint8_t started;
-    if (runtime_configuration_.queued_source_enabled) {
-      BlockingFlagGuard handoff(initial_handoff_gate_);
-      started = startSession(replace_from_ns);
-    } else {
-      started = startSession(replace_from_ns);
-    }
+    const auto started = startSession(replace_from_ns);
     if (started != State::ACCEPTED) {
       return started;
     }
@@ -214,22 +156,7 @@ std::uint8_t RollingTrajectoryController::admitBatch(
   if (!buildAdmissionContext(context, &admission_failure_)) {
     return State::NOT_ACCEPTING;
   }
-  const auto candidate_epoch = session_epoch_.load(std::memory_order_acquire);
   auto result = buffer_.prepare(batch, context, candidate, &batch_rejection_);
-  if (
-    queued_source_ &&
-    queued_callback_epoch_ != queued_lifecycle_epoch_.load(std::memory_order_acquire))
-    return State::NOT_ACCEPTING;
-  if (result == RejectCode::kNone && runtime_configuration_.queued_source_enabled) {
-    queued_candidate_epoch_ = candidate_epoch;
-    if (!queued_source_->prepareCandidate(
-          queued_candidate_epoch_, candidate, context.execution_time_ns)) {
-      admission_failure_ = "queued_source_capacity";
-      return State::HORIZON_EXCEEDED;
-    }
-    queued_candidate_ = std::make_unique<TrajectoryImage>(candidate);
-    return kAdmissionPending;
-  }
   if (result == RejectCode::kNone) {
     // Validation is non-realtime: the mutable boundary may have advanced in the meantime.
     if (!buildAdmissionContext(context, &admission_failure_)) {

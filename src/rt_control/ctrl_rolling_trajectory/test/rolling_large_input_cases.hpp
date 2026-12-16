@@ -1,32 +1,25 @@
-// Uses the same 15-axis controller and real generated ROS message as the existing batch tests.
-class LargeInputControllerTest : public LiftControllerBatchTest,
-                                 public ::testing::WithParamInterface<int>
+// Exercise the pinned bounded message and, separately, the expanded interface build.
+class DirectInputTest : public LiftControllerBatchTest
 {
 protected:
+  static std::size_t batchSize() { return std::min<std::size_t>(Batch{}.points.max_size(), 4097U); }
+
   std::vector<rclcpp::Parameter> parameters() const override
   {
     auto values = LiftControllerBatchTest::parameters();
-    for (auto & value : values)
-      if (value.get_name() == "buffer_capacity")
-        value = rclcpp::Parameter("buffer_capacity", std::int64_t{0});
-    values.emplace_back("queued_source_enabled", GetParam() != 0);
-    values.emplace_back("queued_source_async", GetParam() == 2);
-    for (const auto & item : std::vector<std::pair<std::string, std::int64_t>>{
-           {"queued_source_capacity", 8192},
-           {"queued_source_high_water", 8192},
-           {"queued_source_samples_per_cycle", 128},
-           {"queued_source_work_units_per_cycle", 384},
-           {"queued_source_input_point_capacity", 65536},
-           {"queued_source_worker_period_us", 100},
-           {"queued_source_ready_guard_ms", 16}})
-      values.emplace_back(item.first, item.second);
+    for (auto & value : values) {
+      if (value.get_name() == "buffer_capacity") {
+        value = rclcpp::Parameter("buffer_capacity", static_cast<std::int64_t>(batchSize()));
+      }
+    }
     return values;
   }
 };
 
-TEST_P(LargeInputControllerTest, DenseFifteenAxisMessageCompletesWithoutRtAllocations)
+TEST_F(DirectInputTest, DenseFifteenAxisMessageCompletesWithoutRtAllocations)
 {
-  constexpr std::size_t count = 4097;
+  const auto count = batchSize();
+  ASSERT_GE(count, 256U);
   constexpr std::int64_t duration_ns = 400123456;
   constexpr double duration = static_cast<double>(duration_ns) * 1e-9;
   const auto held = command_positions_;
@@ -45,7 +38,7 @@ TEST_P(LargeInputControllerTest, DenseFifteenAxisMessageCompletesWithoutRtAlloca
     }
   }
   batch.final = true;
-  // Exercise the unbounded generated DDS/CDR type, not just its in-memory vector.
+  // Exercise the generated CDR type, not just its in-memory vector.
   rclcpp::Serialization<Batch> codec;
   rclcpp::SerializedMessage serialized;
   codec.serialize_message(&batch, &serialized);
@@ -64,7 +57,6 @@ TEST_P(LargeInputControllerTest, DenseFifteenAxisMessageCompletesWithoutRtAlloca
     ASSERT_EQ(result, controller_interface::return_type::OK);
     EXPECT_EQ(tracked_allocation_count, allocations_before);
     time += rclcpp::Duration::from_nanoseconds(kCycleNs);
-    if (GetParam() == 2) std::this_thread::sleep_for(std::chrono::microseconds(500));
   }
   EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
   EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
@@ -72,50 +64,27 @@ TEST_P(LargeInputControllerTest, DenseFifteenAxisMessageCompletesWithoutRtAlloca
     EXPECT_NEAR(command_positions_[axis], held[axis] + 0.001, 1e-12);
 }
 
-TEST_P(LargeInputControllerTest, RejectsBeyondReceivePointCapacityAndRetainsHold)
+TEST_F(LiftControllerBatchTest, RejectedInputCannotCancelAPreviouslyAcceptedMotion)
 {
-  if (GetParam() == 0) GTEST_SKIP() << "Direct mode has no receiving ring";
-  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
   const auto held = command_positions_;
-  auto batch = move(1U, start, .4, 0);
-  batch.points.resize(65537);
-  submit(batch, start - rclcpp::Duration::from_nanoseconds(1));
-  EXPECT_EQ(Peer::state(*controller_).last_result, State::INVALID_BATCH);
-  EXPECT_EQ(command_positions_, held);
-}
-
-INSTANTIATE_TEST_SUITE_P(DirectSyncAsync, LargeInputControllerTest, ::testing::Values(0, 1, 2));
-
-TEST_P(LargeInputControllerTest, ReceiveRingCountsPointsWrapsAndDoesNotAckOverflow)
-{
-  if (GetParam() == 0) GTEST_SKIP() << "Direct mode has no receiving ring";
-  Peer::stopQueuedWorker(*controller_);
   const auto start = now() + rclcpp::Duration::from_seconds(.1);
-  auto batch = move(1U, start, .4, 0.0);
+  auto batch = move(1U, start, .4, .001);
   batch.final = true;
-  for (std::uint64_t sequence = 1; sequence <= 32768; ++sequence) {
-    batch.sequence = sequence;
-    Peer::submit(*controller_, batch);
-  }
-  ASSERT_EQ(Peer::queuedInputs(*controller_), 32768U);
-  ASSERT_EQ(Peer::queuedInputPoints(*controller_), 65536U);
-  EXPECT_EQ(Peer::state(*controller_).last_sequence, 0U);
-  Peer::prepareQueuedWithoutWorker(*controller_);
-  Peer::finishQueuedWithoutWorker(*controller_);
-  ASSERT_EQ(Peer::state(*controller_).last_sequence, 1U);
+  Peer::submit(*controller_, batch);
   ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
-  ASSERT_EQ(Peer::queuedInputPoints(*controller_), 65534U);
-  // The write cursor has wrapped; this message reuses the slot freed by the reader.
-  batch.sequence = 32769;
-  Peer::submit(*controller_, batch);
-  ASSERT_EQ(Peer::queuedInputs(*controller_), 32768U);
-  ASSERT_EQ(Peer::queuedInputPoints(*controller_), 65536U);
-  batch.sequence = 32770;
-  Peer::submit(*controller_, batch);
-  EXPECT_EQ(Peer::queuedInputPoints(*controller_), 0U);
-  Peer::prepareQueuedWithoutWorker(*controller_);
-  EXPECT_EQ(Peer::state(*controller_).last_sequence, 32770U);
-  EXPECT_EQ(Peer::state(*controller_).last_result, State::NOT_ACCEPTING);
-  EXPECT_EQ(Peer::rejectionReason(*controller_), "queued_input_overflow");
-  EXPECT_EQ(Peer::state(*controller_).state, State::STARTING);
+  auto invalid = batch;
+  invalid.sequence = 2U;
+  invalid.points.resize(65U);
+  Peer::submit(*controller_, invalid);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::INVALID_BATCH);
+  EXPECT_STREQ(Peer::rejectionReason(*controller_).c_str(), "input_capacity");
+  ++invalid.epoch;
+  invalid.sequence = 3U;
+  Peer::submit(*controller_, invalid);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::WRONG_EPOCH);
+  drive(start, 105U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  for (std::size_t axis = 0; axis < kAxisCount; ++axis) {
+    EXPECT_NEAR(command_positions_[axis], held[axis] + .001, 1e-12);
+  }
 }

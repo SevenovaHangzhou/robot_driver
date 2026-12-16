@@ -86,10 +86,9 @@ For a suffix case, publish a first non-final batch and wait for its ACK. Then
 choose a future absolute `replace_from`, sample the already accepted cubic there
 for the replacement's first q/v, reset its first `time_from_start` to zero, and
 increment the sequence. Test a fractional-millisecond splice and final duration.
-Also test final-to-non-final replacement followed by update timeout. In queued
-mode, insufficient prefill/deadline/fence rejects the candidate while the prior
-accepted source remains active; SOURCE and READY horizons must be checked
-separately when injecting starvation.
+Also test final-to-non-final replacement followed by update timeout. Verify that a rejected
+replacement leaves the previous trajectory intact and that the source horizon
+and configured retained prefix plus new knots stay within the deployment budget.
 
 Record both public results and simulator joint-state/command traces. HOLDING +
 STOP_COMPLETED proves that the reference reached its final zero-velocity point;

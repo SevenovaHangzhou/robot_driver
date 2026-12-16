@@ -90,9 +90,9 @@ protected:
     ASSERT_TRUE(buffer.reset(JointPoint{}));
   }
 
-  void activate(RollingSampleSource source = {})
+  void activate()
   {
-    ASSERT_TRUE(execution.configure(configuration, envelope, source));
+    ASSERT_TRUE(execution.configure(configuration, envelope));
     const std::array<double, kAxisCount> zeros{};
     ASSERT_TRUE(execution.activate(JointPoint{}, zeros, zeros));
     execution.publishState(kArrival);
@@ -490,78 +490,6 @@ TEST_F(RollingExecutionTest, AdmissionUsesExecutionFenceWithoutOldBrakingHorizon
   ASSERT_TRUE(execution.tick(kStartRos, kArrival + kMs, static_cast<std::int64_t>(kMs)));
   AdmissionContext context;
   ASSERT_TRUE(execution.readAdmissionContext(kArrival + kMs, context));
-}
-
-struct TestSampleSource
-{
-  std::size_t calls{0U};
-  bool available{true};
-  bool wrong_time{false};
-  StopReason ready_reason{StopReason::kNone};
-  static StopReason ready(void * context, std::uint64_t) noexcept
-  {
-    return static_cast<TestSampleSource *>(context)->ready_reason;
-  }
-  static bool sample(
-    void * context, const TrajectoryImage & image, std::uint64_t time_ns,
-    MonotonicTrajectoryCursor & cursor, JointPoint & desired) noexcept
-  {
-    auto & self = *static_cast<TestSampleSource *>(context);
-    ++self.calls;
-    if (!self.available || !sampleTrajectoryImageMonotonic(image, time_ns, cursor, desired)) {
-      return false;
-    }
-    if (self.wrong_time) {
-      ++desired.time_ns;
-    }
-    return true;
-  }
-};
-
-TEST_F(RollingExecutionTest, ReplaceableSamplerFailureBrakesFromLastValidDesired)
-{
-  TestSampleSource source;
-  activate({&TestSampleSource::sample, &source});
-  start();
-  admit({point(0U), point(1'000U, 0.1, 0.2)}, false);
-  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
-  advance(100U);
-  EXPECT_EQ(source.calls, 101U);
-  const auto previous = execution.desired();
-  source.available = false;
-  ASSERT_TRUE(execution.tick(kStartRos, steady, static_cast<std::int64_t>(kMs)));
-  EXPECT_EQ(execution.view().session_state, SessionState::kStopping);
-  EXPECT_EQ(execution.view().stop_reason, StopReason::kInternalInvariant);
-  EXPECT_EQ(execution.desired().positions, previous.positions);
-  advance(100U);
-  EXPECT_EQ(source.calls, 102U);
-  EXPECT_EQ(execution.view().session_state, SessionState::kHolding);
-}
-
-TEST_F(RollingExecutionTest, SamplerMustReturnTheRequestedTimestamp)
-{
-  TestSampleSource source;
-  source.wrong_time = true;
-  activate({&TestSampleSource::sample, &source});
-  start();
-  admit({point(0U), point(1'000U, 0.1)}, true);
-  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
-  EXPECT_EQ(execution.view().session_state, SessionState::kHolding);
-  EXPECT_EQ(execution.view().stop_reason, StopReason::kInternalInvariant);
-}
-
-TEST_F(RollingExecutionTest, FinalReadyQueueShortagePreservesPublicInternalFailureSemantics)
-{
-  TestSampleSource source;
-  activate({&TestSampleSource::sample, &source, &TestSampleSource::ready});
-  start();
-  admit({point(0U), point(1'000U, 0.1)}, true);
-  ASSERT_TRUE(execution.tick(kStartRos, kArrival, static_cast<std::int64_t>(kMs)));
-  advance(100U);
-  source.ready_reason = StopReason::kLowWater;
-  ASSERT_TRUE(execution.tick(kStartRos, steady, static_cast<std::int64_t>(kMs)));
-  EXPECT_EQ(execution.view().session_state, SessionState::kStopping);
-  EXPECT_EQ(execution.view().stop_reason, StopReason::kInternalInvariant);
 }
 
 TEST_F(RollingExecutionTest, InvalidNewSnapshotCannotContinueUsingTheReleasedReadingSlot)

@@ -100,7 +100,7 @@ void describeLimit(
 bool RollingBuffer::configure(
   const BufferConfiguration & configuration, const DynamicEnvelope & envelope) noexcept
 {
-  if (configuration.capacity == 1U || configuration.max_horizon_ns == 0U) {
+  if (configuration.capacity < 2U || configuration.max_horizon_ns == 0U) {
     return false;
   }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
@@ -159,7 +159,7 @@ RejectCode RollingBuffer::validateInput(const BatchView & batch) const noexcept
   if (batch.points == nullptr || batch.point_count < 2U) {
     return RejectCode::kInvalidShape;
   }
-  if (configuration_.capacity != 0U && batch.point_count > configuration_.capacity) {
+  if (batch.point_count > configuration_.capacity) {
     return RejectCode::kCapacityExceeded;
   }
   for (std::size_t index = 0U; index < batch.point_count; ++index) {
@@ -238,9 +238,7 @@ RejectCode RollingBuffer::prepare(
   if (continuity != RejectCode::kNone) {
     return continuity;
   }
-  if (
-    prefix_count > std::numeric_limits<std::size_t>::max() - batch.point_count ||
-    (configuration_.capacity != 0U && prefix_count > configuration_.capacity - batch.point_count)) {
+  if (prefix_count > configuration_.capacity - batch.point_count) {
     return RejectCode::kCapacityExceeded;
   }
 
@@ -283,17 +281,18 @@ RejectCode RollingBuffer::prepare(
 RejectCode RollingBuffer::commit(
   const TrajectoryImage & candidate, const AdmissionContext & context) noexcept
 {
+  if (candidate.point_count < 2U || candidate.point_count > candidate.points.size()) {
+    return RejectCode::kInvalidShape;
+  }
+  if (candidate.point_count > configuration_.capacity) {
+    return RejectCode::kCapacityExceeded;
+  }
   if (candidate.earliest_changed_ns < context.replaceable_from_ns) {
     return RejectCode::kLateReplace;
   }
   const auto horizon = validateHorizon(candidate, context);
   if (horizon != RejectCode::kNone) {
     return horizon;
-  }
-  if (
-    (configuration_.capacity != 0U && candidate.point_count > configuration_.capacity) ||
-    candidate.point_count > candidate.points.size()) {
-    return RejectCode::kCapacityExceeded;
   }
   try {
     copyTrajectoryImageEffective(candidate, image_);

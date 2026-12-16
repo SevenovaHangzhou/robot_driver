@@ -5,11 +5,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "controller_interface/controller_interface.hpp"
@@ -27,7 +25,6 @@
 #include "ctrl_rolling_trajectory/limit_checker.hpp"
 #include "ctrl_rolling_trajectory/rolling_buffer.hpp"
 #include "ctrl_rolling_trajectory/rolling_execution.hpp"
-#include "ctrl_rolling_trajectory/rolling_queued_source.hpp"
 #include "ctrl_rolling_trajectory/rolling_types.hpp"
 #include "ctrl_rolling_trajectory/session_core.hpp"
 
@@ -39,7 +36,6 @@ class RollingControllerRtTestPeer;
 class RollingTrajectoryController final : public controller_interface::ControllerInterface
 {
 public:
-  ~RollingTrajectoryController() override;
   controller_interface::CallbackReturn on_init() override;
   controller_interface::InterfaceConfiguration command_interface_configuration() const override;
   controller_interface::InterfaceConfiguration state_interface_configuration() const override;
@@ -86,19 +82,9 @@ private:
     std::array<bool, kAxisCount> stop_lift{};
     std::uint64_t low_water_guard_ns{0U};
     JointNames joints{};
-    bool queued_source_enabled{false};
-    bool queued_source_async{true};
-    std::size_t queued_source_capacity{0U};
-    std::size_t queued_source_high_water{0U};
-    std::size_t queued_source_samples_per_cycle{0U};
-    std::size_t queued_source_work_units_per_cycle{0U};
-    std::size_t queued_source_input_point_capacity{0U};
-    std::uint64_t queued_source_worker_period_ns{0U};
-    std::uint64_t queued_source_ready_guard_ns{0U};
   };
 
   static constexpr const char * kFeedbackAgeInterface = "ethercat_domain/process_data_age_ms";
-  static constexpr std::uint8_t kAdmissionPending = 255U;
 
   static std::uint64_t steadyNowNs() noexcept;
   static bool elapsedExceeds(
@@ -121,18 +107,6 @@ private:
   bool writeRtDesired() noexcept;
   SessionState sessionState() const noexcept;
   controller_interface::CallbackReturn releaseLifecycleResources();
-  void queuedWorkerLoop() noexcept;
-  void stopQueuedWorker() noexcept;
-  void processQueuedInput();
-  void finishQueuedCandidate();
-  void completeQueuedInput(const BatchMessage &, std::uint8_t result);
-  void clearQueuedInputs() noexcept;
-  void synchronizeQueuedLifecycle() noexcept;
-  static bool sampleQueued(
-    void *, const TrajectoryImage &, std::uint64_t, MonotonicTrajectoryCursor &,
-    JointPoint &) noexcept;
-  static StopReason queuedReadiness(void *, std::uint64_t execution_ns) noexcept;
-
   // Realtime writers and service readers share these; the doubles must stay lock-free.
   static_assert(std::atomic<double>::is_always_lock_free);
   std::array<std::atomic<double>, kAxisCount> observed_positions_{};
@@ -142,34 +116,10 @@ private:
   BufferRejection batch_rejection_{};
   const char * admission_failure_{"none"};
   RollingExecution execution_{};
-  std::unique_ptr<RollingQueuedSource> queued_source_{};
-  std::thread queued_worker_{};
-  std::atomic_bool queued_shutdown_{false};
-  std::atomic_bool queued_worker_failed_{false};
-  // Lifecycle owns publication; callback/worker alone own payload reclamation.
-  std::atomic<std::uint64_t> queued_lifecycle_epoch_{0U};
-  std::atomic<std::uint64_t> queued_ready_epoch_{0U};
-  std::uint64_t queued_callback_epoch_{0U};
-  std::mutex queued_wake_mutex_{};
-  std::condition_variable queued_wake_{};
-  // All pending admission state is non-RT and protected by callback_mutex_. An ACK is
-  // published only after prefill and a fresh RollingBuffer::commit have succeeded.
-  // Message ownership is retained without copying points. Capacity counts total queued
-  // trajectory points; at least two points per message bounds the descriptor ring too.
-  std::vector<BatchMessage::SharedPtr> queued_inputs_{};
-  std::size_t queued_input_point_count_{0U};
-  std::size_t queued_input_read_{0U}, queued_input_write_{0U}, queued_input_count_{0U};
-  // Ingress freshness is independent of worker progress: a quick rejection must not
-  // make an earlier message already in the FIFO stale.
-  std::uint64_t queued_received_sequence_{0U};
-  BatchMessage::SharedPtr queued_overflow_{};
-  BatchMessage::SharedPtr queued_pending_{};
-  std::unique_ptr<TrajectoryImage> queued_candidate_{};
-  std::uint64_t queued_candidate_epoch_{0U};
   // Public state (R-OUT-07), guarded by callback_mutex_.
   std::atomic<std::uint32_t> activation_epoch_{0U};
   std::uint64_t last_sequence_{0U};
-  // Newest sequence processed by admission in this epoch, not the queued ingress floor.
+  // Newest sequence processed by admission in this epoch.
   std::uint64_t epoch_sequence_{0U};
   std::uint8_t last_result_{StateMessage::ACCEPTED};
   // Stop reason of the trajectory before the current session, reported until a batch of the

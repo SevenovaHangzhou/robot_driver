@@ -30,9 +30,7 @@
         "allow_nonzero_velocity_at_trajectory_end": {
           "const": false
         },
-        "bounded_path_cancel": {
-          "type": "boolean"
-        },
+        "bounded_path_cancel": {"type": "boolean"},
         "open_loop_control": {
           "type": "boolean"
         },
@@ -109,15 +107,8 @@
       "properties": {
         "buffer_capacity": {
           "type": "integer",
-          "anyOf": [
-            {
-              "const": 0
-            },
-            {
-              "minimum": 2
-            }
-          ],
-          "description": "0 disables the non-RT source point-count limit; positive values bound the retained source."
+          "minimum": 2,
+          "description": "Maximum retained points, including the prefix preserved across a replacement."
         },
         "max_horizon_ms": {
           "type": "integer",
@@ -221,41 +212,6 @@
           }
         },
         "low_water_guard_ms": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_enabled": {
-          "type": "boolean"
-        },
-        "queued_source_async": {
-          "type": "boolean"
-        },
-        "queued_source_capacity": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_high_water": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_samples_per_cycle": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_work_units_per_cycle": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_input_point_capacity": {
-          "type": "integer",
-          "minimum": 2,
-          "description": "Total queued trajectory points, not message count."
-        },
-        "queued_source_worker_period_us": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "queued_source_ready_guard_ms": {
           "type": "integer",
           "minimum": 1
         }

@@ -29,8 +29,7 @@ Deploy the controller plugin and primary adapter together, then restart the
 control runtime to load the plugin. The updated gateway prefers the primary's
 `hold_reference.positions`; its previous completed-target cache remains compatible
 with the previous primary during staged upgrades. The query itself does not alter
-admission or session timing. The message changes below require a coordinated
-interface upgrade for this source candidate.
+admission or session timing.
 
 ## Non-realtime rejection evidence
 
@@ -68,18 +67,17 @@ splice velocity tolerance. Its physical hard-stop clearance is outside that rang
 Full-curve position, velocity and acceleration checks remain
 active. Existing main machine facts supply the limits; no new measurement is claimed.
 
-Build Motion, the Rolling sender and RT-Control against the same updated public
-interface, then switch them together. Old fixed-14 and bounded-256 binaries are
-incompatible with this candidate.
-The local candidate pins the matching public-interface commit in deps.repos and
-src/interfaces/source-lock.yaml. Publish that interface commit before downstream
-consumers fetch this driver revision; all consumers must upgrade or roll back together.
+## Capacity and transport
 
-This candidate targets Alfa_V3-Advantech-01 / advantech_full. Old 14-axis bench
-Rolling configurations cannot configure this fixed-15 controller; their JTC paths
-are unchanged. The message point sequence is unbounded. Admission and queue
-capacities are configured separately. The Advantech source has `buffer_capacity=0`, disabling the optional source point-count
-limit; the receiving queue and ready queue have independent budgets below.
+The interface pinned in `deps.repos` and `src/interfaces/source-lock.yaml` carries
+at most 256 knots per batch. The Advantech policy retains up to 64 knots, including
+the unconsumed prefix, with a 600 ms horizon. These are separate limits. A capacity
+of zero or one is invalid. A finite larger capacity can be configured independently
+of the message schema; it does not raise the wire limit.
+
+Admission owns vector allocation and copying outside RT. RT samples immutable
+snapshot slots directly. Long movements use successive acknowledged replacements;
+the total duration or number of points across batches has no fixed cap.
 
 ## Local controlled stop policy
 
@@ -95,9 +93,7 @@ playback RT checks whether stopping from the next commanded point would leave
 the configured position margin; it stops from the current point and reports
 `STOP_POSITION_GUARD` if so. A non-final source also stops when the remaining
 source horizon after the next step is below `low_water_guard_ms` (2 ms in the
-Advantech policy). Equality is allowed. The asynchronous ready-queue guard is a
-separate 4 ms resource/production guard. Neither requires the entire braking
-trajectory to be present in the source queue.
+Advantech policy). Equality is allowed. Braking is generated independently of the remaining input.
 
 ## Reusable execution policy
 
@@ -147,14 +143,9 @@ Admission retains the live execution/generation/replacement fences while the
 completed state publication lags. `readPublishedState` itself does not perform
 the adapter's query-state eligibility or feedback-freshness checks.
 
-The default source evaluates the original cubic with a monotonic segment cursor
-and binary knot lookup when the requested time crosses knots.
-`RollingSampleSource` replaces it with a bounded, non-blocking `noexcept` function
-pointer and context. A provider must return q/v/a at the requested timestamp and generation,
-including its preserved prefix. The optional source below implements budgeted
-queue prefill; the default source uses direct evaluation.
-A source failure brakes from the last valid desired state. A queue adapter can
-request `kLowWater` before its ready horizon becomes insufficient.
+The executor evaluates the original cubic directly at the requested timestamp,
+using a monotonic cursor and binary search across knots. A failed sample brakes
+from the last valid command.
 
 Execution preserves arbitrary nanosecond boundaries, future starts, final/non-final
 replacement, steady-clock update timeout, actual-period progress, nominal-period
@@ -165,106 +156,6 @@ it preserves q/v/a and applies the configured jerk bound. Deactivation preserves
 command and is not a controlled stop.
 
 `test_rolling_execution` covers these behaviors, stale publication/live commit
-fences, provider failure, exact takeover boundaries, coherent concurrent state
+fences, exact takeover boundaries, coherent concurrent state
 publication and allocation-free running/braking. It is a T0 package test, not a
 hardware or simulation acceptance result.
-
-## Optional budgeted queue source
-
-`queued_source_enabled=false` preserves the existing direct source and needs no
-additional artifact parameters. An opt-in artifact can enable the receiving ring,
-budgeted polynomial-window producer and ready ring. Both sources use the same
-public topics and admission semantics; this candidate changes `points` from a
-bounded to an unbounded sequence in the public interface repository.
-
-All counts and timing below must be supplied explicitly when enabled. They are
-resource budgets, not inferred hardware or motion limits.
-
-| Parameter | Meaning |
-| --- | --- |
-| `queued_source_async` | `true`: the permanent worker produces windows; `false`: `update` produces them with the same budget. |
-| `queued_source_capacity` | Requested windows per version; allocated in blocks of 8192 outside RT. |
-| `queued_source_high_water` | Maximum ready windows retained by one version. |
-| `queued_source_samples_per_cycle` | N: maximum all-axis windows published per producer cycle. |
-| `queued_source_work_units_per_cycle` | B: bounded operation credits for segment lookup, window publication and retirement; **not nanoseconds**. |
-| `queued_source_worker_period_us` | Worker polling period. The worker also handles admission in synchronous mode. |
-| `queued_source_ready_guard_ms` | Ready-horizon guard; at least the configured maximum controller period. |
-| `queued_source_input_point_capacity` | Total queued input trajectory points, not message count; at least 2. |
-
-The Advantech candidate sets the receiving point budget to **65536** and the
-ready-window capacity/high-water mark to **8192**. The receiving ring retains
-message ownership without another q/v payload copy and counts each message
-against the remaining point budget. At least two points per batch bound the
-preallocated descriptor ring to half that budget. Popping a batch releases its
-queue credits; the worker then owns that in-flight batch. Neither budget is a
-limit on the cumulative length of a replenished motion.
-
-A batch larger than the receiving point capacity cannot be enqueued and is
-rejected before preparation. A positive `buffer_capacity` can additionally cap
-the accepted source including its retained prefix; zero disables only that
-optional count check. Allocation, curve validity, the 600 ms configured source
-horizon, replacement deadlines and production throughput remain admission and
-execution constraints. An unbounded wire sequence does not remove these checks.
-`RollingJointControlState` does not advertise these resource budgets; senders
-must use the jointly deployed configuration.
-
-The callback enqueues a message and returns. The non-RT worker prepares the new
-source, fills enough windows to cover the current execution time plus the ready
-guard and maximum period, then rechecks both the absolute replacement deadline
-and the live `RollingBuffer` commit fence. Only a successful commit updates
-`last_sequence`/`last_result` to ACCEPTED. Producers must match that sequence;
-the previous ACCEPTED state does not acknowledge a queued request. A preparation,
-capacity, deadline or commit rejection leaves the accepted source running.
-
-Each ready entry covers at most 1 ms and never crosses an original cubic knot.
-It references the immutable original prepared polynomial coefficients. RT evaluates
-those coefficients at the actual requested timestamp, including non-grid replacement
-and final times; it does not linearly blend cached samples. Producer work has
-one owner: the worker in async mode, or RT in sync mode. Four version slots
-retain the active and latest accepted sources while a candidate is prepared.
-Retired storage is freed by non-RT only after RT and producer acknowledgements.
-Several updates before first playback still build on the latest accepted prefix.
-
-The source horizon and ready horizon are independent. The original source
-watermark and update timeout retain their Rolling semantics. A ready-horizon
-shortage in a non-final stream requests the same independent bounded
-`StopTrajectory` with BUFFER_END; a final source's ready shortage and a
-worker/source failure request INTERNAL, preserving the public stop-reason
-definitions. Braking does not need further queue
-entries. A fully prepared final source can run to its exact endpoint even when
-the remaining duration is shorter than the ready guard.
-
-Receiving-ring overflow discards unacknowledged pending input, reports the newest
-overflowing request as NOT_ACCEPTING (`queued_input_overflow`), and retains the
-previously accepted trajectory. Send a fresh sequence after observing the result.
-This avoids acknowledging a trajectory that was never committed. The permanent
-worker is created during configure; deactivate requests retirement without
-joining it. Cleanup, error, shutdown and destruction stop and join it outside RT.
-
-Epoch and receive-sequence freshness are checked before any capacity accounting or
-overflow cleanup. The receive sequence includes rejected requests but is separate
-from the worker's FIFO admission sequence, so an immediate size rejection cannot
-invalidate earlier queued input. Wrong-epoch and stale-sequence requests leave both
-the input ring and a prefilling candidate intact. Reactivation resets both sequence
-floors during non-RT lifecycle synchronization.
-
-The package tests exercise both scheduling modes, prefill acknowledgement,
-arbitrary-time final/replacement, multiple prestart windows, final/non-final
-transitions, deadline and live-fence rejection, ready starvation, bounded input
-overflow, lifecycle cleanup and allocation-free update/braking. The source tests
-also cover repeated version retirement with separate producer and RT owners.
-
-## Framework migration provenance
-
-The pure interpolation and pipeline libraries were taken from `d9c8f19d`;
-`RollingExecution` and the optional queue adapter were taken from `88676d28`,
-then integrated with fixed-15/lift travel and main's local jerk-limited stopping policy.
-This does not add the separate receiver ROS node, dynamics constraints or the
-Whole-trajectory controller from the other historical versions.
-
-Trajectory vectors are allocated, copied and reclaimed by the non-RT admission
-owner. RT only borrows immutable snapshot slots and ready polynomial windows;
-its retirement/discard budget depends on ready-ring capacity rather than source
-point count. Prefill and a fresh commit fence must succeed before ACCEPTED.
-The package tests cover dense input above 2000 points in all three source modes,
-point-count queue saturation/wrap, and the existing lift/braking regressions.

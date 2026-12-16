@@ -46,26 +46,7 @@ private:
   bool owns_{false};
 };
 
-class QueuedCycleEnd
-{
-public:
-  explicit QueuedCycleEnd(RollingQueuedSource * source) noexcept : source_(source) {}
-  ~QueuedCycleEnd() noexcept
-  {
-    if (source_) source_->endRtCycle();
-  }
-
-private:
-  RollingQueuedSource * source_;
-};
-
 }  // namespace
-
-RollingTrajectoryController::~RollingTrajectoryController()
-{
-  active_.store(false, std::memory_order_release);
-  stopQueuedWorker();
-}
 
 controller_interface::InterfaceConfiguration
 RollingTrajectoryController::command_interface_configuration() const
@@ -96,11 +77,6 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
   const rclcpp_lifecycle::State &)
 {
   active_.store(false, std::memory_order_release);
-  if (queued_worker_failed_.load(std::memory_order_acquire)) {
-    RCLCPP_ERROR(
-      get_node()->get_logger(), "Queued Rolling worker failed; cleanup/configure is required");
-    return controller_interface::CallbackReturn::ERROR;
-  }
   if (
     !configured_ || command_interfaces_.size() != kAxisCount ||
     state_interfaces_.size() != kAxisCount + 1U) {
@@ -133,8 +109,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
     RCLCPP_ERROR(get_node()->get_logger(), "Missing shared feedback-age state interface");
     return controller_interface::CallbackReturn::ERROR;
   }
-  std::unique_lock<std::mutex> lock(callback_mutex_, std::defer_lock);
-  if (!queued_source_) lock.lock();
+  std::lock_guard<std::mutex> lock(callback_mutex_);
   if (
     activation_epoch_ == std::numeric_limits<std::uint32_t>::max() ||
     !execution_.activate(held, actual_positions, runtime_configuration_.takeover_tolerances)) {
@@ -142,54 +117,32 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
     return controller_interface::CallbackReturn::ERROR;
   }
   ++activation_epoch_;
-  if (!queued_source_) {
-    buffer_.clear();
-    epoch_sequence_ = 0U;
-    last_sequence_ = 0U;
-    last_result_ = StateMessage::ACCEPTED;
-    previous_stop_reason_ = StateMessage::STOP_NONE;
-    session_origin_ns_ = 0;
-  }
+  buffer_.clear();
+  epoch_sequence_ = 0U;
+  last_sequence_ = 0U;
+  last_result_ = StateMessage::ACCEPTED;
+  previous_stop_reason_ = StateMessage::STOP_NONE;
+  session_origin_ns_ = 0;
   stop_requested_.store(false, std::memory_order_release);
   prime_start_ns_.store(0, std::memory_order_release);
   session_epoch_.store(execution_.sessionEpoch(), std::memory_order_release);
   session_publication_floor_.store(1U, std::memory_order_release);
-  if (!queued_source_) initial_handoff_gate_.clear(std::memory_order_release);
+  initial_handoff_gate_.clear(std::memory_order_release);
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     observed_positions_[axis].store(actual_positions[axis], std::memory_order_release);
   }
   observed_feedback_age_ms_.store(
     state_interfaces_[kAxisCount].get_value(), std::memory_order_release);
-  if (queued_source_) {
-    queued_source_->setRtSession(execution_.sessionEpoch());
-  }
   publishRtStateView();
-  if (!queued_source_) {
-    state_publisher_->on_activate();
-    rejection_publisher_->on_activate();
-  } else {
-    queued_lifecycle_epoch_.fetch_add(1U, std::memory_order_release);
-  }
+  state_publisher_->on_activate();
+  rejection_publisher_->on_activate();
   active_.store(true, std::memory_order_release);
-  queued_wake_.notify_one();
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
 controller_interface::CallbackReturn RollingTrajectoryController::on_deactivate(
   const rclcpp_lifecycle::State &)
 {
-  if (queued_source_) {
-    active_.store(false, std::memory_order_release);
-    execution_.deactivate();
-    stop_requested_.store(false, std::memory_order_release);
-    session_epoch_.store(execution_.sessionEpoch(), std::memory_order_release);
-    queued_source_->setRtSession(0U);
-    queued_source_->endRtCycle();
-    publishRtStateView();
-    queued_lifecycle_epoch_.fetch_add(1U, std::memory_order_release);
-    queued_wake_.notify_one();
-    return controller_interface::CallbackReturn::SUCCESS;
-  }
   {
     std::lock_guard<std::mutex> lock(callback_mutex_);
     active_.store(false, std::memory_order_release);
@@ -213,9 +166,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_deactivate(
 controller_interface::CallbackReturn RollingTrajectoryController::releaseLifecycleResources()
 {
   (void)on_deactivate(rclcpp_lifecycle::State{});
-  stopQueuedWorker();
   std::scoped_lock lock(callback_mutex_, state_publish_mutex_);
-  if (queued_source_) synchronizeQueuedLifecycle();
   if (state_publisher_ && state_publisher_->is_activated()) state_publisher_->on_deactivate();
   if (rejection_publisher_ && rejection_publisher_->is_activated())
     rejection_publisher_->on_deactivate();
@@ -269,18 +220,6 @@ controller_interface::return_type RollingTrajectoryController::update(
   if (!active_.load(std::memory_order_acquire)) {
     return controller_interface::return_type::OK;
   }
-  QueuedCycleEnd queued_cycle(queued_source_.get());
-  if (
-    queued_source_ && queued_ready_epoch_.load(std::memory_order_acquire) !=
-                        queued_lifecycle_epoch_.load(std::memory_order_acquire)) {
-    return writeRtDesired() ? controller_interface::return_type::OK
-                            : controller_interface::return_type::ERROR;
-  }
-  if (queued_source_ && !runtime_configuration_.queued_source_async) {
-    (void)queued_source_->step(
-      {runtime_configuration_.queued_source_samples_per_cycle,
-       runtime_configuration_.queued_source_work_units_per_cycle});
-  }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     observed_positions_[axis].store(state_interfaces_[axis].get_value(), std::memory_order_release);
   }
@@ -331,9 +270,6 @@ bool RollingTrajectoryController::resetRtEpoch(std::uint64_t epoch) noexcept
         epoch, session_publication_floor_.load(std::memory_order_acquire),
         prime_start_ns_.load(std::memory_order_acquire))) {
     return false;
-  }
-  if (queued_source_) {
-    queued_source_->setRtSession(epoch);
   }
   return true;
 }
