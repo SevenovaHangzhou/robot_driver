@@ -96,13 +96,13 @@ void ChassisTrajectoryExecutor::begin_stop(
     fault(ChassisTrajectoryReason::invariant);
     return;
   }
-  coordinated::StopResult result{};
   if (has_active_) {
-    result = coordinated::begin_trajectory_stop(owned_[active_slot_], view_.phase_s, limits_);
-    if (!result.stop) {
+    const auto result = coordinated::begin_path_stop(owned_[active_slot_], view_.phase_s, limits_);
+    if (!result) {
       fault(ChassisTrajectoryReason::stop_reserve);
       return;
     }
+    stop_ = *result;
   }
   ++view_.progress.epoch;
   if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
@@ -116,7 +116,6 @@ void ChassisTrajectoryExecutor::begin_stop(
     hold();
     return;
   }
-  stop_ = *result.stop;
   stop_start_steady_ns_ = steady_now_ns;
   view_.stop_duration_s = stop_.duration_s;
   view_.progress.state = ChassisTrajectoryState::stopping;
@@ -200,8 +199,7 @@ bool ChassisTrajectoryExecutor::read_progress(ChassisTrajectoryProgress & progre
 coordinated::Phase ChassisTrajectoryExecutor::phase() const noexcept
 {
   if (view_.progress.state == ChassisTrajectoryState::stopping) {
-    const auto value = coordinated::evaluate_stop(stop_, view_.stop_elapsed_s);
-    if (value) {return *value;}
+    return braking_phase_;
   }
   return {view_.phase_s, view_.progress.state == ChassisTrajectoryState::track ? 1.0 : 0.0, 0.0, 0.0};
 }
@@ -243,10 +241,27 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   if (!clock_valid && view_.progress.has_pending) {
     begin_stop(ChassisTrajectoryReason::clock, steady_now_ns);
   }
-  if (view_.progress.has_pending && ros_now_ns >= view_.pending_start_ros_ns &&
+  const bool due = view_.progress.has_pending && ros_now_ns >= view_.pending_start_ros_ns &&
     (view_.progress.state == ChassisTrajectoryState::track ||
-    view_.progress.state == ChassisTrajectoryState::holding))
-  {
+    view_.progress.state == ChassisTrajectoryState::holding);
+  bool checked_handoff = false;
+  if (due && has_active_) {
+    // Admission checked the scheduled seam. A late tick must prove the actual
+    // handoff phase before giving up the old image and its remaining geometry.
+    const auto & candidate = owned_[pending_slot_];
+    const double offset = static_cast<double>(ros_now_ns - view_.pending_start_ros_ns) * 1e-9;
+    const double preview = std::min(candidate.track_end_s, offset + handoff_margin_s_);
+    checked_handoff = offset < candidate.track_end_s &&
+      coordinated::begin_path_stop(candidate, offset, limits_) &&
+      coordinated::begin_path_stop(candidate, preview, limits_);
+    if (!checked_handoff) {
+      view_.candidate_rejection = ChassisTrajectoryReason::stop_reserve;
+      view_.progress.has_pending = false;
+      view_.pending_sequence = 0U;
+      view_.pending_start_ros_ns = 0;
+    }
+  }
+  if (due && view_.progress.has_pending) {
     std::swap(active_slot_, pending_slot_);
     has_active_ = true;
     view_.active_epoch = view_.progress.epoch;
@@ -264,7 +279,8 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   if (view_.progress.state == ChassisTrajectoryState::track) {
     view_.phase_s = static_cast<double>(ros_now_ns - view_.active_start_ros_ns) * 1e-9;
     const auto & active = owned_[active_slot_];
-    if (view_.phase_s + handoff_margin_s_ >= active.track_end_s) {
+    const double preview = view_.phase_s + handoff_margin_s_;
+    if (preview >= active.track_end_s) {
       begin_stop(ChassisTrajectoryReason::track_end, steady_now_ns);
     } else if (!coordinated::sample_trajectory(active, coordinated::Phase{view_.phase_s},
       view_.reference))
@@ -280,21 +296,25 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
         !within_output_limits(view_.reference, active.segments[index].geometry, limits_))
       {
         begin_stop(ChassisTrajectoryReason::envelope_mismatch, steady_now_ns);
+      } else if (!checked_handoff && (!coordinated::begin_path_stop(active, view_.phase_s, limits_) ||
+        !coordinated::begin_path_stop(active, preview, limits_)))
+      {
+        begin_stop(ChassisTrajectoryReason::stop_reserve, steady_now_ns);
       }
     }
   }
   if (view_.progress.state == ChassisTrajectoryState::stopping) {
     view_.stop_elapsed_s = static_cast<double>(steady_now_ns - stop_start_steady_ns_) * 1e-9;
-    if (!coordinated::sample_trajectory_stop(owned_[active_slot_], stop_,
-      std::min(view_.stop_elapsed_s, stop_.duration_s), view_.reference))
+    if (!coordinated::sample_path_stop(owned_[active_slot_], stop_, view_.stop_elapsed_s,
+      limits_, view_.reference, braking_phase_))
     {
       fault(ChassisTrajectoryReason::sample_invalid);
     } else if (!within_output_limits(
         view_.reference, owned_[active_slot_].segments[0].geometry, limits_))
     {
-      // TRACK derivative bounds do not apply to the shared braking phase.
       fault(ChassisTrajectoryReason::envelope_mismatch);
     } else {
+      view_.phase_s = braking_phase_.position_s;
       view_.reference_valid = true;
       if (view_.stop_elapsed_s >= stop_.duration_s) {hold();}
     }
