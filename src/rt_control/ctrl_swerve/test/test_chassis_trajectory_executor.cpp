@@ -411,6 +411,32 @@ TEST_F(ExecutorTest, UnhealthyFeedbackInterruptsEnvelopeStop)
   EXPECT_FALSE(view.reference_valid);
 }
 
+TEST_F(ExecutorTest, RejectsUnstoppableLateHandoffAndRetainsOldGeometry)
+{
+  activate();
+  auto short_path = trajectory();
+  short_path.track_end_s = .01;
+  send(1U, 10U, 20U, 8'000'000, short_path);
+  ASSERT_TRUE(step(3'000'000).progress.has_pending);
+  const auto & state = step(20'000'000);
+  EXPECT_EQ(state.candidate_rejection, ChassisTrajectoryReason::stop_reserve);
+  EXPECT_FALSE(state.progress.has_pending);
+  EXPECT_EQ(state.progress.active_sequence, 10U);
+  EXPECT_EQ(state.progress.state, ChassisTrajectoryState::track);
+}
+
+TEST_F(ExecutorTest, PreviewStartsBrakingBeforeRunningOutOfGeometry)
+{
+  original.track_end_s = original.duration_s;
+  activate();
+  const double half = std::sqrt(.2 / test_limits().braking_jerk);
+  const auto now = 2'000'000 + static_cast<std::int64_t>((original.duration_s - half - .001) * 1e9);
+  const auto & start = step(now);
+  ASSERT_EQ(start.progress.state, ChassisTrajectoryState::stopping);
+  EXPECT_EQ(start.stop_reason, ChassisTrajectoryReason::stop_reserve);
+  EXPECT_EQ(step(now + 400'000'000).progress.state, ChassisTrajectoryState::holding);
+}
+
 TEST_F(ExecutorTest, StepDoesNotAllocateIncludingMaximumCandidateCopyAndStop)
 {
   send(1U, 0U, 10U, 2'000'000, original);

@@ -46,6 +46,24 @@ protected:
   }
 };
 
+TEST(ControlConfiguration, SignedWheelJerkCoversBothTrackingAndScalarBraking)
+{
+  CoreConfig config{};
+  config.locations = {{{.3, .3}, {.3, -.3}, {-.3, .3}, {-.3, -.3}}};
+  config.max_linear_acceleration = .5;
+  config.max_angular_acceleration = 1.;
+  config.setpoint.maximum_steering_slew_radps = 1.1;
+  config.max_wheel_jerk = 8.;
+  config.max_body_jerk = 1.;
+  config.max_braking_jerk = 6.;
+  EXPECT_TRUE(wheel_jerk_capability_sufficient(config));
+  config.max_wheel_jerk = 5.;
+  EXPECT_FALSE(wheel_jerk_capability_sufficient(config));
+  config.max_wheel_jerk = 8.;
+  config.max_body_jerk = 6.;
+  EXPECT_FALSE(wheel_jerk_capability_sufficient(config));
+}
+
 TEST(ControlConfiguration, UnspecifiedGeometryCannotActivate)
 {
   EXPECT_THROW(ControlCore{CoreConfig{}}, std::invalid_argument);

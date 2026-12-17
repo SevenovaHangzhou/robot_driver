@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "ctrl_swerve/chassis_trajectory_image.hpp"
+#include "ctrl_swerve/path_stop.hpp"
 #include "infra_triple_buffer/triple_buffer.hpp"
 
 namespace ctrl_swerve
@@ -91,7 +92,8 @@ private:
   std::int64_t previous_ros_ns_{0};
   std::int64_t previous_steady_ns_{0};
   std::int64_t stop_start_steady_ns_{0};
-  coordinated::PhaseStop stop_{};
+  coordinated::PathStop stop_{};
+  coordinated::Phase braking_phase_{};
   ChassisTrajectoryStateView view_{};
   std::atomic<std::uint64_t> stop_request_{0U};
   std::atomic<std::uint64_t> progress_revision_{0U};

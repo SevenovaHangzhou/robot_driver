@@ -18,7 +18,7 @@ option(SWERVE_ENABLE_COVERAGE "Instrument swerve targets for GCC coverage" OFF)
 add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
   src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
-  src/coordinated_reference.cpp src/coordinated_stop.cpp
+  src/coordinated_reference.cpp src/coordinated_stop.cpp src/path_stop.cpp
   src/coordinated_trajectory.cpp src/twist_governor.cpp src/chassis_trajectory_executor.cpp
   src/chassis_trajectory_admission.cpp)
 target_link_libraries(swerve_math PUBLIC ruckig::ruckig infra_triple_buffer::infra_triple_buffer)

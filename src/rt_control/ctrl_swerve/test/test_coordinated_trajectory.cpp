@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ctrl_swerve/coordinated_trajectory.hpp"
+#include "ctrl_swerve/path_stop.hpp"
 #include "ctrl_swerve/twist_governor.hpp"
 
 namespace ctrl_swerve::coordinated
@@ -326,6 +327,124 @@ TEST(CoordinatedTrajectory, StopsAcrossSeamWithOnePhaseAndTrueTerminalRest)
   EXPECT_EQ(begin_trajectory_stop(trajectory, trajectory.track_end_s, limits()).status, StopStatus::ready);
   EXPECT_EQ(begin_trajectory_stop(trajectory, trajectory.duration_s, limits()).status,
     StopStatus::outside_stop_domain);
+}
+
+Limits path_limits()
+{
+  auto cap = limits();
+  cap.linear_deceleration = 1.5;
+  cap.braking_jerk = 6.;
+  cap.equivalent_jerk = 1.;
+  cap.linear_acceleration = cap.angular_acceleration = 1.;
+  return cap;
+}
+
+TEST(PathStop, StraightRampDoesNotChaseTheNextTarget)
+{
+  const auto cap = path_limits();
+  TrajectoryRequest request{};
+  request.count = 1;
+  auto & segment = request.segments[0];
+  segment.duration_s = 3.;
+  segment.velocity_coefficients[0] = {.2, 1.5};
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  const auto stop = begin_path_stop(path, 0., cap);
+  ASSERT_TRUE(stop);
+  Sample sample{};
+  Phase phase{};
+  const double peak_time = .5 / cap.braking_jerk;
+  ASSERT_TRUE(sample_path_stop(path, *stop, peak_time, cap, sample, phase));
+  EXPECT_NEAR(sample.velocity[0], .2 + .5 * .5 / (2 * cap.braking_jerk), 1e-12);
+  double previous = sample.velocity[0];
+  for (double t = peak_time; t < stop->duration_s; t += .001) {
+    ASSERT_TRUE(sample_path_stop(path, *stop, t, cap, sample, phase));
+    EXPECT_LE(sample.velocity[0], previous + 1e-12);
+    previous = sample.velocity[0];
+  }
+  ASSERT_TRUE(sample_path_stop(path, *stop, stop->duration_s + .1, cap, sample, phase));
+  EXPECT_EQ(sample.velocity, BodyVector{});
+  EXPECT_EQ(sample.acceleration, BodyVector{});
+  EXPECT_LT(phase.position_s, stop->duration_s / 2);
+  EXPECT_FALSE(begin_path_stop(path, 2.999, cap));
+}
+
+TEST(PathStop, ConstantSpeedAndSpinUseEquivalentDeceleration)
+{
+  const auto cap = path_limits();
+  for (const bool spin : {false, true}) {
+    TrajectoryRequest request{};
+    request.count = 1;
+    auto & segment = request.segments[0];
+    segment.duration_s = 4.;
+    segment.velocity_coefficients[spin ? 2 : 0][0] = spin ? 1.48 : .74;
+    seed_moving(segment);
+    Trajectory path{};
+    ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+    const auto stop = begin_path_stop(path, 1., cap);
+    ASSERT_TRUE(stop);
+    EXPECT_NEAR(stop->duration_s, .74 / 1.5 + 1.5 / 6., 1e-12);
+    EXPECT_NEAR(stop->end_phase_s, 1. + stop->duration_s / 2, 1e-12);
+    Sample sample{};
+    Phase phase{};
+    ASSERT_TRUE(sample_path_stop(path, *stop, .3, cap, sample, phase));
+    EXPECT_NEAR(sample.acceleration[spin ? 2 : 0], spin ? -3. : -1.5, 1e-12);
+    EXPECT_FALSE(sample_path_stop(path, *stop, -1., cap, sample, phase));
+  }
+}
+
+TEST(PathStop, CurveRetainsGeometryAndDerivativesAcrossSeam)
+{
+  const auto cap = path_limits();
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), curved_request(), cap, path), BuildStatus::ready);
+  const auto stop = begin_path_stop(path, .95, cap);
+  ASSERT_TRUE(stop);
+  ASSERT_GT(stop->end_phase_s, 1.);
+  Sample track{}, sample{};
+  Phase phase{};
+  ASSERT_TRUE(sample_trajectory(path, {.95}, track));
+  ASSERT_TRUE(sample_path_stop(path, *stop, 0., cap, sample, phase));
+  EXPECT_EQ(sample.velocity, track.velocity);
+  EXPECT_EQ(sample.acceleration, track.acceleration);
+  EXPECT_EQ(sample.steering_acceleration, track.steering_acceleration);
+  EXPECT_LT(std::abs(stop->ramps[0].jerk), cap.braking_jerk);
+  double previous = .95;
+  for (int k = 0; k <= 1000; ++k) {
+    ASSERT_TRUE(sample_path_stop(path, *stop, k * stop->duration_s / 1000, cap, sample, phase));
+    EXPECT_GE(phase.position_s, previous);
+    previous = phase.position_s;
+    ASSERT_TRUE(sample_trajectory(path, {phase.position_s}, track));
+    EXPECT_EQ(sample.steering_angle, track.steering_angle);
+    expect_coherent_and_bounded(sample);
+  }
+  EXPECT_DOUBLE_EQ(phase.position_s, stop->end_phase_s);
+  EXPECT_EQ(sample.velocity, BodyVector{});
+}
+
+TEST(PathStop, InPlaceSteeringNeverEntersMotion)
+{
+  auto cap = path_limits();
+  TransitionPlan plan{};
+  ASSERT_EQ(plan_from_rest(geometry(), cap, {}, {0., .25, 0.}, {}, plan), TransitionStatus::ready);
+  TrajectoryRequest request{};
+  ASSERT_TRUE(export_request(geometry(), cap, plan, 1., request));
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  ASSERT_TRUE(plan.has_steer);
+  for (double s : {0., plan.steer.total_s / 2, plan.steer.total_s - .001}) {
+    const auto stop = begin_path_stop(path, s, cap);
+    ASSERT_TRUE(stop);
+    EXPECT_LE(stop->end_phase_s, plan.steer.total_s + 1e-12);
+    for (unsigned k = 0; k <= 201; ++k) {
+      Sample sample{};
+      Phase phase{};
+      ASSERT_TRUE(sample_path_stop(path, *stop, stop->duration_s * k / 200, cap, sample, phase));
+      EXPECT_EQ(sample.velocity, BodyVector{});
+      for (const double w : sample.wheel_speed) {EXPECT_EQ(w, 0.);}
+      if (k > 200) {for (const double rate : sample.steering_rate) {EXPECT_EQ(rate, 0.);}}
+    }
+  }
 }
 
 TEST(CoordinatedTrajectory, SupportsConstantIcrAndSignedReversalWithoutAngleFlips)

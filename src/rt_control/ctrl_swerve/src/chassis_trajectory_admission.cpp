@@ -242,11 +242,12 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
   if (state_.progress.state == ChassisTrajectoryState::holding && !context.measured_stopped) {
     return result(AdmissionReason::not_stopped);
   }
-  checked = check_bounds(request);
-  if (checked.reason != AdmissionReason::accepted) {return checked;}
   const auto built = coordinated::admit_trajectory_with_bounds(config_.geometry, request.trajectory,
     request.bounds, config_.limits, candidate_);
   if (built != coordinated::BuildStatus::ready) {
+    // Reconstruct field-level diagnostics only for a rejected request.
+    checked = check_bounds(request);
+    if (checked.reason != AdmissionReason::accepted) {return checked;}
     if (built == coordinated::BuildStatus::outside_stop_domain) {return result(AdmissionReason::stop_reserve);}
     if (built == coordinated::BuildStatus::needs_reorientation) {
       // A mismatched declared segment-start derivative can be rejected before
@@ -285,6 +286,10 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
   }
   checked = continuity(request);
   if (checked.reason != AdmissionReason::accepted) {return checked;}
+  const double preview = std::min(candidate_.track_end_s, config_.handoff_margin_s);
+  if (!coordinated::begin_path_stop(candidate_, 0., config_.limits) ||
+    !coordinated::begin_path_stop(candidate_, preview, config_.limits))
+  {return result(AdmissionReason::stop_reserve);}
   return commit(request);
 }
 
