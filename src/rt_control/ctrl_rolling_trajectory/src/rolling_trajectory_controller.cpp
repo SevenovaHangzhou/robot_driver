@@ -132,6 +132,8 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
   rt_desired_ = JointPoint{};
   rt_desired_.positions = source_commands;
   rt_desired_.velocities.fill(0.0);
+  rt_correction_.fill(0.0);
+  rt_correction_frozen_.store(false, std::memory_order_release);
   rt_stop_trajectory_ = StopTrajectory{};
   if (!rt_stop_trajectory_.configure(envelope_, stop_envelope_)) {
     RCLCPP_ERROR(get_node()->get_logger(), "Failed to reset rolling stop trajectory");
@@ -355,6 +357,8 @@ bool RollingTrajectoryController::resetRtEpoch(std::uint64_t epoch) noexcept
   rt_active_trajectory_ = nullptr;
   rt_sampling_cursor_.reset();
   rt_desired_ = hold;
+  rt_correction_.fill(0.0);
+  rt_correction_frozen_.store(false, std::memory_order_release);
   rt_stop_trajectory_ = stop_trajectory;
   rt_publication_floor_ = publication_floor;
   rt_consumed_publication_sequence_ = publication_floor - 1U;
@@ -448,9 +452,14 @@ bool RollingTrajectoryController::beginRtStop(StopReason reason) noexcept
   (void)stop_reason_.compare_exchange_strong(
     expected_reason, static_cast<std::uint8_t>(reason), std::memory_order_acq_rel,
     std::memory_order_acquire);
-  if (!rt_stop_trajectory_.begin(rt_desired_)) {
+  JointPoint stop_start = rt_desired_;
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    stop_start.positions[axis] += rt_correction_[axis];
+  }
+  if (!rt_stop_trajectory_.begin(stop_start)) {
     return false;
   }
+  rt_correction_frozen_.store(true, std::memory_order_release);
   rt_stop_elapsed_ns_ = 0U;
   stop_requested_.store(false, std::memory_order_release);
 
@@ -463,6 +472,7 @@ bool RollingTrajectoryController::beginRtStop(StopReason reason) noexcept
     rt_session_state_.store(
       static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
   } else {
+    rt_desired_ = stop_start;
     rt_session_state_.store(
       static_cast<std::uint8_t>(SessionState::kStopping), std::memory_order_release);
   }
@@ -548,14 +558,34 @@ bool RollingTrajectoryController::updateRtReplaceableBoundary() noexcept
 
 bool RollingTrajectoryController::writeRtDesired() noexcept
 {
-  if (!desiredIsValid(rt_desired_)) {
+  JointPoint command = rt_desired_;
+  if (!rt_correction_frozen_.load(std::memory_order_acquire)) {
+    for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+      command.positions[axis] += rt_correction_[axis];
+    }
+  }
+  if (!desiredIsValid(command)) {
     return false;
   }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    command_interfaces_[axis].set_value(rt_desired_.positions[axis]);
-    desired_positions_[axis].store(rt_desired_.positions[axis], std::memory_order_release);
+    command_interfaces_[axis].set_value(command.positions[axis]);
+    desired_positions_[axis].store(command.positions[axis], std::memory_order_release);
   }
   return true;
+}
+
+void RollingTrajectoryController::setJointCorrection(
+  const std::array<double, kAxisCount> & correction) noexcept
+{
+  if (rt_correction_frozen_.load(std::memory_order_acquire)) {
+    return;
+  }
+  for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    if (!std::isfinite(correction[axis])) {
+      return;
+    }
+  }
+  rt_correction_ = correction;
 }
 
 void RollingTrajectoryController::publishRtStateView() noexcept
@@ -607,7 +637,7 @@ bool RollingTrajectoryController::positionGuardAllows(const JointPoint & candida
   std::array<StopAxis, kAxisCount> axes{};
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     axes[axis] = StopAxis{
-      candidate.positions[axis],
+      candidate.positions[axis] + rt_correction_[axis],
       candidate.velocities[axis],
       candidate.accelerations[axis],
       runtime_configuration_.stop_deceleration[axis],
@@ -619,13 +649,13 @@ bool RollingTrajectoryController::positionGuardAllows(const JointPoint & candida
     return false;
   }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
+    const double total_position = candidate.positions[axis] + rt_correction_[axis];
     double position = 0.0;
     double velocity = 0.0;
     double acceleration = 0.0;
     if (!ctrl_rolling_trajectory::sample(
-          profiles[axis], candidate.positions[axis], candidate.velocities[axis],
-          candidate.accelerations[axis], profiles[axis].duration(), position, velocity,
-          acceleration)) {
+          profiles[axis], total_position, candidate.velocities[axis], candidate.accelerations[axis],
+          profiles[axis].duration(), position, velocity, acceleration)) {
       return false;
     }
     const AxisEnvelope & limits = envelope_.axes[axis];
