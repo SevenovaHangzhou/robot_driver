@@ -1,4 +1,5 @@
 #include "ctrl_swerve/coordinated_trajectory.hpp"
+#include "ctrl_swerve/path_stop.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -169,7 +170,15 @@ BuildStatus check_reference_bounds(
     }
   }
   if (!track_admitted(bounds, limits)) {return BuildStatus::dynamic_limit;}
-  if (!conservative_stop_duration(bounds, limits)) {return BuildStatus::outside_stop_domain;}
+  // TRACK derivatives at the handoff must fit the brake limits. The steering
+  // phase law also needs jerk headroom when a module is already turning.
+  if (!track_admitted(bounds, braking_limits(limits))) {return BuildStatus::outside_stop_domain;}
+  for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
+    const auto & d = bounds.modules[i].steering_derivatives;
+    if ((d[0] > 0 || d[1] > 0) && d[2] >= limits.modules[i].steering_braking_jerk) {
+      return BuildStatus::outside_stop_domain;
+    }
+  }
   return BuildStatus::ready;
 }
 
@@ -224,10 +233,14 @@ BuildStatus admit_trajectory_impl(
   if (!assemble_trajectory(segments.data(), request.count, request.track_end_s, result)) {
     return BuildStatus::invalid_input;
   }
-  const auto stopping = conservative_stop_duration(result.envelope, limits);
-  if (!stopping || static_cast<long double>(*stopping) / 2.0L >
-    static_cast<long double>(result.duration_s) - result.track_end_s)
-  {
+  // The last TRACK state must be able to stop on the transmitted geometry.
+  // The executor also checks the actual handoff and rolling preview phases.
+  // A zero-length TRACK interval with a zero-speed seed is also used to prepare
+  // geometry before launch. Executable REPLACE independently checks the initial jet.
+  ReferenceJet seed{};
+  const bool rest_geometry = result.track_end_s == 0 && evaluate_trajectory(result, 0., seed) &&
+    seed.velocity == BodyVector{};
+  if (!rest_geometry && !begin_path_stop(result, result.track_end_s, limits)) {
     return BuildStatus::outside_stop_domain;
   }
   output = result;

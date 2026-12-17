@@ -830,7 +830,8 @@ bool sample_plan(const TransitionPlan & plan, double elapsed_s, Sample & output)
 }
 
 bool export_request(const Geometry & geometry, const Limits & limits,
-  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output) noexcept
+  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output,
+  Trajectory * admitted) noexcept
 {
   if (plan.has_stop || !plan.has_motion || plan.motion.count == 0U ||
     !std::isfinite(cruise_s) || cruise_s < 0.0)
@@ -865,25 +866,11 @@ bool export_request(const Geometry & geometry, const Limits & limits,
   track_end += plan.motion.track_end_s + cruise_s;
   request.track_end_s = track_end;
   request.segments[request.count - 1U].duration_s += cruise_s;
-  // The driver admits against the whole request's envelope, steering included, so the hold
-  // must cover that stop law, not just the motion's own.
-  Segments admitted{};
-  for (std::size_t k = 0; k < request.count; ++k) {
-    if (admit_polynomial_reference(geometry, request.segments[k], limits, admitted[k]) !=
-      BuildStatus::ready)
-    {
-      return false;
-    }
-  }
-  Trajectory whole;
-  if (!assemble_trajectory(admitted.data(), request.count, track_end, whole)) {return false;}
-  const auto stopping = conservative_stop_duration(whole.envelope, limits);
-  if (!stopping || !std::isfinite(*stopping)) {return false;}
-  auto & hold = request.segments[request.count - 1U];
-  const double reserve = whole.duration_s - track_end;
-  if (*stopping * 0.5 > reserve) {
-    hold.duration_s += std::nextafter(*stopping * 0.5 - reserve, 1.0e300) * (1.0 + 1e-9);
-  }
+  // The motion already carries a terminal hold. Verify it with the same path
+  // stop as the receiver, without padding it for the earlier steering prefix.
+  Trajectory scratch;
+  if (admit_trajectory(geometry, request, limits, admitted ? *admitted : scratch) !=
+    BuildStatus::ready) {return false;}
   output = request;
   return true;
 }

@@ -369,6 +369,119 @@ TEST(PathStop, StraightRampDoesNotChaseTheNextTarget)
   EXPECT_FALSE(begin_path_stop(path, 2.999, cap));
 }
 
+TEST(PathStop, ReserveUsesTheActualDeadlineInsteadOfTheLargestEarlierSpeed)
+{
+  const auto cap = path_limits();
+  TrajectoryRequest request{};
+  request.count = 2;
+  auto & ramp = request.segments[0];
+  ramp.duration_s = 2.;
+  ramp.velocity_coefficients[0] = {.8, -1.4, .7};
+  request.segments[1].duration_s = .3;
+  request.segments[1].velocity_coefficients[0][0] = .1;
+  request.track_end_s = 2.1;
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  const auto old = conservative_stop_duration(path.envelope, cap);
+  ASSERT_TRUE(old);
+  EXPECT_GT(*old / 2, path.duration_s - path.track_end_s);
+  ASSERT_TRUE(begin_path_stop(path, path.track_end_s, cap));
+  std::array<ReferenceBounds, kMaximumTrajectorySegments> bounds{};
+  for (unsigned i = 0; i < request.count; ++i) {bounds[i] = path.segments[i].envelope;}
+  ASSERT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, cap, path), BuildStatus::ready);
+  request.track_end_s = 2.29;
+  EXPECT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, cap, path),
+    BuildStatus::outside_stop_domain);
+  EXPECT_DOUBLE_EQ(path.track_end_s, 2.1);
+}
+
+TEST(PathStop, ShortSteeringWindowBrakesInsideTheAvailableAngle)
+{
+  const auto cap = path_limits();
+  TrajectoryRequest request{};
+  request.count = 1;
+  request.track_end_s = .04;
+  auto & s = request.segments[0];
+  s.kind = PolynomialSegment::Kind::steer;
+  s.duration_s = .5;
+  s.steering_coefficients[0] = {0., .05, .125};
+  s.steering_rate[0] = .1;
+  s.steering_acceleration[0] = 1.;
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  const auto stop = begin_path_stop(path, request.track_end_s, cap);
+  ASSERT_TRUE(stop);
+  EXPECT_LE(stop->end_phase_s, s.duration_s);
+  Sample output{};
+  Phase phase{};
+  for (int tick = 0; tick <= 1000; ++tick) {
+    ASSERT_TRUE(sample_path_stop(path, *stop, tick * .001, cap, output, phase));
+    EXPECT_EQ(output.velocity, BodyVector{});
+    EXPECT_LE(std::abs(output.steering_jerk[0]), cap.modules[0].steering_braking_jerk);
+  }
+  EXPECT_DOUBLE_EQ(output.steering_rate[0], 0.);
+  EXPECT_DOUBLE_EQ(output.steering_acceleration[0], 0.);
+  EXPECT_FALSE(begin_path_stop(path, .499, cap));
+}
+
+TEST(PathStop, ATrackAngularBoundAtTheLimitDoesNotExhaustScalarBraking)
+{
+  const auto cap = path_limits();
+  TrajectoryRequest request{};
+  request.count = 1;
+  request.track_end_s = .1;
+  auto & s = request.segments[0];
+  s.duration_s = 1.;
+  s.velocity_coefficients[2][0] = .6;
+  seed_moving(s);
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  std::array<ReferenceBounds, kMaximumTrajectorySegments> bounds{};
+  bounds[0] = path.segments[0].envelope;
+  bounds[0].angular[1] = cap.angular_acceleration;
+  EXPECT_FALSE(conservative_stop_duration(bounds[0], cap));
+  EXPECT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, cap, path), BuildStatus::ready);
+  bounds[0].angular[1] += .01;
+  EXPECT_EQ(admit_trajectory_with_bounds(geometry(), request, bounds, cap, path), BuildStatus::dynamic_limit);
+}
+
+TEST(PathStop, TurnWithOneWheelCrossingZeroCanBrakeWithoutChangingBranch)
+{
+  auto cap = path_limits();
+  for (auto & m : cap.modules) {
+    m.steering_speed = 1.05;
+    m.steering_braking_jerk = 15.7;
+    m.steering_braking_acceleration = 4.71;
+  }
+  TrajectoryRequest request{};
+  request.count = 1;
+  request.track_end_s = .02;
+  auto & s = request.segments[0];
+  s.duration_s = .8;
+  // Front axle has no transverse speed. The inside drive passes through zero
+  // while the rear modules are steering. All coefficients are synthetic.
+  s.velocity_coefficients[0] = {.13, -.19, .065};
+  s.velocity_coefficients[2][0] = .4;
+  s.velocity_coefficients[1][0] = -geometry().locations[0].x * s.velocity_coefficients[2][0];
+  seed_moving(s);
+  Trajectory path{};
+  ASSERT_EQ(admit_trajectory(geometry(), request, cap, path), BuildStatus::ready);
+  auto stop = begin_path_stop(path, 0., cap);
+  ASSERT_TRUE(stop);
+  bool reversed = false;
+  Sample sample{};
+  Phase phase{};
+  for (int tick = 0; tick <= 1000; ++tick) {
+    ASSERT_TRUE(sample_path_stop(path, *stop, stop->duration_s * tick / 1000., cap, sample, phase));
+    EXPECT_DOUBLE_EQ(sample.steering_angle[0], 0.);
+    reversed |= sample.wheel_speed[0] < 0.;
+    EXPECT_LE(std::abs(sample.steering_rate[2]), cap.modules[2].steering_speed);
+    EXPECT_LE(std::abs(sample.steering_jerk[2]), cap.modules[2].steering_braking_jerk);
+  }
+  EXPECT_TRUE(reversed);
+  EXPECT_EQ(sample.velocity, BodyVector{});
+}
+
 TEST(PathStop, ConstantSpeedAndSpinUseEquivalentDeceleration)
 {
   const auto cap = path_limits();

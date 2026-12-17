@@ -147,11 +147,12 @@ struct PlanStop
 // The plan as REPLACE geometry for the typed trajectory interface: STEER segments for the
 // synchronized steering, then the motion chain. The target twist is held and tracked for
 // cruise_s after the time to target (track_end_s = time to target + cruise_s), and the hold
-// continues to cover the stop law of the whole request. A plan that starts with a stop cannot
+// continues to cover braking from the TRACK deadline. A plan that starts with a stop cannot
 // be sent (send STOP, then REPLACE from HOLDING); neither can a pure rest plan. Sampling the
 // admitted request reproduces sample_plan up to rounding.
 [[nodiscard]] bool export_request(const Geometry & geometry, const Limits & limits,
-  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output) noexcept;
+  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output,
+  Trajectory * admitted = nullptr) noexcept;
 }  // namespace ctrl_swerve::coordinated
 
 #endif  // CTRL_SWERVE__TWIST_GOVERNOR_HPP_
