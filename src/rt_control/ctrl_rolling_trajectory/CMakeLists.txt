@@ -138,6 +138,19 @@ if(BUILD_TESTING)
   target_include_directories(test_rolling_execution PRIVATE include)
   target_link_libraries(test_rolling_execution rolling_trajectory_core)
 
+  # Offline only: no plugin registration, installed headers or hardware interfaces.
+  ament_add_gtest(test_servo_execution test/test_servo_execution.cpp src/servo_execution.cpp test/servo_allocations.cpp)
+  target_compile_features(test_servo_execution PRIVATE cxx_std_17)
+  target_include_directories(test_servo_execution PRIVATE src)
+  target_link_libraries(test_servo_execution rolling_trajectory_core)
+
+  ament_add_gtest(test_motion_controller
+    test/test_motion_controller.cpp test/test_servo_groups.cpp test/servo_allocations.cpp
+    src/motion_controller.cpp src/servo_execution.cpp)
+  target_compile_features(test_motion_controller PRIVATE cxx_std_17)
+  target_include_directories(test_motion_controller PRIVATE src)
+  target_link_libraries(test_motion_controller rolling_trajectory_core)
+
   ament_add_gtest(test_controller_lifecycle
     test/test_controller_lifecycle.cpp
   )
