@@ -81,6 +81,18 @@ protected:
   }
 };
 
+TEST_F(AdmissionTest, ZeroLengthTrackCannotPublishAnUnstoppableLaunch)
+{
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  auto & segment = request.trajectory.segments[0];
+  segment.duration_s = 1.;
+  segment.velocity_coefficients[0][1] = .1;
+  bounds(request);
+  EXPECT_EQ(admission.replace(request, context).reason, AdmissionReason::stop_reserve);
+  EXPECT_FALSE(executor.step(1, 1, true, true).progress.has_pending);
+}
+
 TEST_F(AdmissionTest, RejectsLateLeadVersionAndUnstoppedHolding)
 {
   auto message=request;

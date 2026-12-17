@@ -158,7 +158,7 @@ double remaining_speed(const PathStop & stop, double distance, double peak) noex
 
 // The time derivative of the reference jerk is quadratic. Bound its Taylor
 // expansion about the midpoint without running interval admission on the RT path.
-double local_jerk(const Reference & ref, const ReferenceJet & jet, double mid, double h) noexcept
+double jerk_variation(const Reference & ref, double mid, double h) noexcept
 {
   const double t = ref.transition_s, u = mid / t;
   BodyVector snap{};
@@ -168,8 +168,7 @@ double local_jerk(const Reference & ref, const ReferenceJet & jet, double mid, d
       h / t * (std::abs(24 * p[4] + 120 * u * p[5]) + h / t * std::abs(60 * p[5]))) /
       (t * t * t);
   }
-  return std::min(ref.envelope.equivalent[2], norm(jet.velocity_d2, ref.rotation_radius_m) +
-    h * norm(snap, ref.rotation_radius_m));
+  return h * norm(snap, ref.rotation_radius_m);
 }
 
 // D = V / |V|, l = equivalent distance. Bound D_l, D_ll and steering derivatives
@@ -184,7 +183,8 @@ bool fits(const Reference & ref, double first, double last, const Demand & deman
   const double u = norm(jet.velocity, r);
   if (!(u > 0)) {return false;}
   const bool fixed = fixed_direction(ref, first, last, jet.velocity);
-  const double j = local_jerk(ref, jet, mid, h);
+  const double j = std::min(ref.envelope.equivalent[2],
+    norm(jet.velocity_d2, r) + jerk_variation(ref, mid, h));
   const double a = std::min(ref.envelope.equivalent[1], norm(jet.velocity_d1, r) + h * j);
   const double low = fixed ? u : u - h * a;
   if (!(low > 0)) {return false;}
@@ -235,6 +235,125 @@ bool fits(const Reference & ref, double first, double last, const Demand & deman
   return true;
 }
 
+// Signed bounds for a short stretch of a turn. In particular, a negative nominal
+// acceleration and a negative braking acceleration partly cancel in phase space.
+struct Range
+{
+  double lo, hi;
+  double peak() const noexcept {return std::max(std::abs(lo), std::abs(hi));}
+};
+
+Range around(double center, double radius) noexcept
+{
+  return {center - radius, center + radius};
+}
+
+Range operator+(Range a, Range b) noexcept {return {a.lo + b.lo, a.hi + b.hi};}
+Range operator-(Range a, Range b) noexcept {return {a.lo - b.hi, a.hi - b.lo};}
+Range operator*(Range a, Range b) noexcept
+{
+  return {std::min({a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi}),
+    std::max({a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi})};
+}
+
+// Enclose both sides of a jerk switch. Distance is monotone on every ramp.
+struct BrakingRange
+{
+  Range speed, acceleration, jerk;
+};
+
+BrakingRange braking_range(const PathStop & stop, double first, double last) noexcept
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  BrakingRange result{{inf, -inf}, {inf, -inf}, {inf, -inf}};
+  for (unsigned i = 0; i < 3; ++i) {
+    const auto & ramp = stop.ramps[i];
+    const double duration = (i < 2 ? stop.ramps[i + 1].start_s : stop.duration_s) - ramp.start_s;
+    if (duration <= 0 || ramp.distance > last ||
+      (i < 2 && stop.ramps[i + 1].distance < first)) {continue;}
+    const auto bracket = [&](double x, bool upper) {
+      double lo = 0., hi = duration;
+      for (unsigned n = 0; n < 14; ++n) {
+        const double t = (lo + hi) / 2;
+        if (advance(ramp, t).distance < x) {lo = t;} else {hi = t;}
+      }
+      return upper ? hi : lo;
+    };
+    const auto left = advance(ramp, bracket(first, false));
+    const auto right = advance(ramp, bracket(last, true));
+    result.speed.lo = std::min({result.speed.lo, left.speed, right.speed});
+    result.speed.hi = std::max({result.speed.hi, left.speed, right.speed});
+    if (left.acceleration > 0 && right.acceleration < 0) {
+      result.speed.hi = std::max(result.speed.hi, advance(ramp, -ramp.acceleration / ramp.jerk).speed);
+    }
+    result.acceleration.lo = std::min({result.acceleration.lo, left.acceleration, right.acceleration});
+    result.acceleration.hi = std::max({result.acceleration.hi, left.acceleration, right.acceleration});
+    result.jerk.lo = std::min(result.jerk.lo, ramp.jerk);
+    result.jerk.hi = std::max(result.jerk.hi, ramp.jerk);
+  }
+  return result;
+}
+
+// Apply the same chain rule as motion_phase to an interval of the actual stop.
+// This uses the body norm, so a single signed wheel can cross zero without a division.
+bool turn_fits(const Reference & ref, double first, double last, const BrakingRange & brake,
+  const Limits & limits) noexcept
+{
+  const double mid = (first + last) / 2, h = (last - first) / 2, r = ref.rotation_radius_m;
+  ReferenceJet jet{};
+  if (!evaluate_reference(ref, mid, jet)) {return false;}
+  const auto & v = jet.velocity;
+  const auto & a = jet.velocity_d1;
+  const auto & j = jet.velocity_d2;
+  const double delta_j = jerk_variation(ref, mid, h);
+  const double u = norm(v, r), jmax = norm(j, r) + delta_j;
+  const double amax = norm(a, r) + h * jmax;
+  const auto speed = around(u, h * amax);
+  if (!(speed.lo > 0 && std::isfinite(speed.hi) && std::isfinite(brake.speed.hi) &&
+    brake.speed.lo <= brake.speed.hi)) {return false;}
+  const Range inverse{1 / speed.hi, 1 / speed.lo};
+  const auto du = around(dot(v, a, r) / u, h * (jmax + amax * amax / speed.lo));
+  const auto ddu = (around(dot(a, a, r) + dot(v, j, r),
+    3 * h * amax * jmax + u * delta_j) - du * du) * inverse;
+  const Range rate_s = brake.speed * inverse, square = rate_s * rate_s, cube = square * rate_s;
+  const Range accel_s = (brake.acceleration - du * square) * inverse;
+  const Range mixed = Range{3, 3} * rate_s * accel_s;
+  const Range jerk_s = (brake.jerk - ddu * cube - du * mixed) * inverse;
+  BodyVector acceleration{}, jerk{};
+  for (unsigned axis = 0; axis < 3; ++axis) {
+    const double unit = axis == 2 ? r : 1.;
+    const auto speed_axis = around(v[axis], h * amax / unit);
+    const auto accel_axis = around(a[axis], h * jmax / unit);
+    acceleration[axis] = (accel_axis * square + speed_axis * accel_s).peak();
+    jerk[axis] = (around(j[axis], delta_j / unit) * cube + accel_axis * mixed +
+      speed_axis * jerk_s).peak();
+  }
+  const double body_a = norm(acceleration, r), body_j = norm(jerk, r);
+  const double planar = (std::hypot(v[0], v[1]) + h * amax) * rate_s.peak();
+  const double angular = (std::abs(v[2]) + h * amax / r) * rate_s.peak();
+  if (!(body_a <= limits.linear_deceleration && body_j <= limits.braking_jerk &&
+    planar <= limits.linear_speed && angular <= limits.angular_speed &&
+    planar * angular <= limits.centripetal_acceleration)) {return false;}
+  for (unsigned i = 0; i < kSwerveModuleCount; ++i) {
+    const auto & m = limits.modules[i];
+    const auto & wheel = jet.modules[i];
+    const auto & bounds = ref.envelope.modules[i];
+    const double third = bounds.steering_derivatives[2];
+    const auto second = around(wheel.angle_d2, h * third);
+    const auto first_d = around(wheel.angle_d1, h * second.peak());
+    const double slew = (first_d * rate_s).peak();
+    const double roll = (std::abs(wheel.speed) + h * bounds.wheel_derivatives[1]) * rate_s.peak();
+    const auto & p = ref.geometry.locations[i];
+    const double gain = std::hypot(1., std::hypot(p.x, p.y) / r);
+    if (!(slew <= m.steering_speed && roll <= m.wheel_speed &&
+      (second * square + first_d * accel_s).peak() <= m.steering_braking_acceleration &&
+      (second * mixed + first_d * jerk_s).peak() + third * cube.peak() <= m.steering_braking_jerk &&
+      gain * body_a <= m.wheel_acceleration && gain * body_j + roll * slew * slew <= limits.braking_jerk))
+    {return false;}
+  }
+  return true;
+}
+
 bool cover(const Trajectory & path, std::size_t index, const Limits & limits,
   const Demand & demand, double distance, PathStop & stop) noexcept
 {
@@ -259,8 +378,13 @@ bool cover(const Trajectory & path, std::size_t index, const Limits & limits,
         const double step = (last - span.first_s) / parts;
         const double first = span.first_s + n * step;
         auto local = demand;
-        local.speed = remaining_speed(stop, done + length(ref, span.first_s, first), demand.speed);
-        if (!fits(ref, first, span.first_s + (n + 1) * step, local, limits)) {return false;}
+        const double from = done + length(ref, span.first_s, first);
+        local.speed = remaining_speed(stop, from, demand.speed);
+        const double right = n + 1 == parts ? last : span.first_s + (n + 1) * step;
+        if (!fits(ref, first, right, local, limits)) {
+          const auto range = braking_range(stop, from, done + length(ref, span.first_s, right));
+          if (!turn_fits(ref, first, right, range, limits)) {return false;}
+        }
       }
     }
     if (final) {
@@ -270,6 +394,48 @@ bool cover(const Trajectory & path, std::size_t index, const Limits & limits,
     done += span.length;
   }
   return false;
+}
+
+// A truncated STEER window may still contain enough travel to finish braking.
+// Split at the phase jerk switch and intersect each time slice with STEER spans.
+bool steering_fits(const Trajectory & path, std::size_t index, const Limits & limits,
+  const PhaseStop & stop) noexcept
+{
+  constexpr unsigned slices = 32;
+  auto left = evaluate_stop(stop, 0.);
+  for (unsigned n = 0; n < slices; ++n) {
+    const auto right = evaluate_stop(stop, stop.duration_s * ((n + 1.) / slices));
+    if (!left || !right) {return false;}
+    const Range speed{right->rate, left->rate};
+    const Range accel{std::min(left->acceleration, right->acceleration),
+      std::max(left->acceleration, right->acceleration)};
+    const double j = (n < slices / 2 ? -4. : 4.) / (stop.duration_s * stop.duration_s);
+    const Range square = speed * speed, mixed = Range{3, 3} * speed * accel;
+    for (std::size_t i = index; i < path.count; ++i) {
+      const double base = i ? path.segment_end_s[i - 1] : 0.;
+      const double first = std::max(left->position_s, base);
+      const double last = std::min(right->position_s, path.segment_end_s[i]);
+      if (first >= last) {continue;}
+      const auto & ref = path.segments[i];
+      const double h = (last - first) / 2;
+      ReferenceJet jet{};
+      if (!ref.wheel_charts[0].steering_only ||
+        !evaluate_reference(ref, first - base + h, jet)) {return false;}
+      for (unsigned m = 0; m < kSwerveModuleCount; ++m) {
+        const auto & cap = limits.modules[m];
+        const auto & wheel = jet.modules[m];
+        const auto & bound = ref.envelope.modules[m].steering_derivatives;
+        const auto second = around(wheel.angle_d2, h * bound[2]);
+        const auto rate = around(wheel.angle_d1, h * second.peak());
+        if (!((second * square + rate * accel).peak() <= cap.steering_braking_acceleration &&
+          (second * mixed + rate * Range{j, j}).peak() + bound[2] * (square * speed).peak() <=
+          cap.steering_braking_jerk)) {return false;}
+      }
+      if (last == right->position_s) {index = i; break;}
+    }
+    left = right;
+  }
+  return true;
 }
 
 bool steer_stop(const Trajectory & path, std::size_t index, const Limits & limits,
@@ -290,12 +456,16 @@ bool steer_stop(const Trajectory & path, std::size_t index, const Limits & limit
     stop.end_phase_s = stop.initial_phase_s + duration / 2;
     return true;
   }
-  // The steering section itself ends at rest. Stop there even if the phase clock
-  // has not reached zero. Never read a velocity from the following motion.
+  // When the original section ends at rest, it is safe to hold at the boundary.
+  // Otherwise the phase rate and acceleration must reach zero within the image.
   ReferenceJet end{};
   if (!evaluate_trajectory(path, stop.end_phase_s, end)) {return false;}
   for (const auto & m : end.modules) {
-    if (std::abs(m.angle_d1) > 1e-12 || std::abs(m.angle_d2) > 1e-12) {return false;}
+    if (m.angle_d1 != 0 || m.angle_d2 != 0) {
+      const double room = stop.end_phase_s - stop.initial_phase_s;
+      stop.duration_s = stop.steering.duration_s = 2 * room;
+      return room > 0 && steering_fits(path, index, limits, stop.steering);
+    }
   }
   double lo = 0, hi = duration;
   for (unsigned i = 0; i < 40; ++i) {
