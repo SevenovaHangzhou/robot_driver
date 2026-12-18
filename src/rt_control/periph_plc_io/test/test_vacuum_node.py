@@ -31,6 +31,7 @@ class FakePlc:
         self.coils = {PUMP: False, SECOND: False, LEFT: False, RIGHT: False}
         self.writes = []
         self.stuck = False
+        self.exceptions = set()
         self.samples = []
         self.registers = {LEFT_AI: 1000, RIGHT_AI: 1000}  # 0 kPa
         self.listener = socket.socket()
@@ -56,7 +57,9 @@ class FakePlc:
                 tid, _, length, unit = struct.unpack(">HHHB", header)
                 pdu = connection.recv(length - 1, socket.MSG_WAITALL)
                 function, address, value = pdu[0], *struct.unpack(">HH", pdu[1:5])
-                if function == 1:
+                if function in self.exceptions:
+                    body = bytes([function | 0x80, 3])
+                elif function == 1:
                     bits = sum(int(self.coils[address + i]) << i for i in range(value))
                     body = bytes([1, 1, bits])
                 elif function == 15:
@@ -80,7 +83,7 @@ class FakePlc:
 # One node process for the module: a second DDS participant started right after the first exits
 # is not reliably discovered in CI sandboxes.
 @pytest.fixture(scope="module", params=[(True, True, True), (False, True, True), (True, False, False)])
-def plc(request):
+def plc(request, tmp_path_factory):
     pressure_configured, right_control, paired = request.param
     fake = FakePlc()
     parameters = {
@@ -111,7 +114,10 @@ def plc(request):
     fake.pressure_configured = pressure_configured
     arguments = [item for key, value in parameters.items() for item in ("-p", f"{key}:={value}")]
     executable = Path(get_package_prefix("periph_plc_io")) / "lib/periph_plc_io/plc_io_modbus"
-    node = subprocess.Popen([str(executable), "--ros-args", *arguments], env=os.environ.copy())
+    fake.log = tmp_path_factory.mktemp('plc') / 'node.log'
+    with fake.log.open('w') as log:
+        node = subprocess.Popen([str(executable), '--ros-args', *arguments], stdout=log,
+                                stderr=subprocess.STDOUT, env=os.environ.copy())
     rclpy.init()
     try:
         peer = rclpy.create_node("plc_test_peer")
@@ -186,6 +192,32 @@ def test_invalid_pair_fails_before_any_io(second, left, key, tmp_path):
     args = [arg for k, v in params.items() for arg in ('-p', f'{k}:={v}')]
     proc = subprocess.run([str(executable), '--ros-args', *args], capture_output=True, timeout=5)
     assert proc.returncode != 0 and b'second pump' in proc.stderr
+
+
+def test_fault_snapshots_and_read_only_recovery(plc):
+    fake, _, spin, _, _ = plc
+    writes = list(fake.writes)
+    offset = len(fake.log.read_text())
+    try:
+        fake.exceptions = {1, 4}
+        spin(0.35)
+        state = fake.samples[-1]
+        assert not state.data_fresh and not state.pump_output_valid
+        assert 'DI/DO: ' in state.error and 'Modbus exception code 3' in state.error
+        assert ('AI/AO: ' in state.error) == fake.pressure_configured
+        log = fake.log.read_text()[offset:]
+        assert log.count('/plc/io_state fault last_valid={') == 1
+        assert 'pump_output_valid: false' in log and 'Modbus exception code 3' in log
+        fake.exceptions = {4}
+        spin(0.25)
+        assert fake.samples[-1].pump_output_valid
+        assert fake.samples[-1].data_fresh != fake.pressure_configured
+    finally:
+        fake.exceptions.clear()
+    spin(0.25)
+    assert fake.samples[-1].data_fresh and not fake.samples[-1].error
+    assert '/plc/io_state recovered' in fake.log.read_text()[offset:]
+    assert fake.writes == writes
 
 
 def test_pump_group_command_and_readback(plc):
@@ -289,6 +321,7 @@ def test_pressure_is_gauge_pascal_and_invalid_samples_only_reach_the_sensor_stat
     assert pressures["left"][-1].fluid_pressure == pytest.approx(-50500.0)
     assert pressures["left"][-1].header.frame_id == "left_vacuum_sensor"
     assert pressures["right"] == []
+    assert 'right pressure: analog input outside configured valid range' in fake.samples[-1].error
     by_topic = {sensor.data_topic: sensor for sensor in statuses[-1].sensors}
     right = by_topic["/rt/vacuum/right/pressure"]
     assert right.measurement_state == SensorStatus.MEASUREMENT_INVALID
