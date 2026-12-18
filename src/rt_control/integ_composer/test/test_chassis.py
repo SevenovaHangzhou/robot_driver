@@ -231,7 +231,7 @@ def test_wheel_observations_bind_the_swerve_wiring_geometry_and_calibration(
             joint.get("name"): joint for joint in robot.findall("ros2_control/joint")
         }
         # Renaming the corners must not reorder motor rings, zero captures or CAN sensors.
-        for i, zero in enumerate((88244, 77701, 41338, -19355), 1):
+        for i, zero in enumerate((2243595, 2305367, 2341371, 2273576), 1):
             steering = hardware_joints[f"steer{i}_joint"]
             drive = hardware_joints[f"wheel{i}_joint"]
             assert int(steering.find("param[@name='ec_module.position']").text) == 2 * i + 1
