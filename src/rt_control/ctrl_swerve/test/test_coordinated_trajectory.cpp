@@ -180,11 +180,65 @@ TEST(CoordinatedTrajectory, SamplesEveryTransmittedQuinticCoefficientWithoutHerm
   }
 }
 
+TEST(CoordinatedTrajectory, AbsoluteSeamTolerancesIncludeBoundaryAndRejectLargerSteps)
+{
+  for (unsigned field = 0; field < 9; ++field) {
+    // Body twist and its derivative, then steering angle, rate and acceleration.
+    const double limit = (field >= 3 && field < 6) || field == 8 ? 1e-3 : 1e-4;
+    for (const double delta : {limit, -limit, std::nextafter(limit, 1.), -std::nextafter(limit, 1.)}) {
+      SCOPED_TRACE(field);
+      TrajectoryRequest request{};
+      request.count = 2;
+      request.track_end_s = .5;
+      auto & left = request.segments[0];
+      auto & right = request.segments[1];
+      left.duration_s = right.duration_s = 1.;
+      if (field < 6) {
+        // Select a fixed wheel branch even when the initial velocity is zero.
+        auto & c = right.velocity_coefficients[field % 3];
+        c[0] = 1.;
+        seed_moving(right);
+        left.steering_angle = right.steering_angle;
+        c[0] = field < 3 ? delta : 0.;
+        c[1] = field < 3 ? 0. : delta;
+      } else {
+        left.kind = right.kind = PolynomialSegment::Kind::steer;
+        right.steering_coefficients[3][field - 6] = field == 8 ? delta / 2 : delta;
+        if (field == 6) {right.steering_angle[3] = delta;}
+        if (field == 7) {right.steering_rate[3] = delta;}
+        if (field == 8) {right.steering_acceleration[3] = delta;}
+      }
+      Trajectory output{};
+      EXPECT_EQ(admit_trajectory(geometry(), request, limits(), output),
+        std::abs(delta) <= limit ? BuildStatus::ready : BuildStatus::needs_reorientation);
+    }
+  }
+}
+
+TEST(CoordinatedTrajectory, WheelSpeedCanExceedToleranceEvenWhenBodyComponentsDoNot)
+{
+  TrajectoryRequest request{};
+  request.count = 2;
+  request.track_end_s = .5;
+  auto & left = request.segments[0];
+  auto & right = request.segments[1];
+  left.duration_s = right.duration_s = 1.;
+  right.velocity_coefficients[0][0] = 9e-5;
+  right.velocity_coefficients[2][0] = 9e-5;
+  seed_moving(right);
+  left.steering_angle = right.steering_angle;
+  Trajectory output{};
+  EXPECT_EQ(admit_trajectory(geometry(), request, limits(), output), BuildStatus::needs_reorientation);
+}
+
 TEST(CoordinatedTrajectory, RejectsBodyAndSteeringSeamDiscontinuities)
 {
+  // The polynomial uses normalized time. Scale the perturbations so the
+  // resulting physical acceleration and steering acceleration exceed 1e-3.
+  constexpr double steps[] = {0.001, 0.01, 0.1};
   for (unsigned int derivative = 0; derivative < 3U; ++derivative) {
     auto request = curved_request();
-    request.segments[1].velocity_coefficients[0][derivative] += 0.001;
+    request.segments[1].velocity_coefficients[0][derivative] += steps[derivative];
     seed_moving(request.segments[1]);
     Trajectory output{};
     output.duration_s = 123.0;

@@ -3,35 +3,39 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace ctrl_swerve::coordinated
 {
 namespace
 {
-bool same(double a, double b) noexcept
+// ELECTRI-295 (2026-12-18): absolute SI tolerances for adjacent segments in one
+// request. A replacement across requests has its own stricter handoff contract.
+constexpr double kSeamAngleOrSpeed = 1e-4;
+constexpr double kSeamAcceleration = 1e-3;
+
+bool same(double a, double b, double tolerance) noexcept
 {
-  constexpr double tolerance = 128.0 * std::numeric_limits<double>::epsilon();
-  return std::isfinite(a) && std::isfinite(b) &&
-         std::abs(a - b) <= tolerance * std::max({1.0, std::abs(a), std::abs(b)});
+  return std::isfinite(a) && std::isfinite(b) && std::abs(a - b) <= tolerance;
 }
 
-// Body velocity and acceleration must be continuous at a seam; body jerk may step (a
-// jerk-limited S-curve is piecewise constant jerk). Steering angle, rate and acceleration are
-// checked on their own, so the steering motors never see an acceleration step.
+// Jerk may step. Compare signed wheel speeds as well as the body twist because
+// translation and rotation errors can add at an individual module.
 bool continuous(const ReferenceJet & left, const ReferenceJet & right) noexcept
 {
   for (std::size_t axis = 0; axis < 3U; ++axis) {
-    if (!same(left.velocity[axis], right.velocity[axis]) ||
-      !same(left.velocity_d1[axis], right.velocity_d1[axis]))
+    if (!same(left.velocity[axis], right.velocity[axis], kSeamAngleOrSpeed) ||
+      !same(left.velocity_d1[axis], right.velocity_d1[axis], kSeamAcceleration))
     {
       return false;
     }
   }
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
-    if (!same(left.modules[i].angle, right.modules[i].angle) ||
-      !same(left.modules[i].angle_d1, right.modules[i].angle_d1) ||
-      !same(left.modules[i].angle_d2, right.modules[i].angle_d2))
+    const auto & a = left.modules[i];
+    const auto & b = right.modules[i];
+    if (!same(a.angle, b.angle, kSeamAngleOrSpeed) ||
+      !same(a.angle_d1, b.angle_d1, kSeamAngleOrSpeed) ||
+      !same(a.angle_d2, b.angle_d2, kSeamAcceleration) ||
+      !same(a.speed, b.speed, kSeamAngleOrSpeed))
     {
       return false;
     }
