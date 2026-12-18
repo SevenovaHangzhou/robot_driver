@@ -6,11 +6,12 @@
 namespace ctrl_swerve
 {
 using ChassisSession = std::array<std::uint8_t, 16>;
+inline constexpr std::int64_t kMaximumHandoffNs = 750'000'000;
 enum class AdmissionReason : std::uint8_t
 {
   accepted, stop_accepted, session, epoch, sequence, not_ready, clock_unconfirmed,
   late_lead, limits_version, geometry, busy, not_stopped, limit, stop_reserve,
-  continuity, late_handoff, base_changed
+  continuity, late_handoff, base_changed, horizon, capacity
 };
 enum class AdmissionQuantity : std::uint8_t
 {
@@ -29,7 +30,7 @@ struct AdmissionResult
 struct ChassisTrajectoryRequest
 {
   ChassisSession session{};
-  std::uint64_t epoch{0U}, sequence{0U}, base_active_sequence{0U}, limits_version{0U};
+  std::uint64_t epoch{0U}, sequence{0U}, base_revision{0U}, limits_version{0U};
   std::int64_t replace_from_ros_ns{0};
   coordinated::TrajectoryRequest trajectory{};
   std::array<coordinated::ReferenceBounds, coordinated::kMaximumTrajectorySegments> bounds{};
@@ -83,7 +84,10 @@ private:
   std::uint64_t limits_version_{0U}, epoch_{0U}, high_water_{0U}, generation_{0U};
   ChassisTrajectoryStateView state_{};
   bool have_state_{false}, valid_config_{false};
-  ChassisTrajectoryImage saved_{};
+  coordinated::Timeline saved_{};
+  ChassisTrajectoryImage proposed_{};
+  bool awaiting_install_{};
+  std::int64_t now_ns_{};
   coordinated::Trajectory candidate_{};
 };
 }  // namespace ctrl_swerve

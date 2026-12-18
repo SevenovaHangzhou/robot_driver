@@ -13,14 +13,10 @@ struct ChassisTrajectoryImage
 {
   std::uint64_t epoch{0};
   std::uint64_t generation{0};
-  bool has_active{false};
-  std::uint64_t active_sequence{0};
-  std::int64_t active_start_ros_ns{0};
-  coordinated::Trajectory active{};
-  bool has_pending{false};
-  std::uint64_t pending_sequence{0};
-  std::int64_t pending_start_ros_ns{0};
-  coordinated::Trajectory pending{};
+  std::uint64_t base_revision{};
+  std::uint64_t sequence{};
+  std::int64_t replace_from_ns{};
+  coordinated::Timeline timeline{};
 };
 
 // Copyability alone does not prove absence of pointers; the nested source layout is

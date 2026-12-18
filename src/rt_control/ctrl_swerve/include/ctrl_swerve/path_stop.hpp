@@ -21,7 +21,7 @@ struct PathStop
     std::size_t segment{};
     double first_s{}, last_s{}, distance{}, length{};
   };
-  std::array<Span, kMaximumTrajectorySegments> spans{};
+  std::array<Span, kImageSegments> spans{};
   std::size_t count{};
 };
 

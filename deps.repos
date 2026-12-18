@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Swerve P0 bounds and limits_version; retains Rolling 15 axes (ELECTRI-281).
-    version: 6cef8778fee3e8bff2bc6a4b14c832f909ac4c47
+    # Swerve rolling timeline and RT installation receipts (ELECTRI-295).
+    version: 023bc3a1545ddb5da7c11e04b09a13d88701160a
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git

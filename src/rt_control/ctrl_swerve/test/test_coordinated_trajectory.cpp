@@ -393,6 +393,40 @@ Limits path_limits()
   return cap;
 }
 
+TEST(PathStop, RollingStopConsumesOnlyTheVisiblePrefixThenTheInstalledSuffix)
+{
+  const auto cap = path_limits();
+  TrajectoryRequest req{};
+  req.count = 1;
+  req.track_end_s = 1.;
+  auto & s = req.segments[0];
+  s.duration_s = 2.;
+  s.velocity_coefficients[0] = {.4, .2};
+  Trajectory packet{};
+  Timeline old{}, merged{}, empty{};
+  ASSERT_EQ(admit_trajectory(geometry(), req, cap, packet), BuildStatus::ready);
+  ASSERT_EQ(splice(empty, 0, {100'000'000, 1}, packet, old), SpliceStatus::ready);
+  s.velocity_coefficients[0] = {.41, .2, -.15};
+  ASSERT_EQ(admit_trajectory(geometry(), req, cap, packet), BuildStatus::ready);
+  ASSERT_EQ(splice(old, 120'000'000, {200'000'000, 2}, packet, merged), SpliceStatus::ready);
+  ASSERT_DOUBLE_EQ(merged.path.segments[0].duration_s, 2.);
+  ASSERT_NEAR(merged.path.segment_end_s[0], .1, 1e-15);
+  const auto stop = begin_path_stop(merged.path, .09, cap);
+  ASSERT_TRUE(stop);
+  ASSERT_EQ(stop->count, 2U);
+  EXPECT_NEAR(stop->spans[0].last_s, .1, 1e-15);
+  EXPECT_NEAR(stop->spans[1].distance, .004095, 1e-14);
+  Sample sample{};
+  Phase phase{};
+  for (int tick = 0; tick <= 1000; ++tick) {
+    ASSERT_TRUE(sample_path_stop(merged.path, *stop, .001 * tick, cap, sample, phase));
+    const double t = phase.position_s - .1;
+    const double nominal = .41 + .1 * t - (t > 0 ? .0375 * t * t : 0.);
+    EXPECT_NEAR(sample.velocity[0], nominal * phase.rate, 1e-12);
+  }
+  EXPECT_EQ(sample.velocity, BodyVector{});
+}
+
 TEST(PathStop, StraightRampDoesNotChaseTheNextTarget)
 {
   const auto cap = path_limits();

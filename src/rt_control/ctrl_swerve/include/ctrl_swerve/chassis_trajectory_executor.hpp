@@ -16,7 +16,7 @@ enum class ChassisTrajectoryReason : std::uint8_t
 {
   none, stop, clock, track_end, unhealthy, time_backwards, invariant,
   stop_reserve, sample_invalid, stale_epoch, stale_generation, busy, late, not_ready,
-  envelope_mismatch
+  envelope_mismatch, base_changed
 };
 
 struct ChassisTrajectoryProgress
@@ -25,6 +25,7 @@ struct ChassisTrajectoryProgress
   ChassisTrajectoryState state{ChassisTrajectoryState::holding};
   std::uint64_t active_sequence{0};
   bool has_pending{false};
+  std::uint64_t timeline_revision{};
 };
 
 struct ChassisTrajectoryStateView
@@ -37,7 +38,7 @@ struct ChassisTrajectoryStateView
   // Retained through HOLDING so even a transition between two publications is visible.
   std::uint64_t observed_epoch{0}, observed_sequence{0};
   std::uint64_t receipt_generation{0};
-  bool observed_activated{false};
+  bool observed_installed{false};
   std::uint64_t active_epoch{0};
   ChassisTrajectoryReason candidate_rejection{ChassisTrajectoryReason::none};
   ChassisTrajectoryReason stop_reason{ChassisTrajectoryReason::none};
@@ -56,7 +57,7 @@ public:
   // Lifecycle boundary only: producer and consumer must both be quiescent.
   void reset(std::uint64_t epoch, const std::array<double, kSwerveModuleCount> & angles) noexcept;
 
-  // One serialized non-RT producer; filling/publishing never touches owned_ storage.
+  // One serialized non-RT producer. The installed image belongs to RT alone.
   ChassisTrajectoryImage & writing_image() noexcept {return images_.writingSlot();}
   void publish_image() noexcept {images_.publish();}
   void request_stop(std::uint64_t epoch) noexcept {stop_request_.store(epoch, std::memory_order_release);}
@@ -75,6 +76,7 @@ private:
   void fault(ChassisTrajectoryReason reason) noexcept;
   void begin_stop(ChassisTrajectoryReason reason, std::int64_t steady_now_ns) noexcept;
   void receive_image(std::int64_t ros_now_ns) noexcept;
+  void advance_timeline(std::int64_t ros_now_ns) noexcept;
   void publish_state(std::int64_t steady_now_ns) noexcept;
   void hold() noexcept;
 
@@ -82,11 +84,7 @@ private:
   double handoff_margin_s_{0.0};
   infra_triple_buffer::TripleBuffer<ChassisTrajectoryImage> images_{};
   infra_triple_buffer::TripleBuffer<ChassisTrajectoryStateView> states_{};
-  // Two self-contained values, allocated with the executor before activation.
-  // Only candidate acceptance copies; activation swaps the indices without copying.
-  std::array<coordinated::Trajectory, 2> owned_{};
-  std::size_t active_slot_{0U};
-  std::size_t pending_slot_{1U};
+  coordinated::Timeline installed_{};
   bool has_active_{false};
   bool have_time_{false};
   std::int64_t previous_ros_ns_{0};
@@ -101,6 +99,7 @@ private:
   std::atomic<ChassisTrajectoryState> state_{ChassisTrajectoryState::holding};
   std::atomic<std::uint64_t> active_sequence_{0U};
   std::atomic<bool> has_pending_{false};
+  std::atomic<std::uint64_t> timeline_revision_{0U};
 };
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 static_assert(std::atomic<ChassisTrajectoryState>::is_always_lock_free);

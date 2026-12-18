@@ -70,7 +70,7 @@ void merge_bounds(ReferenceBounds & total, const ReferenceBounds & part) noexcep
 // At a seam the following segment owns the phase; the final endpoint belongs to the last.
 bool locate_index(const Trajectory & trajectory, double phase_s, std::size_t & index) noexcept
 {
-  if (trajectory.count == 0U || trajectory.count > kMaximumTrajectorySegments ||
+  if (trajectory.count == 0U || trajectory.count > kImageSegments ||
     !std::isfinite(trajectory.duration_s) || trajectory.duration_s <= 0.0 ||
     !std::isfinite(phase_s) || phase_s < 0.0 || phase_s > trajectory.duration_s)
   {
@@ -98,6 +98,17 @@ const Reference * locate(const Trajectory & trajectory, double phase_s, double &
   return &segment;
 }
 
+void rebuild_remaining(Trajectory & result) noexcept
+{
+  const auto count = result.count;
+  result.remaining[count - 1U] = result.segments[count - 1U].envelope;
+  for (std::size_t i = count - 1U; i > 0U; --i) {
+    result.remaining[i - 1U] = result.remaining[i];
+    merge_bounds(result.remaining[i - 1U], result.segments[i - 1U].envelope);
+  }
+  result.envelope = result.remaining[0];
+}
+
 bool stationary(const ReferenceJet & jet) noexcept
 {
   for (std::size_t axis = 0; axis < 3U; ++axis) {
@@ -113,6 +124,71 @@ bool stationary(const ReferenceJet & jet) noexcept
   return true;
 }
 }  // namespace
+
+bool predecessor(const Timeline & image, std::int64_t at, Sample & output) noexcept
+{
+  const auto & path = image.path;
+  if (!path.count || path.count > kImageSegments || at <= image.owners[0].start_ns) {return false;}
+  const double phase = image.phase(at);
+  for (std::size_t i = 0; i < path.count; ++i) {
+    if (phase > path.segment_end_s[i]) {continue;}
+    const double start = i ? path.segment_end_s[i - 1] : 0.;
+    return sample_reference(path.segments[i],
+      Phase{std::min(phase - start, path.segments[i].duration_s)}, output);
+  }
+  return false;
+}
+
+SpliceStatus splice(const Timeline & base, std::int64_t now, Timeline::Owner edit,
+  const Trajectory & suffix, Timeline & output) noexcept
+{
+  if (&base == &output || &suffix == &output.path || !suffix.count ||
+    suffix.count > kMaximumTrajectorySegments || base.path.count > kImageSegments ||
+    now < 0 || edit.start_ns <= now || !edit.sequence) {return SpliceStatus::invalid;}
+  const auto & old = base.path;
+  // Drop retired commands. Keep the current command's origin so polynomial time
+  // remains local and clock conversion never subtracts two absolute doubles.
+  std::size_t first = 0;
+  for (std::size_t i = 1; i < old.count && base.owners[i].start_ns <= now; ++i) {
+    if (base.owners[i].sequence != base.owners[i - 1].sequence) {first = i;}
+  }
+  const double cut = old.count ? base.phase(edit.start_ns) : 0.;
+  if (old.count && cut >= old.track_end_s) {return SpliceStatus::invalid;}
+  std::size_t end = first;
+  while (end < old.count && (end ? old.segment_end_s[end - 1] : 0.) < cut) {++end;}
+  const auto kept = end - first;
+  if (kept + suffix.count > kImageSegments) {return SpliceStatus::capacity;}
+  if (!kept) {
+    output.path = suffix;
+    std::fill_n(output.owners.begin(), suffix.count, edit);
+    return SpliceStatus::ready;
+  }
+  const auto origin = base.owners[first].start_ns;
+  const double offset = static_cast<double>(edit.start_ns - origin) * 1e-9;
+  const double shift = first ? old.segment_end_s[first - 1] : 0.;
+  auto & out = output.path;
+  out.count = kept + suffix.count;
+  for (std::size_t i = 0; i < out.count; ++i) {
+    if (i < kept) {
+      output.owners[i] = base.owners[first + i];
+      out.segments[i] = old.segments[first + i];
+      out.segment_end_s[i] = i + 1 == kept ? offset : old.segment_end_s[first + i] - shift;
+      if (i + 1 < kept && base.owners[first + i + 1].sequence != output.owners[i].sequence) {
+        out.segment_end_s[i] = static_cast<double>(base.owners[first + i + 1].start_ns - origin) * 1e-9;
+      }
+    } else {
+      output.owners[i] = edit;
+      out.segments[i] = suffix.segments[i - kept];
+      out.segment_end_s[i] = offset + suffix.segment_end_s[i - kept];
+    }
+    if (!std::isfinite(out.segment_end_s[i]) ||
+      !(out.segment_end_s[i] > (i ? out.segment_end_s[i - 1] : 0.))) {return SpliceStatus::invalid;}
+  }
+  out.track_end_s = offset + suffix.track_end_s;
+  out.duration_s = out.segment_end_s[out.count - 1];
+  rebuild_remaining(out);
+  return SpliceStatus::ready;
+}
 
 bool assemble_trajectory(
   const Reference * segments, std::size_t count, double track_end_s,
@@ -134,12 +210,7 @@ bool assemble_trajectory(
     result.segment_end_s[i] = end;
   }
   if (track_end_s > result.duration_s) {return false;}
-  result.remaining[count - 1U] = segments[count - 1U].envelope;
-  for (std::size_t i = count - 1U; i > 0U; --i) {
-    result.remaining[i - 1U] = result.remaining[i];
-    merge_bounds(result.remaining[i - 1U], segments[i - 1U].envelope);
-  }
-  result.envelope = result.remaining[0];
+  rebuild_remaining(result);
   output = result;
   return true;
 }

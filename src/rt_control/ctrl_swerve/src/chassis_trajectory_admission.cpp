@@ -13,8 +13,8 @@ AdmissionResult result(AdmissionReason reason)
 {return {reason, 255U, AdmissionQuantity::none, 0.0, 0.0};}
 bool same_progress(const ChassisTrajectoryProgress & a, const ChassisTrajectoryProgress & b)
 {
-  return a.epoch == b.epoch && a.state == b.state &&
-         a.active_sequence == b.active_sequence && a.has_pending == b.has_pending;
+  return a.epoch == b.epoch && a.timeline_revision == b.timeline_revision &&
+    (a.state == ChassisTrajectoryState::track || a.state == ChassisTrajectoryState::holding);
 }
 }
 
@@ -69,6 +69,7 @@ AdmissionResult ChassisTrajectoryAdmission::consume(
     epoch_ = epoch;
     high_water_ = 0U;
     saved_ = {};
+    awaiting_install_ = false;
     // generation stays monotonic across epochs within this activation.
   }
   if (sequence == 0U || sequence <= high_water_) {return result(AdmissionReason::sequence);}
@@ -80,19 +81,12 @@ bool ChassisTrajectoryAdmission::refresh() noexcept
 {
   if (const auto * state = executor_.acquire_state()) {state_ = *state; have_state_ = true;}
   if (!have_state_ || state_.progress.epoch != epoch_) {return false;}
-  if (saved_.has_pending && state_.progress.active_sequence == saved_.pending_sequence) {
-    saved_.active = saved_.pending;
-    saved_.active_sequence = saved_.pending_sequence;
-    saved_.active_start_ros_ns = saved_.pending_start_ros_ns;
-    saved_.has_active = true;
-    saved_.has_pending = false;
-  } else if (saved_.has_pending && state_.observed_generation >= saved_.generation &&
-    !state_.progress.has_pending)
-  {
-    saved_.has_pending = false;
+  if (awaiting_install_ && state_.observed_generation >= proposed_.generation) {
+    if (state_.progress.timeline_revision == proposed_.sequence) {saved_ = proposed_.timeline;}
+    awaiting_install_ = false;
   }
-  if (state_.progress.active_sequence == 0U) {saved_.has_active = false; saved_.active_sequence = 0U;}
-  return !saved_.has_active || saved_.active_sequence == state_.progress.active_sequence;
+  const auto revision = saved_.path.count ? saved_.owners[saved_.path.count - 1].sequence : 0U;
+  return revision == state_.progress.timeline_revision;
 }
 
 AdmissionResult ChassisTrajectoryAdmission::check_bounds(
@@ -154,17 +148,13 @@ AdmissionResult ChassisTrajectoryAdmission::continuity(
   if (!coordinated::sample_trajectory(candidate_, coordinated::Phase{0.0}, next)) {
     return result(AdmissionReason::geometry);
   }
-  const bool tracking = state_.progress.state == ChassisTrajectoryState::track;
+  const bool tracking = saved_.path.count && request.replace_from_ros_ns > saved_.owners[0].start_ns;
   if (tracking) {
-    if (!saved_.has_active || request.replace_from_ros_ns < saved_.active_start_ros_ns) {
-      return result(AdmissionReason::not_ready);
-    }
-    const double phase = static_cast<double>(request.replace_from_ros_ns -
-      saved_.active_start_ros_ns) * 1e-9;
-    if (phase + config_.handoff_margin_s >= saved_.active.track_end_s) {
+    const double phase = saved_.phase(request.replace_from_ros_ns);
+    if (phase + config_.handoff_margin_s >= saved_.path.track_end_s) {
       return result(AdmissionReason::late_handoff);
     }
-    if (!coordinated::sample_trajectory(saved_.active, coordinated::Phase{phase}, old)) {
+    if (!coordinated::predecessor(saved_, request.replace_from_ros_ns, old)) {
       return result(AdmissionReason::not_ready);
     }
   } else {old.steering_angle = state_.reference.steering_angle;}
@@ -202,17 +192,20 @@ AdmissionResult ChassisTrajectoryAdmission::commit(const ChassisTrajectoryReques
   if (!executor_.read_progress(current) || !same_progress(current, state_.progress) ||
     generation_ == std::numeric_limits<std::uint64_t>::max())
   {return result(AdmissionReason::not_ready);}
-  auto & image = executor_.writing_image();
+  auto & image = proposed_;
+  const auto status = coordinated::splice(saved_, now_ns_,
+    {request.replace_from_ros_ns, request.sequence}, candidate_, image.timeline);
+  if (status == coordinated::SpliceStatus::capacity) {return result(AdmissionReason::capacity);}
+  if (status != coordinated::SpliceStatus::ready) {return result(AdmissionReason::geometry);}
+  if (!executor_.read_progress(current) || !same_progress(current, state_.progress)) {
+    return result(AdmissionReason::not_ready);
+  }
   image.epoch = epoch_; image.generation = ++generation_;
-  image.has_active = saved_.has_active;
-  image.active_sequence = saved_.active_sequence;
-  image.active_start_ros_ns = saved_.has_active ? saved_.active_start_ros_ns : 0;
-  if (saved_.has_active) {image.active = saved_.active;}
-  image.has_pending = true; image.pending_sequence = request.sequence;
-  image.pending_start_ros_ns = request.replace_from_ros_ns; image.pending = candidate_;
-  // Serialized producer remembers its publication immediately; a second callback is
-  // BUSY even before RT first observes it. This is not a transport-slot hold protocol.
-  saved_ = image;
+  image.base_revision = request.base_revision;
+  image.sequence = request.sequence;
+  image.replace_from_ns = request.replace_from_ros_ns;
+  executor_.writing_image() = image;
+  awaiting_install_ = true;
   executor_.publish_image();
   return result(AdmissionReason::accepted);
 }
@@ -227,6 +220,10 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
   if (context.ros_now_ns < 0 || request.replace_from_ros_ns < context.ros_now_ns ||
     request.replace_from_ros_ns - context.ros_now_ns < config_.handoff_lead_ns)
   {return result(AdmissionReason::late_lead);}
+  if (request.replace_from_ros_ns - context.ros_now_ns > kMaximumHandoffNs) {
+    return result(AdmissionReason::horizon);
+  }
+  now_ns_ = context.ros_now_ns;
   if (request.limits_version != limits_version_) {return result(AdmissionReason::limits_version);}
   if (request.trajectory.count == 0U || request.trajectory.count > coordinated::kMaximumTrajectorySegments)
   {return result(AdmissionReason::geometry);}
@@ -235,8 +232,8 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
     (state_.progress.state != ChassisTrajectoryState::track &&
     state_.progress.state != ChassisTrajectoryState::holding))
   {return result(AdmissionReason::not_ready);}
-  if (saved_.has_pending || state_.progress.has_pending) {return result(AdmissionReason::busy);}
-  if (request.base_active_sequence != state_.progress.active_sequence) {
+  if (awaiting_install_) {return result(AdmissionReason::busy);}
+  if (request.base_revision != state_.progress.timeline_revision) {
     return result(AdmissionReason::base_changed);
   }
   if (state_.progress.state == ChassisTrajectoryState::holding && !context.measured_stopped) {
@@ -254,10 +251,8 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
       // a candidate exists. Report its physical seam deviation when available.
       coordinated::Sample expected{};
       expected.steering_angle = state_.reference.steering_angle;
-      if (saved_.has_active && request.replace_from_ros_ns >= saved_.active_start_ros_ns) {
-        const double phase = static_cast<double>(request.replace_from_ros_ns -
-          saved_.active_start_ros_ns) * 1e-9;
-        if (!coordinated::sample_trajectory(saved_.active, coordinated::Phase{phase}, expected)) {
+      if (saved_.path.count && request.replace_from_ros_ns > saved_.owners[0].start_ns) {
+        if (!coordinated::predecessor(saved_, request.replace_from_ros_ns, expected)) {
           return result(AdmissionReason::continuity);
         }
       }

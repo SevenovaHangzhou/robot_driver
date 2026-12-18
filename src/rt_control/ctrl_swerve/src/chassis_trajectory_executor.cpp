@@ -44,8 +44,7 @@ void ChassisTrajectoryExecutor::reset(
   view_.progress.epoch = epoch == 0U ? 1U : epoch;
   view_.reference.steering_angle = angles;
   has_active_ = have_time_ = false;
-  active_slot_ = 0U;
-  pending_slot_ = 1U;
+  installed_.path.count = 0;
   stop_ = {};
   if (epoch == 0U || !coordinated::valid_limits(limits_) ||
     !std::isfinite(handoff_margin_s_) || handoff_margin_s_ < 0.0 ||
@@ -76,6 +75,7 @@ void ChassisTrajectoryExecutor::fault(ChassisTrajectoryReason reason) noexcept
     ++view_.progress.epoch;
   }
   view_.progress.state = ChassisTrajectoryState::fault;
+  view_.progress.timeline_revision = 0;
   if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
   view_.progress.has_pending = false;
   view_.pending_sequence = 0U;
@@ -97,7 +97,7 @@ void ChassisTrajectoryExecutor::begin_stop(
     return;
   }
   if (has_active_) {
-    const auto result = coordinated::begin_path_stop(owned_[active_slot_], view_.phase_s, limits_);
+    const auto result = coordinated::begin_path_stop(installed_.path, view_.phase_s, limits_);
     if (!result) {
       fault(ChassisTrajectoryReason::stop_reserve);
       return;
@@ -105,6 +105,7 @@ void ChassisTrajectoryExecutor::begin_stop(
     stop_ = *result;
   }
   ++view_.progress.epoch;
+  view_.progress.timeline_revision = 0;
   if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
   view_.progress.has_pending = false;
   view_.pending_sequence = 0U;
@@ -126,9 +127,9 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
   const auto * image = images_.acquire();
   if (!image) {return;}
   view_.observed_epoch = image->epoch;
-  view_.observed_sequence = image->pending_sequence;
+  view_.observed_sequence = image->sequence;
   view_.receipt_generation = image->generation;
-  view_.observed_activated = false;
+  view_.observed_installed = false;
   view_.candidate_rejection = ChassisTrajectoryReason::none;
   // A canceled epoch may still be queued or be published after the RT STOP fence.
   // Retire it before comparing its formerly-active identity with the current one.
@@ -142,32 +143,56 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
     return;
   }
   view_.observed_generation = image->generation;
-  if (image->has_active != has_active_ ||
-    image->active_sequence != view_.progress.active_sequence ||
-    (has_active_ && image->active_start_ros_ns != view_.active_start_ros_ns))
-  {
-    view_.candidate_rejection = ChassisTrajectoryReason::invariant;
-    fault(ChassisTrajectoryReason::invariant);
-    return;
-  }
-  if (!image->has_pending) {return;}
+  const auto & next = image->timeline;
+  const auto & path = next.path;
   if (view_.progress.state != ChassisTrajectoryState::track &&
     view_.progress.state != ChassisTrajectoryState::holding)
   {
     view_.candidate_rejection = ChassisTrajectoryReason::not_ready;
-  } else if (view_.progress.has_pending) {
-    view_.candidate_rejection = ChassisTrajectoryReason::busy;
-  } else if (image->pending_start_ros_ns <= ros_now_ns) {
+  } else if (image->base_revision != view_.progress.timeline_revision) {
+    view_.candidate_rejection = ChassisTrajectoryReason::base_changed;
+  } else if (image->replace_from_ns <= ros_now_ns) {
     view_.candidate_rejection = ChassisTrajectoryReason::late;
-  } else if (image->pending_sequence == 0U) {
+  } else if (image->sequence <= image->base_revision || !path.count ||
+    path.count > coordinated::kImageSegments || next.owners[path.count - 1].sequence != image->sequence ||
+    next.owners[path.count - 1].start_ns != image->replace_from_ns)
+  {
     fault(ChassisTrajectoryReason::invariant);
   } else {
-    // The only full trajectory copy on the RT path. Never retain image pointers.
-    owned_[pending_slot_] = image->pending;
-    view_.progress.has_pending = true;
-    view_.pending_sequence = image->pending_sequence;
-    view_.pending_start_ros_ns = image->pending_start_ros_ns;
+    // Joining a new suffix changes the geometry of a stop starting *before* T.
+    // Keep the old image until both the current and preview states are viable.
+    const double now = std::max(0., next.phase(ros_now_ns));
+    if (image->base_revision && (now + handoff_margin_s_ >= path.track_end_s ||
+      !coordinated::begin_path_stop(path, now, limits_) ||
+      !coordinated::begin_path_stop(path, now + handoff_margin_s_, limits_)))
+    {
+      view_.candidate_rejection = ChassisTrajectoryReason::stop_reserve;
+      return;
+    }
+    installed_ = next;
+    view_.progress.timeline_revision = image->sequence;
+    view_.observed_installed = true;
   }
+}
+
+void ChassisTrajectoryExecutor::advance_timeline(std::int64_t now) noexcept
+{
+  if (!view_.progress.timeline_revision) {return;}
+  const auto & owners = installed_.owners;
+  std::size_t next = 0;
+  while (next < installed_.path.count && owners[next].start_ns <= now) {++next;}
+  view_.progress.has_pending = next < installed_.path.count;
+  view_.pending_sequence = view_.progress.has_pending ? owners[next].sequence : 0;
+  view_.pending_start_ros_ns = view_.progress.has_pending ? owners[next].start_ns : 0;
+  if (!next) {return;}
+  has_active_ = true;
+  view_.active_epoch = view_.progress.epoch;
+  view_.progress.active_sequence = owners[next - 1].sequence;
+  view_.active_start_ros_ns = owners[next - 1].start_ns;
+  view_.progress.state = ChassisTrajectoryState::track;
+  view_.stop_reason = ChassisTrajectoryReason::none;
+  view_.stop_duration_s = view_.stop_elapsed_s = 0.;
+  view_.phase_s = installed_.phase(now);
 }
 
 void ChassisTrajectoryExecutor::publish_state(std::int64_t steady_now_ns) noexcept
@@ -180,6 +205,7 @@ void ChassisTrajectoryExecutor::publish_state(std::int64_t steady_now_ns) noexce
   state_.store(view_.progress.state);
   active_sequence_.store(view_.progress.active_sequence);
   has_pending_.store(view_.progress.has_pending);
+  timeline_revision_.store(view_.progress.timeline_revision);
   progress_revision_.fetch_add(1U);
   states_.writingSlot() = view_;
   states_.publish();
@@ -190,7 +216,7 @@ bool ChassisTrajectoryExecutor::read_progress(ChassisTrajectoryProgress & progre
   const auto before = progress_revision_.load();
   if ((before & 1U) != 0U) {return false;}
   ChassisTrajectoryProgress result{epoch_.load(), state_.load(), active_sequence_.load(),
-    has_pending_.load()};
+    has_pending_.load(), timeline_revision_.load()};
   if (before != progress_revision_.load()) {return false;}
   progress = result;
   return true;
@@ -198,16 +224,17 @@ bool ChassisTrajectoryExecutor::read_progress(ChassisTrajectoryProgress & progre
 
 coordinated::Phase ChassisTrajectoryExecutor::phase() const noexcept
 {
-  if (view_.progress.state == ChassisTrajectoryState::stopping) {
-    return braking_phase_;
-  }
-  return {view_.phase_s, view_.progress.state == ChassisTrajectoryState::track ? 1.0 : 0.0, 0.0, 0.0};
+  if (!has_active_) {return {0., 0., 0., 0.};}
+  auto value = view_.progress.state == ChassisTrajectoryState::stopping ?
+    braking_phase_ : coordinated::Phase{view_.phase_s};
+  value.position_s -= installed_.phase(view_.active_start_ros_ns);
+  return value;
 }
 
 double ChassisTrajectoryExecutor::track_remaining_s() const noexcept
 {
   return view_.progress.state == ChassisTrajectoryState::track ?
-    std::max(0.0, owned_[active_slot_].track_end_s - view_.phase_s) : 0.0;
+    std::max(0.0, installed_.path.track_end_s - view_.phase_s) : 0.0;
 }
 
 const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
@@ -224,7 +251,7 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   previous_ros_ns_ = ros_now_ns;
   previous_steady_ns_ = steady_now_ns;
   if (view_.progress.state == ChassisTrajectoryState::track && clock_valid) {
-    view_.phase_s = static_cast<double>(ros_now_ns - view_.active_start_ros_ns) * 1e-9;
+    view_.phase_s = installed_.phase(ros_now_ns);
   }
   const auto stop_epoch = stop_request_.exchange(0U, std::memory_order_acq_rel);
   if (stop_epoch != 0U && stop_epoch == view_.progress.epoch) {
@@ -237,48 +264,14 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
     begin_stop(ChassisTrajectoryReason::clock, steady_now_ns);
   }
   receive_image(ros_now_ns);
-  // A candidate can have arrived in this step after the clock check above.
-  if (!clock_valid && view_.progress.has_pending) {
+  if (!clock_valid && view_.progress.timeline_revision) {
+    view_.observed_installed = false;
+    view_.candidate_rejection = ChassisTrajectoryReason::clock;
     begin_stop(ChassisTrajectoryReason::clock, steady_now_ns);
   }
-  const bool due = view_.progress.has_pending && ros_now_ns >= view_.pending_start_ros_ns &&
-    (view_.progress.state == ChassisTrajectoryState::track ||
-    view_.progress.state == ChassisTrajectoryState::holding);
-  bool checked_handoff = false;
-  if (due && has_active_) {
-    // Admission checked the scheduled seam. A late tick must prove the actual
-    // handoff phase before giving up the old image and its remaining geometry.
-    const auto & candidate = owned_[pending_slot_];
-    const double offset = static_cast<double>(ros_now_ns - view_.pending_start_ros_ns) * 1e-9;
-    const double preview = std::min(candidate.track_end_s, offset + handoff_margin_s_);
-    checked_handoff = offset < candidate.track_end_s &&
-      coordinated::begin_path_stop(candidate, offset, limits_) &&
-      coordinated::begin_path_stop(candidate, preview, limits_);
-    if (!checked_handoff) {
-      view_.candidate_rejection = ChassisTrajectoryReason::stop_reserve;
-      view_.progress.has_pending = false;
-      view_.pending_sequence = 0U;
-      view_.pending_start_ros_ns = 0;
-    }
-  }
-  if (due && view_.progress.has_pending) {
-    std::swap(active_slot_, pending_slot_);
-    has_active_ = true;
-    view_.active_epoch = view_.progress.epoch;
-    view_.observed_activated = view_.observed_epoch == view_.active_epoch &&
-      view_.observed_sequence == view_.pending_sequence;
-    view_.progress.active_sequence = view_.pending_sequence;
-    view_.active_start_ros_ns = view_.pending_start_ros_ns;
-    view_.progress.has_pending = false;
-    view_.pending_sequence = 0U;
-    view_.pending_start_ros_ns = 0;
-    view_.progress.state = ChassisTrajectoryState::track;
-    view_.stop_reason = ChassisTrajectoryReason::none;
-    view_.stop_duration_s = view_.stop_elapsed_s = 0.0;
-  }
+  advance_timeline(ros_now_ns);
   if (view_.progress.state == ChassisTrajectoryState::track) {
-    view_.phase_s = static_cast<double>(ros_now_ns - view_.active_start_ros_ns) * 1e-9;
-    const auto & active = owned_[active_slot_];
+    const auto & active = installed_.path;
     const double preview = view_.phase_s + handoff_margin_s_;
     if (preview >= active.track_end_s) {
       begin_stop(ChassisTrajectoryReason::track_end, steady_now_ns);
@@ -296,8 +289,8 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
         !within_output_limits(view_.reference, active.segments[index].geometry, limits_))
       {
         begin_stop(ChassisTrajectoryReason::envelope_mismatch, steady_now_ns);
-      } else if (!checked_handoff && (!coordinated::begin_path_stop(active, view_.phase_s, limits_) ||
-        !coordinated::begin_path_stop(active, preview, limits_)))
+      } else if (!coordinated::begin_path_stop(active, view_.phase_s, limits_) ||
+        !coordinated::begin_path_stop(active, preview, limits_))
       {
         begin_stop(ChassisTrajectoryReason::stop_reserve, steady_now_ns);
       }
@@ -305,12 +298,12 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   }
   if (view_.progress.state == ChassisTrajectoryState::stopping) {
     view_.stop_elapsed_s = static_cast<double>(steady_now_ns - stop_start_steady_ns_) * 1e-9;
-    if (!coordinated::sample_path_stop(owned_[active_slot_], stop_, view_.stop_elapsed_s,
+    if (!coordinated::sample_path_stop(installed_.path, stop_, view_.stop_elapsed_s,
       limits_, view_.reference, braking_phase_))
     {
       fault(ChassisTrajectoryReason::sample_invalid);
     } else if (!within_output_limits(
-        view_.reference, owned_[active_slot_].segments[0].geometry, limits_))
+        view_.reference, installed_.path.segments[0].geometry, limits_))
     {
       fault(ChassisTrajectoryReason::envelope_mismatch);
     } else {

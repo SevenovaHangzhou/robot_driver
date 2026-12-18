@@ -68,15 +68,15 @@ TEST(ChassisFeedback, TerminalResultMatchesOnlyThePublishedCandidate)
   update();
   EXPECT_EQ(state.last_result, State::RESULT_STAGED);
   view.observed_sequence = 4U;
-  view.observed_activated = true;
+  view.observed_installed = true;
   view.candidate_rejection = Cause::none;
   view.progress.epoch = 3U;
   view.stop_reason = Cause::track_end;
   update();
-  EXPECT_EQ(state.last_result, State::RESULT_ACTIVATED);
+  EXPECT_EQ(state.last_result, State::RESULT_INSTALLED);
   EXPECT_EQ(state.last_consumed_sequence, 0U);
   EXPECT_EQ(state.stop_reason, State::REASON_TRACK_END);
-  view.observed_activated = false;
+  view.observed_installed = false;
   view.candidate_rejection = Cause::clock;
   update();
   EXPECT_EQ(state.last_result, State::RESULT_CANCELED);
@@ -300,7 +300,8 @@ TEST_F(SwerveControllerTest, TrajectoryReplaceActivatesAndStopReturnsHolding)
   command_publisher->publish(message);
   spin_until([&]{update();return latest.active_sequence==1;});
   EXPECT_EQ(latest.phase,Transport::State::TRACK);
-  EXPECT_EQ(latest.last_result,Transport::State::RESULT_ACTIVATED);
+  EXPECT_EQ(latest.last_result,Transport::State::RESULT_INSTALLED);
+  EXPECT_EQ(latest.timeline_revision, 1U);
   EXPECT_GT(latest.track_remaining_s,0.0);
   message.operation=Transport::Command::STOP;message.sequence=2;message.segments.clear();
   command_publisher->publish(message);
