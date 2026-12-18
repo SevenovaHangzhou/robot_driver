@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Advantech integration: Rolling 15 axes, RtEnable owned by rt_control_interfaces.
-    version: 63cbb88ea9137ac634613bdbdfd425c629c603df
+    # Rolling P1 with steady timing and 15 axes; RtEnable stays internal (ELECTRI-295).
+    version: c948ee5da70357b7dd6bb28a00ae280cd14e5301
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git

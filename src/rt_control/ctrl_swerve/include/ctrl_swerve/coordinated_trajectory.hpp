@@ -8,6 +8,8 @@
 namespace ctrl_swerve::coordinated
 {
 inline constexpr std::size_t kMaximumTrajectorySegments = 16U;
+// Internal storage for a retained prefix plus an entire replacement packet.
+inline constexpr std::size_t kImageSegments = 2U * kMaximumTrajectorySegments;
 
 // Wire coefficients are ascending powers of u = local phase / duration_s.
 // Arrays of steering values are in physical module1..4 order, never nearest-angle flipped.
@@ -37,16 +39,32 @@ struct TrajectoryRequest
 // reserve, is retained without changing coefficients, durations, or branch choices.
 struct Trajectory
 {
-  std::array<Reference, kMaximumTrajectorySegments> segments{};
-  std::array<double, kMaximumTrajectorySegments> segment_end_s{};
+  std::array<Reference, kImageSegments> segments{};
+  // End of the visible interval. A clipped reference keeps its original duration.
+  std::array<double, kImageSegments> segment_end_s{};
   std::size_t count{0U};
   double duration_s{0.0};
   double track_end_s{0.0};
   ReferenceBounds envelope{};
   // remaining[i] bounds segments i..count-1: a stop that starts in segment i only has to
   // cover that remaining domain (a constant hold after a transition is exact and tight).
-  std::array<ReferenceBounds, kMaximumTrajectorySegments> remaining{};
+  std::array<ReferenceBounds, kImageSegments> remaining{};
 };
+
+struct Timeline
+{
+  struct Owner {std::int64_t start_ns{}; std::uint64_t sequence{};};
+  Trajectory path{};
+  std::array<Owner, kImageSegments> owners{};
+  double phase(std::int64_t now) const noexcept
+  {return static_cast<double>(now - owners[0].start_ns) * 1e-9;}
+};
+
+// Returns the left-hand reference at the splice, even at an existing command start.
+[[nodiscard]] bool predecessor(const Timeline & image, std::int64_t at, Sample & output) noexcept;
+enum class SpliceStatus {ready, capacity, invalid};
+[[nodiscard]] SpliceStatus splice(const Timeline & base, std::int64_t now,
+  Timeline::Owner edit, const Trajectory & suffix, Timeline & output) noexcept;
 
 // Prepares coefficients and charts without computing or certifying an envelope.
 // Failure leaves output unchanged; a prepared reference is not yet admitted.

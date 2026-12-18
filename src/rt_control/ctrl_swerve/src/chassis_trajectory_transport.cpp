@@ -10,6 +10,8 @@
 
 namespace ctrl_swerve
 {
+static_assert(ChassisTrajectoryTransport::Command::MAX_HANDOFF_NS == kMaximumHandoffNs);
+static_assert(ChassisTrajectoryTransport::Command::MAX_SEGMENTS == coordinated::kMaximumTrajectorySegments);
 namespace
 {
 std::int64_t steady_ns()
@@ -42,6 +44,8 @@ std::uint8_t reason(AdmissionReason value)
     case AdmissionReason::continuity:return S::REASON_CONTINUITY;
     case AdmissionReason::late_handoff:return S::REASON_LATE_HANDOFF;
     case AdmissionReason::base_changed:return S::REASON_BASE_CHANGED;
+    case AdmissionReason::capacity:return S::REASON_CAPACITY;
+    case AdmissionReason::horizon:return S::REASON_HORIZON;
   }
   return S::REASON_NOT_READY;
 }
@@ -141,7 +145,7 @@ void ChassisTrajectoryTransport::accept(const Command & message)
   } else if(message.operation==Command::REPLACE) {
     request_={};request_.session=message.activation_session.uuid;
     request_.epoch=message.epoch;request_.sequence=message.sequence;
-    request_.base_active_sequence=message.base_active_sequence;request_.limits_version=message.limits_version;
+    request_.base_revision=message.base_revision;request_.limits_version=message.limits_version;
     request_.replace_from_ros_ns=message.replace_from.sec<0 || message.replace_from.nanosec>=1000000000U ?
       -1 : static_cast<std::int64_t>(message.replace_from.sec)*1000000000LL+message.replace_from.nanosec;
     request_.trajectory.count=message.segments.size();request_.trajectory.track_end_s=message.track_end_s;
@@ -179,6 +183,7 @@ std::uint8_t realtime_reason(ChassisTrajectoryReason cause) noexcept
   switch (cause) {
     case ChassisTrajectoryReason::none: return S::REASON_NONE;
     case ChassisTrajectoryReason::late: return S::REASON_LATE;
+    case ChassisTrajectoryReason::base_changed: return S::REASON_BASE_CHANGED;
     case ChassisTrajectoryReason::busy: return S::REASON_BUSY;
     case ChassisTrajectoryReason::not_ready: return S::REASON_NOT_READY;
     case ChassisTrajectoryReason::stale_epoch: return S::REASON_EPOCH;
@@ -217,8 +222,8 @@ void ChassisTrajectoryTransport::fill_receipt(
     const bool matched = decision.session == m.activation_session.uuid &&
       decision.epoch == view.observed_epoch && decision.sequence == view.observed_sequence &&
       decision.generation == view.receipt_generation;
-    if (matched && view.observed_activated) {
-      m.last_result = State::RESULT_ACTIVATED;
+    if (matched && view.observed_installed) {
+      m.last_result = State::RESULT_INSTALLED;
     } else if (matched && view.candidate_rejection != ChassisTrajectoryReason::none &&
       view.candidate_rejection != ChassisTrajectoryReason::stale_epoch)
     {
@@ -265,6 +270,7 @@ void ChassisTrajectoryTransport::publish(const rclcpp::Time & time,
     m.command_ready=active_.load() && clock_valid_.load() &&
       (m.phase==State::HOLDING || m.phase==State::TRACK);
     m.active_sequence=view.progress.active_sequence;
+    m.timeline_revision=view.progress.timeline_revision;
     m.active_epoch=view.active_epoch;
     m.staged_sequence=view.pending_sequence;
     fill_receipt(m, decision_, view);

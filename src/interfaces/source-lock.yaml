@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# Advantech integration: Rolling 15 axes, RtEnable owned by rt_control_interfaces.
-commit: 63cbb88ea9137ac634613bdbdfd425c629c603df
+# Rolling P1 with steady timing and 15 axes; RtEnable stays internal (ELECTRI-295).
+commit: c948ee5da70357b7dd6bb28a00ae280cd14e5301
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

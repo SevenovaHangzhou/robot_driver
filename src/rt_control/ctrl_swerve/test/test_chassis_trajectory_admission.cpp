@@ -104,7 +104,7 @@ TEST_F(AdmissionTest, RejectsLateLeadVersionAndUnstoppedHolding)
   EXPECT_EQ(admission.replace(message,context).reason,AdmissionReason::not_stopped);
 }
 
-TEST_F(AdmissionTest, BusyBeforeRtConsumesAndAfterRtStages)
+TEST_F(AdmissionTest, OnlyUnconfirmedEditsAreBusyAndSameTimeReplaces)
 {
   ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
   ++request.sequence;
@@ -112,8 +112,165 @@ TEST_F(AdmissionTest, BusyBeforeRtConsumesAndAfterRtStages)
   executor.step(1'000'000,1'000'000,true,true);
   ++request.sequence;
   context.ros_now_ns=context.steady_now_ns=1'000'000;
-  EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::busy);
-  EXPECT_EQ(executor.step(10'000'000,10'000'000,true,true).progress.active_sequence,1U);
+  EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::base_changed);
+  request.base_revision = 1;
+  ++request.sequence;
+  ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
+  const auto installed = executor.step(2'000'000,2'000'000,true,true);
+  EXPECT_EQ(installed.progress.timeline_revision, 4U);
+  EXPECT_EQ(installed.pending_sequence, 4U);
+  EXPECT_EQ(executor.step(10'000'000,10'000'000,true,true).progress.active_sequence,4U);
+}
+
+TEST_F(AdmissionTest, RollingBeforeLaunchPreservesThePrefixAndSupersedesLaterCommands)
+{
+  constexpr std::int64_t ms = 1'000'000;
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  request.trajectory.track_end_s = 1.;
+  auto & ramp = request.trajectory.segments[0];
+  ramp.duration_s = 2.;
+  ramp.velocity_coefficients[0][2] = .4;
+  const auto publish = [&](int now, int at, double v, double a, double quadratic) {
+    ramp.velocity_coefficients[0] = {v, 2 * a, quadratic};
+    bounds(request);
+    request.replace_from_ros_ns = at * ms;
+    context = {now * ms, now * ms, true, true};
+    const auto accepted = admission.replace(request, context);
+    EXPECT_EQ(accepted.reason, AdmissionReason::accepted);
+    const auto & view = executor.step((now + 1) * ms, (now + 1) * ms, true, true);
+    EXPECT_EQ(view.progress.timeline_revision, request.sequence);
+    request.base_revision = request.sequence++;
+  };
+  publish(0, 100, 0., 0., .4);
+  publish(20, 280, .00324, .036, .2);
+  publish(40, 500, .01358, .058, 0.);
+  ASSERT_EQ(executor.step(100 * ms, 100 * ms, true, true).progress.active_sequence, 1U);
+  publish(100, 380, .00734, .046, 0.);
+  for (int tick = 102; tick <= 550; ++tick) {
+    const auto & view = executor.step(tick * ms, tick * ms, true, true);
+    const double x = (tick - 100) * .001, y = (tick - 280) * .001, z = (tick - 380) * .001;
+    const double expected = tick < 280 ? .1*x*x : tick < 380 ? .00324+.036*y+.05*y*y : .00734+.046*z;
+    ASSERT_EQ(view.progress.timeline_revision, 4U) << tick;
+    ASSERT_EQ(view.progress.active_sequence, tick < 280 ? 1U : tick < 380 ? 2U : 4U);
+    EXPECT_NEAR(view.reference.velocity[0], expected, 1e-12);
+    EXPECT_NEAR(executor.phase().position_s, tick < 280 ? x : tick < 380 ? y : z, 1e-12);
+    EXPECT_EQ(view.pending_sequence, tick < 280 ? 2U : tick < 380 ? 4U : 0U);
+  }
+}
+
+TEST_F(AdmissionTest, TwentyHertzBeforeAndAfterLaunchWithBoundedStorage)
+{
+  constexpr std::int64_t ms = 1'000'000;
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  request.trajectory.segments[0].duration_s = 2.;
+  request.trajectory.track_end_s = 1.;
+  bounds(request);
+  for (int tick = 0; tick <= 2500; ++tick) {
+    if (tick % 50 == 0) {
+      context = {tick * ms, tick * ms, true, true};
+      request.sequence = static_cast<std::uint64_t>(tick / 50 + 1);
+      request.base_revision = request.sequence - 1;
+      request.replace_from_ros_ns = (tick + 450) * ms;
+      ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted) << tick;
+    }
+    const auto & v = executor.step(tick * ms, tick * ms, true, true);
+    ASSERT_EQ(v.progress.timeline_revision, request.sequence);
+    ASSERT_EQ(v.progress.active_sequence, tick < 450 ? 0U : static_cast<unsigned>((tick - 450) / 50 + 1));
+  }
+}
+
+TEST_F(AdmissionTest, CapacityRejectDoesNotDisplaceAnInstalledPrefix)
+{
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  request.trajectory.segments[0].duration_s = 2.;
+  request.trajectory.track_end_s = 1.;
+  bounds(request);
+  for (std::uint64_t i = 1; i <= coordinated::kImageSegments; ++i) {
+    request.sequence = i;
+    request.base_revision = i - 1;
+    request.replace_from_ros_ns += 10'000'000;
+    ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
+    context.ros_now_ns = ++context.steady_now_ns;
+    ASSERT_EQ(executor.step(context.ros_now_ns, context.steady_now_ns, true, true).
+      progress.timeline_revision, i);
+  }
+  request.base_revision = request.sequence++;
+  request.replace_from_ros_ns += 10'000'000;
+  EXPECT_EQ(admission.replace(request, context).reason, AdmissionReason::capacity);
+  const auto & v = executor.step(20'000'000, 20'000'000, true, true);
+  EXPECT_EQ(v.progress.active_sequence, 1U);
+  EXPECT_EQ(v.pending_sequence, 2U);
+  EXPECT_EQ(v.progress.timeline_revision, coordinated::kImageSegments);
+}
+
+TEST_F(AdmissionTest, StopOnHandoffInvalidatesInstalledAndUnconfirmedSuffixes)
+{
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  request.trajectory.segments[0].duration_s = 2.;
+  request.trajectory.track_end_s = 1.;
+  bounds(request);
+  for (unsigned i = 1; i <= 3; ++i) {
+    request.sequence = i;
+    request.base_revision = i - 1;
+    request.replace_from_ros_ns = i * 10'000'000;
+    ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
+    if (i < 3) {
+      context.ros_now_ns = context.steady_now_ns = i * 5'000'000;
+      executor.step(context.ros_now_ns, context.steady_now_ns, true, true);
+    }
+  }
+  ASSERT_EQ(admission.stop(config.session, 1, 4).reason, AdmissionReason::stop_accepted);
+  const auto & state = executor.step(20'000'000, 20'000'000, true, true);
+  EXPECT_EQ(state.progress.epoch, 2U);
+  EXPECT_EQ(state.progress.timeline_revision, 0U);
+  EXPECT_EQ(state.pending_sequence, 0U);
+  EXPECT_EQ(state.candidate_rejection, ChassisTrajectoryReason::stale_epoch);
+  EXPECT_EQ(executor.step(40'000'000, 40'000'000, true, true).progress.active_sequence, 0U);
+}
+
+TEST_F(AdmissionTest, RejectsHorizonOverflowAndRecoversFromMissedInstallation)
+{
+  request.replace_from_ros_ns = 750'000'001;
+  EXPECT_EQ(admission.replace(request,context).reason, AdmissionReason::horizon);
+  ++request.sequence;
+  request.replace_from_ros_ns = 750'000'000;
+  ASSERT_EQ(admission.replace(request,context).reason, AdmissionReason::accepted);
+  const auto & late = executor.step(750'000'000,750'000'000,true,true);
+  EXPECT_EQ(late.candidate_rejection, ChassisTrajectoryReason::late);
+  EXPECT_EQ(late.progress.timeline_revision, 0U);
+  context = {750'000'000,750'000'000,true,true};
+  ++request.sequence;
+  request.replace_from_ros_ns += 10'000'000;
+  EXPECT_EQ(admission.replace(request,context).reason, AdmissionReason::accepted);
+  EXPECT_EQ(executor.step(751'000'000,751'000'000,true,true).progress.timeline_revision, 3U);
+}
+
+TEST_F(AdmissionTest, LateEditKeepsInstalledPlanAndItsRevisionForRetry)
+{
+  request.trajectory = {};
+  request.trajectory.count = 1;
+  request.trajectory.segments[0].duration_s = 2.;
+  request.trajectory.track_end_s = 1.;
+  bounds(request);
+  activate();
+  context = {10'000'000, 10'000'000, true, false};
+  request.base_revision = 1;
+  request.sequence = 2;
+  request.replace_from_ros_ns = 30'000'000;
+  ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
+  const auto & late = executor.step(30'000'000, 30'000'000, true, true);
+  EXPECT_EQ(late.candidate_rejection, ChassisTrajectoryReason::late);
+  EXPECT_EQ(late.progress.timeline_revision, 1U);
+  EXPECT_EQ(late.progress.active_sequence, 1U);
+  context = {30'000'000, 30'000'000, true, false};
+  request.sequence = 3;
+  request.replace_from_ros_ns = 50'000'000;
+  ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
+  EXPECT_EQ(executor.step(31'000'000, 31'000'000, true, true).progress.timeline_revision, 3U);
 }
 
 TEST_F(AdmissionTest, RejectsBoundsWithSegmentQuantityValueAndLimit)
@@ -141,7 +298,7 @@ TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSa
   ASSERT_EQ(coordinated::plan_from_plan(config.geometry,config.limits,plan,phase,{0.25,0.0,0.0},
     {},next),coordinated::TransitionStatus::ready);
   ChassisTrajectoryRequest replacement=request;
-  replacement.sequence=2; replacement.base_active_sequence=1;
+  replacement.sequence=2; replacement.base_revision=1;
   replacement.replace_from_ros_ns=request.replace_from_ros_ns+50'000'000;
   ASSERT_TRUE(coordinated::export_request(config.geometry,config.limits,next,2.0,replacement.trajectory));
   bounds(replacement);
@@ -165,9 +322,9 @@ TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSa
 TEST_F(AdmissionTest, RejectsLateHandoff)
 {
   activate();
-  request.sequence=2; request.base_active_sequence=1;
+  request.sequence=2; request.base_revision=1;
   request.replace_from_ros_ns+=static_cast<std::int64_t>(request.trajectory.track_end_s*1e9);
-  context={10'000'000,10'000'000,true,false};
+  context={request.replace_from_ros_ns - 20'000'000,10'000'000,true,false};
   EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::late_handoff);
 }
 
@@ -251,7 +408,7 @@ TEST(ChassisAdmission, FiftyPlanCorpusAndOptionalAdmissionTiming)
       ASSERT_EQ(coordinated::plan_from_plan(config.geometry,config.limits,plan,phase,target,{},replacement),
         coordinated::TransitionStatus::ready);
       prepare(replacement);
-      message.sequence=2; message.base_active_sequence=1;
+      message.sequence=2; message.base_revision=1;
       message.replace_from_ros_ns=10'000'000+offset;
       const auto now=message.replace_from_ros_ns-config.handoff_lead_ns;
       executor->step(now,now,true,true);

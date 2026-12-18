@@ -97,14 +97,18 @@ protected:
     auto & image = executor.writing_image();
     image.epoch = epoch;
     image.generation = ++generation;
-    image.has_active = active != 0U;
-    image.active_sequence = active;
-    image.active_start_ros_ns = active == 0U ? 0 : active_start;
-    image.active = original;
-    image.has_pending = pending != 0U;
-    image.pending_sequence = pending;
-    image.pending_start_ros_ns = starts;
-    image.pending = candidate;
+    image.base_revision = active;
+    image.sequence = pending;
+    image.replace_from_ns = starts;
+    coordinated::Timeline prefix{};
+    if (active) {
+      prefix.path = original;
+      prefix.owners.fill({active_start, active});
+    }
+    if (pending) {
+      ASSERT_EQ(coordinated::splice(prefix, 0, {starts, pending}, candidate, image.timeline),
+        coordinated::SpliceStatus::ready);
+    }
     executor.publish_image();
   }
 
@@ -128,7 +132,7 @@ TEST_F(ExecutorTest, ActivatesOnTheStartCycleAndHoldsBeforeIt)
   EXPECT_EQ(step(1'999'999).progress.active_sequence, 0U);
   const auto & active = step(2'000'000);
   EXPECT_EQ(active.progress.active_sequence, 10U);
-  EXPECT_TRUE(active.observed_activated);
+  EXPECT_TRUE(active.observed_installed);
   EXPECT_EQ(active.active_epoch, 1U);
   EXPECT_EQ(active.receipt_generation, generation);
   EXPECT_EQ(active.progress.state, ChassisTrajectoryState::track);
@@ -148,13 +152,13 @@ TEST_F(ExecutorTest, RetainsAcceptedPendingWhenAllTransportSlotsAreOverwritten)
     send(1U, 0U, sequence, 10'000'000, other);
   }
   const auto & rejected = step(1'000'000);
-  EXPECT_EQ(rejected.candidate_rejection, ChassisTrajectoryReason::busy);
+  EXPECT_EQ(rejected.candidate_rejection, ChassisTrajectoryReason::base_changed);
   EXPECT_EQ(rejected.pending_sequence, 10U);
   EXPECT_DOUBLE_EQ(step(5'000'000).reference.velocity[0], 0.2);
   EXPECT_EQ(step(6'000'000).progress.active_sequence, 10U);
 }
 
-TEST_F(ExecutorTest, ActiveAndPendingOwnDifferentStorageAndActivationSwapsRoles)
+TEST_F(ExecutorTest, InstalledImageKeepsPrefixAndSwitchesAtTheSeam)
 {
   activate();
   const auto next = trajectory(0.4);
@@ -163,7 +167,7 @@ TEST_F(ExecutorTest, ActiveAndPendingOwnDifferentStorageAndActivationSwapsRoles)
   for (std::uint64_t sequence = 30U; sequence < 60U; ++sequence) {
     send(1U, 10U, sequence, 10'000'000, trajectory(0.8));
   }
-  EXPECT_EQ(step(4'000'000).candidate_rejection, ChassisTrajectoryReason::busy);
+  EXPECT_EQ(step(4'000'000).candidate_rejection, ChassisTrajectoryReason::base_changed);
   EXPECT_DOUBLE_EQ(step(7'000'000).reference.velocity[0], 0.2);
   const auto & switched = step(8'000'000);
   EXPECT_EQ(switched.progress.active_sequence, 20U);
@@ -173,14 +177,15 @@ TEST_F(ExecutorTest, ActiveAndPendingOwnDifferentStorageAndActivationSwapsRoles)
   EXPECT_DOUBLE_EQ(step(10'000'000).reference.velocity[0], 0.2);
 }
 
-TEST_F(ExecutorTest, CurrentIdentityMismatchFaultsWithoutAcceptingCandidate)
+TEST_F(ExecutorTest, BaseMismatchRejectsWithoutChangingTheInstalledImage)
 {
   activate();
   send(1U, 99U, 20U, 10'000'000, original);
   const auto & result = step(3'000'000);
-  EXPECT_EQ(result.progress.state, ChassisTrajectoryState::fault);
-  EXPECT_EQ(result.stop_reason, ChassisTrajectoryReason::invariant);
-  EXPECT_FALSE(result.reference_valid);
+  EXPECT_EQ(result.progress.state, ChassisTrajectoryState::track);
+  EXPECT_EQ(result.candidate_rejection, ChassisTrajectoryReason::base_changed);
+  EXPECT_EQ(result.progress.timeline_revision, 10U);
+  EXPECT_TRUE(result.reference_valid);
   EXPECT_FALSE(result.progress.has_pending);
 }
 
@@ -272,7 +277,7 @@ TEST_F(ExecutorTest, StopBeforeActivationCancelsPendingWithoutRequiringActiveGeo
   EXPECT_EQ(held.progress.epoch, 2U);
   EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::stop);
   EXPECT_EQ(held.observed_sequence, 10U);
-  EXPECT_FALSE(held.observed_activated);
+  EXPECT_TRUE(held.observed_installed);
   EXPECT_FALSE(held.progress.has_pending);
   EXPECT_EQ(step(2'000'000).progress.active_sequence, 0U);
 }
@@ -285,7 +290,7 @@ TEST_F(ExecutorTest, InvalidClockRejectsNewPendingInTheSameCycle)
   EXPECT_FALSE(held.progress.has_pending);
   EXPECT_EQ(held.stop_reason, ChassisTrajectoryReason::clock);
   EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::clock);
-  EXPECT_FALSE(held.observed_activated);
+  EXPECT_FALSE(held.observed_installed);
 }
 
 TEST_F(ExecutorTest, FullCapacityActiveRemainsIndependentThroughItsLastSegment)
@@ -312,10 +317,10 @@ TEST_F(ExecutorTest, LateAndRepeatedGenerationsCannotInstallPending)
   image = {};
   image.epoch = 1U;
   image.generation = generation;
-  image.has_pending = true;
-  image.pending_sequence = 20U;
-  image.pending_start_ros_ns = 5'000'000;
-  image.pending = original;
+  image.sequence = 20U;
+  image.replace_from_ns = 5'000'000;
+  image.timeline.path = original;
+  image.timeline.owners.fill({5'000'000, 20U});
   executor.publish_image();
   const auto & old = step(2'000'000);
   EXPECT_EQ(old.candidate_rejection, ChassisTrajectoryReason::stale_generation);
@@ -417,9 +422,8 @@ TEST_F(ExecutorTest, RejectsUnstoppableLateHandoffAndRetainsOldGeometry)
   auto short_path = trajectory();
   short_path.track_end_s = .01;
   send(1U, 10U, 20U, 8'000'000, short_path);
-  ASSERT_TRUE(step(3'000'000).progress.has_pending);
   const auto & state = step(20'000'000);
-  EXPECT_EQ(state.candidate_rejection, ChassisTrajectoryReason::stop_reserve);
+  EXPECT_EQ(state.candidate_rejection, ChassisTrajectoryReason::late);
   EXPECT_FALSE(state.progress.has_pending);
   EXPECT_EQ(state.progress.active_sequence, 10U);
   EXPECT_EQ(state.progress.state, ChassisTrajectoryState::track);

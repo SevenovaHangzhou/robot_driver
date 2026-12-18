@@ -364,7 +364,11 @@ bool cover(const Trajectory & path, std::size_t index, const Limits & limits,
     if (ref.wheel_charts[0].steering_only) {return false;}
     const double base = i ? path.segment_end_s[i - 1] : 0.;
     Span & span = stop.spans[stop.count++];
-    span = {i, i == index ? stop.initial_phase_s - base : 0., ref.duration_s, done, 0.};
+    // Preserve the exact polynomial duration on uncut spans. Subtracting two
+    // rounded endpoints there can change the chosen brake scale by one rung.
+    const double visible = path.segment_end_s[i] < base + ref.duration_s ?
+      path.segment_end_s[i] - base : ref.duration_s;
+    span = {i, i == index ? stop.initial_phase_s - base : 0., visible, done, 0.};
     span.length = length(ref, span.first_s, span.last_s);
     if (!std::isfinite(span.length) || !(span.length > 0)) {return false;}
     const bool final = done + span.length >= distance;
