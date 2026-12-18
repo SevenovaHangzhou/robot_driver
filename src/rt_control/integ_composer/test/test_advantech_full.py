@@ -33,7 +33,7 @@ def full(tmp_path_factory):
     lookup["robot_description"] = RT.parent / "description/robot_description"
 
     @cache
-    def build(mock):
+    def build(mock, scope):
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(ETHERCAT, "_share", lambda: RT / "hw_ethercat")
             patch.setattr(CANOPEN, "_share", lambda: RT / "hw_canopen")
@@ -42,14 +42,14 @@ def full(tmp_path_factory):
                 robot_variant="Alfa_V3",
                 machine_unit="Alfa_V3-Advantech-01",
                 physical_profile="advantech_full",
-                control_scope="advantech_full",
+                control_scope=scope,
                 package_share=lambda name: str(lookup[name]),
                 runtime_dir=runtime / ("mock" if mock else "real"),
                 use_mock_hardware=mock,
             )
 
     # Composed is frozen, but its nested controller and lifecycle data are mutable.
-    return lambda mock: deepcopy(build(mock))
+    return lambda mock, scope="advantech_full": deepcopy(build(mock, scope))
 
 
 @pytest.mark.parametrize("mock", [True, False])
@@ -219,17 +219,9 @@ def test_release_records_at_one_kilohertz_and_drives_align_first(full):
 
 
 @pytest.mark.parametrize("mock", [False, True])
-def test_full_trajectory_changes_only_base_writer(shares, tmp_path, mock):
-    original = full(shares, tmp_path, mock)
-    candidate = compose(
-        robot_variant="Alfa_V3",
-        machine_unit="Alfa_V3-Advantech-01",
-        physical_profile="advantech_full",
-        control_scope="advantech_full_trajectory",
-        package_share=lambda name: str(shares[name]),
-        runtime_dir=tmp_path / ("mock" if mock else "real"),
-        use_mock_hardware=mock,
-    )
+def test_full_trajectory_changes_only_base_writer(full, mock):
+    original = full(mock)
+    candidate = full(mock, "advantech_full_trajectory")
     assert original.robot_description == candidate.robot_description
     for key in ("hardware_activation_order", "hardware", "optional_peripherals", "bus_locks"):
         assert original.lifecycle.get(key) == candidate.lifecycle.get(key)
