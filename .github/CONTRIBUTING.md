@@ -26,7 +26,7 @@
 - **一个事实一个拥有者**：硬件事实在协议包（`hw_*`）；机型事实（轴、关节名、模块、几何）在 `hwcfg_machines/machines/`；台套事实（零位、标定、部署）在 `hwcfg_machines/units/<unit>/`；策略在拥有者包且不带机型名；机器人模型和限位在 `robot_description`；公共接口在 `robot_interfaces`，公共 ROS 名在 `integ_composer/config/interface_naming.yaml`。同一事实出现在两处就是缺陷。
 - **跨包只用 4 种方式**：ros2_control 接口名、ROS 契约（topic/service/action）、composer 显式绑定、共享叶子库函数调用。
 - **入口校验一次**：composer 生成 artifact 时完成全部校验，launch 和控制器信任 artifact。
-- **改什么去哪**：查 `ARCHITECTURE.md` §2.1 的对照表；表里没有的改动类型，先补表再动手。
+- **改什么去哪**：按 `ARCHITECTURE.md` §2.1 确定归属和验证方法，未列类型也按该节判断是否可直接处理。暂停条件见 `ARCHITECTURE.md` §7。
 
 ## 2. 一次改动的流程
 
@@ -41,13 +41,20 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
   - Linear Issue 中贴 GitHub Issue 链接。
 - 分工：Linear 承载背景、验收标准、阻塞、裁决与进度评论；GitHub Issue 承载与代码直接相关的讨论，并由 PR 关闭。两边结论不一致时以 Linear 为准，并回填 GitHub。
 - 跨域接口任务先在 `robot_interfaces` 开 design Issue 承载裁决。
-- 例外：架构规范及其门禁工具（`ARCHITECTURE.md`、`tools/arch_check.py` 等）的改动用 `feature/arch-<slug>` 分支，不建 Issue（用户 2026-10-28）。
+- 架构规范及其门禁工具（`ARCHITECTURE.md`、`tools/arch_check.py` 等）沿用 `feature/arch-<slug>` 分支，同样须互链 Linear 和 GitHub Issue。仅做只读分析、不产生交付改动时无需建单。
 
 ### 2.2 分支与 worktree
 
 - `main` 是唯一长期分支，也是 V3 主线。禁止直接 push、force push 和改写共享历史。
 - 工作分支：`feature/<slug>`、`bugfix/<slug>`、`hotfix/<slug>`、`release/vX.Y`。`<slug>` 用看名字就懂的英文短语描述改动内容，如 `feature/base-control-mode`、`bugfix/kinco-stale-position`；不放 Linear ID（任务号写在 commit 和 PR 里）。小写、连字符分词，禁止 `tmp`、`wip`、`test` 等无信息名称。
 - 一个 worktree 只有一个写入者；并行开发用各自的 worktree 和不重叠的范围。分支落后时把 `main` 合进来，不 rebase 后强推。
+
+#### 远端分支保留与归档
+
+- PR 合并后，由 GitHub 自动删除本仓库中允许删除的远端开发源分支。仅关闭、未合并的 PR 不适用；本地分支和 worktree 不随之删除。
+- 需要长期保留的版本使用 Git Tag 标记对应提交，不用开发分支归档。
+- 远端开发分支至少 14 天未更新，且没有关联的开放 PR（含 Draft）时，请分支负责人确认是否保留。未获确认不得删除，不按天数自动清理。
+- 手动删除历史分支前，核对分支最新提交、PR 合入情况和依赖。若有独立提交，先请负责人确认是否归档；需要归档时，先核实远端 Tag 指向目标提交，再删除分支。判断时注意 squash 合并会改变提交 SHA。
 
 ### 2.3 一个 PR 一个目的
 
@@ -111,7 +118,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 
 - `type`：`feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `ci` `revert`。
 - `scope` 按资产：`rt-control`（`src/rt_control/**`、`docker/rt-control/**`、`hostsetup/**`）、`interfaces`、`description`、`deploy`、`tools`、`ci`、`docs`、`governance`；也可用包名（如 `enable_manager`）。跨 scope 优先拆提交。
-- `[任务号]` 写 Linear ID；无 Issue 的架构任务写 `arch-<slug>`。
+- `[任务号]` 统一写 Linear ID，包括架构规范及门禁工具的提交。
 - 一个提交只做一件可描述、可回滚的事；不夹带无关格式化、生成物、调试代码；禁止 `update`、`fix bug`、`wip` 之类描述。
 - 提交前：`git status --short --branch`、`git diff --check`，逐行审查 `git diff` 与 `git diff --cached`（含未跟踪文件）。
 
@@ -165,13 +172,13 @@ Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGE
 
 | 事件 | 执行 |
 | --- | --- |
-| PR opened / synchronize / reopened / labeled | `rt-control-ci`：`governance`（pre-commit = `tools/quality_gate.sh` + PR 契约门禁） |
-| PR 带 `full-ci` 标签 | 另跑完整 `build`（干净环境：上游依赖、补丁、IgH、全量构建与测试） |
+| PR opened / synchronize / reopened / labeled | 始终执行 `governance`（质量与 PR 契约门禁）。普通包改动另构建受影响包、下游和所需依赖，测试改动包及下游；纯文档不构建 ROS。 |
+| 高风险、影响范围未知或带 `full-ci` 标签的 PR | 完整 `build`（干净环境：上游依赖、补丁、IgH、全域构建与回归） |
 | 每晚 23:00（北京时间；GitHub 可能推迟数小时启动）、手动触发 | 在 `main` 上跑完整 `build`；失败时由提交者第二天修复 |
 | PR edited | `pr-metadata-governance`：只校验 PR 契约 |
 | push(main) | 不运行 |
 
-用户 2026-10-30 选定方案 A：PR 只等快速门禁，完整构建改为每晚。改动构建配置、包清单（`package.xml`/`CMakeLists.txt`/`deps.repos`/`patches/`/`docker/`/`.github/`/`tools/bootstrap_native_dev.sh`）的 PR 应打 `full-ci` 标签或由作者本地完成对应构建。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不构建生产镜像。
+按[选测规则](../tools/README.md#scope)自动确定范围。可以追加测试或用 `full-ci` 升级，不得手动缩减必跑项。上游关节轨迹控制器测试在完整验证中单独串行执行。PR 修改说明不重跑编译。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不构建生产镜像。
 
 ### 6.7 权限
 
@@ -190,4 +197,4 @@ Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGE
 - **实机时间线**：实机验证在 `PROGRESS.md` 追加一行，历史行不改。
 - **阻塞与裁决**：`BLOCKED-questions.md` 只记缺少权威事实的阻塞问题和用户裁决，写入前须用户确认；解决后标 `RESOLVED` 并写明证据。
 - **Issue 进度**：Linear 评论只写本次新增事实，用 §6.2 的摘要格式；PR 链接回填到 Linear 和 GitHub Issue。
-- **必须暂停并请求裁决**的情形见 `AGENTS.md` §8：与已有规则或裁决冲突、需要猜测硬件或安全事实、破坏性接口变更的迁移顺序不明、需要未授权的硬件动作、构建或测试失败而无法支撑完成声明等。
+- **失败与暂停**：离线构建或测试失败按 `AGENTS.md` §6 定位、修复并复验。触发 `AGENTS.md` §8 或 `ARCHITECTURE.md` §7 时，暂停受影响部分并请求裁决。
