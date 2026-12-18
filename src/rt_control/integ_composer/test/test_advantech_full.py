@@ -178,6 +178,8 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
     assert (plc["package"], plc["executable"]) == ("periph_plc_io", "plc_io_modbus")
     parameters = yaml.safe_load(real.files[plc["config_file"]])["plc_io_modbus"]["ros__parameters"]
     outputs = parameters["digital"]["outputs"]
+    assert outputs["vacuum_pump_relay"]["second_do_address"] == 9
+    assert outputs["vacuum_pump_relay"]["left_do_address"] == 9
     assert (
         outputs["vacuum_pump_relay"]["do_address"],
         outputs["left_vacuum_valve"]["do_address"],
@@ -199,7 +201,8 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
     keys = parameters["battery_keys"]
     assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
     assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
-    assert parameters["vacuum_system"]["configured"] and parameters["pressure_system"]["configured"]
+    assert parameters["vacuum_system"]["configured"] is True
+    assert parameters["pressure_system"]["configured"] is False
     assert "optional_peripherals" not in full(mock=True).lifecycle
 
 
