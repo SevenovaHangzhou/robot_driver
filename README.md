@@ -30,7 +30,7 @@ RT-Control 不负责：
 - `src/vendor/robot_interfaces`：由 `deps.repos` 固定 SHA 导入的公共契约、接口包与
   `robot_interfaces_qos`；`src/interfaces/source-lock.yaml` 保存同一身份元数据。
 - `src/interfaces/rt_control_interfaces`：仅供 RT-Control 域内使用的
-  `PlcIoState`、`RtEnable` 等 msg/srv。
+  `PlcIoState`、`SetVacuumSpeed` 等 msg/srv。
 - `src/vendor/robot_interfaces/contract/views/rt_control.md`：随 vendor 导入的 RT-Control
   契约视图，不是本仓库的第二份事实源。
 
