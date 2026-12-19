@@ -16,6 +16,7 @@ from robot_rt_control_interfaces.msg import SensorStatus, SensorStatusArray
 from robot_rt_control_interfaces.srv import SetEnabled
 from robot_system_interfaces.msg import ErrorCode
 from rt_control_interfaces.msg import PlcIoState
+from rt_control_interfaces.srv import SetVacuumSpeed
 from std_msgs.msg import UInt8
 from std_srvs.srv import Trigger
 from sensor_msgs.msg import FluidPressure
@@ -33,6 +34,7 @@ class FakePlc:
         self.stuck = False
         self.samples = []
         self.registers = {LEFT_AI: 1000, RIGHT_AI: 1000}  # 0 kPa
+        self.outputs = {0: 0, 1: 0}
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(4)
@@ -72,6 +74,12 @@ class FakePlc:
                     body = pdu[:5]
                 elif function == 4:
                     body = bytes([4, 2]) + struct.pack(">H", self.registers[address])
+                elif function == 3:
+                    body = bytes([3, 2]) + struct.pack(">H", self.outputs[address])
+                elif function == 6:
+                    self.writes.append(pdu)
+                    self.outputs[address] = value
+                    body = pdu[:5]
                 else:
                     body = bytes([function | 0x80, 1])
                 connection.sendall(struct.pack(">HHHB", tid, 0, len(body) + 1, unit) + body)
@@ -88,6 +96,8 @@ def plc(request):
         "digital.module.port": fake.port,
         "analog.module.host": "127.0.0.1",
         "analog.module.port": fake.port,
+        "analog_speed.module.host": "127.0.0.1",
+        "analog_speed.module.port": fake.port,
         "vacuum_system.configured": True,
         "pressure_system.configured": pressure_configured,
         "vacuum_system.right_valve_control_enabled": right_control,
@@ -98,6 +108,10 @@ def plc(request):
         "analog.inputs.left_vacuum_sensor.sensor_id": "ZSE30A-left",
         "analog.inputs.right_vacuum_sensor.register": RIGHT_AI,
         "analog.inputs.right_vacuum_sensor.sensor_id": "ZSE30A-right",
+        "analog_speed.outputs.left_pump_speed.register": 0,
+        "analog_speed.outputs.right_pump_speed.register": 1,
+        "analog_speed.outputs.pump_speed.max_voltage": 5.0,
+        "analog_speed.outputs.pump_speed.max_raw": 10000,
         "poll_period": 0.05,
     }
     if not pressure_configured:
@@ -143,6 +157,10 @@ def plc(request):
             name: peer.create_client(SetEnabled, f"/rt/vacuum/{name}/set_enabled")
             for name in ("pump", "left_valve", "right_valve")
         }
+        speed_clients = {
+            name: peer.create_client(SetVacuumSpeed, f"/rt/vacuum/{name}_pump/set_speed")
+            for name in ("left", "right")
+        }
 
         def call(name, enabled, reason='test'):
             future = clients[name].call_async(SetEnabled.Request(enabled=enabled, reason=reason))
@@ -155,9 +173,16 @@ def plc(request):
                 rclpy.spin_once(peer, timeout_sec=0.02)
 
         assert clients['pump'].wait_for_service(timeout_sec=10.0)
+        assert all(client.wait_for_service(timeout_sec=2.0) for client in speed_clients.values())
         assert clients['left_valve'].wait_for_service(timeout_sec=10.0)
         assert clients['right_valve'].wait_for_service(timeout_sec=2.0) == right_control
         spin(0.5)
+        fake.speed_clients = speed_clients
+        def set_speed(side, voltage):
+            future = speed_clients[side].call_async(SetVacuumSpeed.Request(voltage=voltage))
+            rclpy.spin_until_future_complete(peer, future, timeout_sec=5.0)
+            return future.result()
+        fake.set_speed = set_speed
         yield fake, call, spin, pressures, statuses
     finally:
         rclpy.shutdown()
@@ -296,3 +321,25 @@ def test_pressure_is_gauge_pascal_and_invalid_samples_only_reach_the_sensor_stat
     assert by_topic["/rt/vacuum/left/pressure"].measurement_state == SensorStatus.MEASUREMENT_VALID
     outputs = {sensor.sensor_id: sensor for sensor in statuses[-1].sensors}["vacuum_outputs"]
     assert outputs.measurement_state == SensorStatus.MEASUREMENT_VALID
+
+
+def test_pump_speed_writes_configured_analog_channels(plc):
+    fake, _, spin, _, _ = plc
+    response = fake.set_speed('left', 2.5)
+    assert response.accepted and response.raw == 5000
+    assert response.voltage == pytest.approx(2.5)
+    assert fake.outputs[0] == 5000
+    response = fake.set_speed('right', 1.0)
+    assert response.accepted and response.raw == 2000
+    assert fake.outputs[1] == 2000
+    spin(0.1)
+    assert fake.samples[-1].left_pump_speed_valid
+    assert fake.samples[-1].left_pump_speed_voltage == pytest.approx(2.5)
+    assert fake.samples[-1].right_pump_speed_voltage == pytest.approx(1.0)
+
+
+def test_pump_speed_rejects_out_of_range_without_write(plc):
+    fake, _, _, _, _ = plc
+    before = dict(fake.outputs)
+    response = fake.set_speed('left', 5.1)
+    assert not response.accepted and fake.outputs == before
