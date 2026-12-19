@@ -1,12 +1,6 @@
 # Advantech PLC IO: digital module 192.168.1.12 (coil addresses 8/9 pumps, 5 left valve, 4 right
 # valve: swapped after the user found them reversed on site 2026-12-08, ELECTRI-267),
 # analog module 192.168.1.13 (AI0 left, AI1 right pressure).
-# Pressure calibration (user 2026-12-02, TEMPORARY): span from the LEFT 12/01 two-point fit
-# (0.0 and -52.0 kPa on the sensor display: 1841.75 / 5897.39 -> 4055.64 counts per -101 kPa);
-# zeros re-taken 12/02 19:41 at atmosphere (display 0.1 kPa, pump/valves off): left 1903.2, right 1876.8
-# (10 s means; 17:00 values were 1558.8 / 1538.3).
-# RIGHT span is assumed equal to the left (not measured). The analog zero drifted ~0.17 V between
-# days and ~0.21 V within 2.5 h on 12/02; readings are indicative only until 4-20 mA sensors replace these.
 # Battery Key outputs (ELECTRI-270): DO2 right battery pack Key (a 500 ms pulse switched the right pack
 # off on 2026-12-09), DO1 left pack Key (by elimination, not pulsed); each pulse toggles the pack.
 # Only the guarded battery_keys power-off services below write DO1/DO2; no vacuum output may use
@@ -74,6 +68,6 @@ plc_io_modbus:
     vacuum_system:
       configured: true
     poll_period: 0.2
-    # Analog module out of service. Keep the calibration for recommissioning.
+    # Match the Advantech configuration deployed on 2026-12-18 (ELECTRI-303).
     pressure_system:
-      configured: false
+      configured: true
