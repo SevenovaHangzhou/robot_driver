@@ -65,6 +65,21 @@ plc_io_modbus:
           full_scale_kpa: -101.0
           valid_raw_min: 3600
           valid_raw_max: 21000
+    analog_speed:
+      module:
+        host: 192.168.1.15
+        interface: ''
+        port: 502
+        unit_id: 1
+        timeout_ms: 1000
+      outputs:
+        left_pump_speed:
+          register: 0  # MT3A-AQ0810 AO00
+        right_pump_speed:
+          register: 1  # MT3A-AQ0810 AO01
+        pump_speed:
+          max_voltage: 5.0
+          max_raw: 10000
     vacuum_system:
       configured: true
     poll_period: 0.2

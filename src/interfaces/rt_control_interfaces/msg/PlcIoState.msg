@@ -25,3 +25,10 @@ float32 right_pressure_kpa
 
 uint16 io_alarm
 string error
+
+bool left_pump_speed_valid
+float32 left_pump_speed_voltage
+uint16 left_pump_speed_raw
+bool right_pump_speed_valid
+float32 right_pump_speed_voltage
+uint16 right_pump_speed_raw
