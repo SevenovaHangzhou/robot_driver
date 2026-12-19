@@ -202,7 +202,7 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
     assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
     assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
     assert parameters["vacuum_system"]["configured"] is True
-    assert parameters["pressure_system"]["configured"] is False
+    assert parameters["pressure_system"]["configured"] is True
     assert "optional_peripherals" not in full(mock=True).lifecycle
 
 
