@@ -100,9 +100,7 @@ void describeLimit(
 bool RollingBuffer::configure(
   const BufferConfiguration & configuration, const DynamicEnvelope & envelope) noexcept
 {
-  if (
-    configuration.capacity < 2U || configuration.capacity > kTransportMaxPoints ||
-    configuration.max_horizon_ns == 0U) {
+  if (configuration.capacity < 2U || configuration.max_horizon_ns == 0U) {
     return false;
   }
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
@@ -117,6 +115,11 @@ bool RollingBuffer::configure(
   if (!limit_checker_.configure(envelope)) {
     return false;
   }
+  try {
+    image_.points.reserve(configuration.capacity);
+  } catch (...) {
+    return false;
+  }
   configuration_ = configuration;
   clear();
   return true;
@@ -124,7 +127,11 @@ bool RollingBuffer::configure(
 
 void RollingBuffer::clear() noexcept
 {
-  image_ = TrajectoryImage{};
+  image_.points.clear();
+  image_.point_count = 0U;
+  image_.generation = 0U;
+  image_.earliest_changed_ns = 0U;
+  image_.final = false;
   anchor_ = JointPoint{};
 }
 
@@ -231,10 +238,15 @@ RejectCode RollingBuffer::prepare(
   if (continuity != RejectCode::kNone) {
     return continuity;
   }
-  if (prefix_count + batch.point_count > configuration_.capacity) {
+  if (prefix_count > configuration_.capacity - batch.point_count) {
     return RejectCode::kCapacityExceeded;
   }
 
+  try {
+    candidate.points.resize(prefix_count + batch.point_count);
+  } catch (...) {
+    return RejectCode::kCapacityExceeded;
+  }
   candidate.point_count = prefix_count + batch.point_count;
   candidate.generation = image_.generation + 1U;
   candidate.final = batch.final;
@@ -269,6 +281,12 @@ RejectCode RollingBuffer::prepare(
 RejectCode RollingBuffer::commit(
   const TrajectoryImage & candidate, const AdmissionContext & context) noexcept
 {
+  if (candidate.point_count < 2U || candidate.point_count > candidate.points.size()) {
+    return RejectCode::kInvalidShape;
+  }
+  if (candidate.point_count > configuration_.capacity) {
+    return RejectCode::kCapacityExceeded;
+  }
   if (candidate.earliest_changed_ns < context.replaceable_from_ns) {
     return RejectCode::kLateReplace;
   }
@@ -276,7 +294,11 @@ RejectCode RollingBuffer::commit(
   if (horizon != RejectCode::kNone) {
     return horizon;
   }
-  copyTrajectoryImageEffective(candidate, image_);
+  try {
+    copyTrajectoryImageEffective(candidate, image_);
+  } catch (...) {
+    return RejectCode::kCapacityExceeded;
+  }
   return RejectCode::kNone;
 }
 
@@ -305,17 +327,22 @@ bool sampleTrajectoryImageMonotonic(
   JointPoint & point, std::size_t * segment_advances) noexcept
 {
   if (
-    image.point_count == 0U || time_ns < image.points[0].time_ns ||
-    time_ns > image.points[image.point_count - 1U].time_ns) {
+    image.point_count == 0U || image.point_count > image.points.size() ||
+    time_ns < image.points[0].time_ns || time_ns > image.points[image.point_count - 1U].time_ns) {
     return false;
   }
   const bool reset = !cursor.initialized || cursor.generation != image.generation ||
                      time_ns < cursor.last_time_ns || cursor.point_index >= image.point_count;
   std::size_t index = reset ? 0U : cursor.point_index;
   std::size_t advances = 0U;
-  while (index + 1U < image.point_count && image.points[index + 1U].time_ns <= time_ns) {
-    ++index;
-    ++advances;
+  if (reset || (index + 1U < image.point_count && image.points[index + 1U].time_ns <= time_ns)) {
+    const auto first = image.points.begin() + index;
+    const auto upper = std::upper_bound(
+      first, image.points.begin() + image.point_count, time_ns,
+      [](std::uint64_t time, const JointPoint & knot) { return time < knot.time_ns; });
+    const auto next = static_cast<std::size_t>(upper - image.points.begin() - 1);
+    advances = next - index;
+    index = next;
   }
   if (time_ns == image.points[index].time_ns) {
     point = image.points[index];

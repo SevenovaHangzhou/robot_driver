@@ -14,7 +14,11 @@ bool RollingSnapshotExchange::publish(
   }
   auto & snapshot = slots_.writingSlot();
   snapshot.session_epoch = session_epoch;
-  copyTrajectoryImageEffective(trajectory, snapshot.trajectory);
+  try {
+    copyTrajectoryImageEffective(trajectory, snapshot.trajectory);
+  } catch (...) {
+    return false;
+  }
   snapshot.arrival_time_ns = arrival_time_ns;
   snapshot.publication_sequence = ++publication_sequence_;
   slots_.publish();

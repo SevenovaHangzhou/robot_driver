@@ -1,6 +1,6 @@
 # Advantech full machine (ELECTRI-239, user 2026-11-22); merged by integ_composer read_manifest().
 # One controller_manager: chassis, lift, both arms, wrist force sensors, steering encoders and the
-# head. The arms group (15-axis trajectory <-> 14-axis rolling) and the chassis group (swerve <->
+# head. The arms group (15-axis trajectory <-> 15-axis Rolling) and the chassis group (swerve <->
 # wheel trajectory) switch modes independently; the head is a companion of the one enable state.
 profiles:
   advantech_full:

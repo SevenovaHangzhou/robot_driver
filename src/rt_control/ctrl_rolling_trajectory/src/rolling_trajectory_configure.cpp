@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "rclcpp/subscription_options.hpp"
@@ -25,7 +26,7 @@ constexpr std::uint64_t kNanosecondsPerMillisecond = 1'000'000U;
 
 // Every value comes from the composed artifact (motion policy and robot model); a missing one
 // leaves its sentinel here and is rejected at configure.
-constexpr std::array<std::string_view, 22> kManagedParameterNames = {
+constexpr std::array<std::string_view, 23> kManagedParameterNames = {
   "joints",
   "joint_position_lower",
   "joint_position_upper",
@@ -41,6 +42,7 @@ constexpr std::array<std::string_view, 22> kManagedParameterNames = {
   "nominal_controller_period_ms",
   "maximum_controller_period_ms",
   "feedback_age_limit_ms",
+  "feedback_age_state_interface",
   "takeover_tolerances",
   "splice_position_tolerances",
   "splice_velocity_tolerances",
@@ -81,13 +83,16 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_init()
   }
   auto_declare<std::vector<std::string>>("stop_groups", {});
   for (const char * name :
-       {"buffer_capacity", "max_horizon_ms", "update_timeout_ms", "replace_lead_ms",
-        "state_publish_period_ms", "nominal_controller_period_ms", "maximum_controller_period_ms",
-        "low_water_guard_ms"}) {
+       {"max_horizon_ms", "update_timeout_ms", "replace_lead_ms", "state_publish_period_ms",
+        "nominal_controller_period_ms", "maximum_controller_period_ms",
+        "one_cycle_detection_guard_ms", "stop_time_growth_guard_ms",
+        "non_rt_to_rt_visibility_guard_ms", "period_quantization_guard_ms", "low_water_guard_ms"}) {
     auto_declare<std::int64_t>(name, 0);
   }
+  auto_declare<std::int64_t>("buffer_capacity", -1);
   auto_declare<double>("position_margin", -1.0);
   auto_declare<double>("feedback_age_limit_ms", 0.0);
+  auto_declare<std::string>("feedback_age_state_interface", kFeedbackAgeInterface);
   parameters_frozen_.store(false, std::memory_order_relaxed);
   parameter_callback_handle_ = get_node()->add_on_set_parameters_callback(
     [this](const std::vector<rclcpp::Parameter> & parameters) {
@@ -115,9 +120,18 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
         get_node()->get_parameter("joints").as_string_array(), candidate.joints, error)) {
     return false;
   }
+  BatchMessage::_points_type::value_type wire_point;
+  static_assert(
+    std::tuple_size_v<decltype(wire_point.positions)> == kAxisCount,
+    "Rolling requires the fixed 15-axis public interface");
+  static_assert(
+    std::tuple_size_v<decltype(wire_point.velocities)> == kAxisCount,
+    "Rolling requires the fixed 15-axis public interface");
   const std::int64_t capacity = get_node()->get_parameter("buffer_capacity").as_int();
-  if (capacity < 2 || capacity > static_cast<std::int64_t>(kTransportMaxPoints)) {
-    error = "buffer_capacity must be in [2, 256]";
+  if (
+    capacity < 2 || static_cast<std::uint64_t>(capacity) >
+                      static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+    error = "buffer_capacity must be a finite count of at least 2";
     return false;
   }
   candidate.buffer_capacity = static_cast<std::size_t>(capacity);
@@ -150,6 +164,12 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
   candidate.feedback_age_limit_ms = get_node()->get_parameter("feedback_age_limit_ms").as_double();
   if (!std::isfinite(candidate.feedback_age_limit_ms) || candidate.feedback_age_limit_ms <= 0.0) {
     error = "feedback_age_limit_ms must be finite and positive";
+    return false;
+  }
+  candidate.feedback_age_state_interface =
+    get_node()->get_parameter("feedback_age_state_interface").as_string();
+  if (candidate.feedback_age_state_interface.empty()) {
+    error = "feedback_age_state_interface must not be empty";
     return false;
   }
 
@@ -224,10 +244,17 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
   }
   DynamicEnvelope envelope;
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    envelope.axes[axis] =
-      AxisEnvelope{lower[axis],        upper[axis],        velocity[axis],     velocity[axis],
-                   acceleration[axis], acceleration[axis], acceleration[axis], acceleration[axis],
-                   margins[axis],      margins[axis]};
+    const double margin = margins[axis];
+    envelope.axes[axis] = AxisEnvelope{lower[axis],
+                                       upper[axis],
+                                       velocity[axis],
+                                       velocity[axis],
+                                       acceleration[axis],
+                                       acceleration[axis],
+                                       acceleration[axis],
+                                       acceleration[axis],
+                                       margin,
+                                       margin};
   }
 
   BufferConfiguration buffer_configuration;
@@ -235,20 +262,21 @@ bool RollingTrajectoryController::loadRuntimeConfiguration(std::string & error)
   buffer_configuration.max_horizon_ns = candidate.max_horizon_ns;
   buffer_configuration.splice_position_tolerance = candidate.splice_position_tolerances;
   buffer_configuration.splice_velocity_tolerance = candidate.splice_velocity_tolerances;
-  StopEnvelope stop_envelope;
-  stop_envelope.deceleration = candidate.stop_deceleration;
-  stop_envelope.jerk = candidate.stop_jerk;
-  stop_envelope.lift = candidate.stop_lift;
-  StopTrajectory stop_trajectory;
-  if (
-    !buffer_.configure(buffer_configuration, envelope) ||
-    !stop_trajectory.configure(envelope, stop_envelope)) {
+  if (!buffer_.configure(buffer_configuration, envelope)) {
     error = "buffer configuration or robot-model limits are invalid";
     return false;
   }
-  envelope_ = envelope;
-  stop_envelope_ = stop_envelope;
-  rt_stop_trajectory_ = stop_trajectory;
+  const RollingExecutionConfiguration execution_configuration{
+    candidate.nominal_controller_period_ns,
+    candidate.maximum_controller_period_ns,
+    candidate.replace_lead_ns,
+    candidate.update_timeout_ns,
+    candidate.low_water_guard_ns,
+    StopEnvelope{candidate.stop_deceleration, candidate.stop_jerk, candidate.stop_lift}};
+  if (!execution_.configure(execution_configuration, envelope)) {
+    error = "rolling execution configuration is invalid";
+    return false;
+  }
   runtime_configuration_ = candidate;
   return true;
 }
@@ -266,7 +294,10 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  callback_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  if (!callback_group_) {
+    callback_group_ =
+      get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+  }
   rejection_publisher_ = get_node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
     "~/rejection", rclcpp::QoS(1).reliable().transient_local());
   state_publisher_ = get_node()->create_publisher<StateMessage>(
@@ -289,18 +320,10 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
 
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
     observed_positions_[axis].store(0.0, std::memory_order_relaxed);
-    desired_positions_[axis].store(0.0, std::memory_order_relaxed);
   }
   observed_feedback_age_ms_.store(0.0, std::memory_order_relaxed);
-  rt_session_state_.store(
-    static_cast<std::uint8_t>(SessionState::kNone), std::memory_order_relaxed);
-  stop_reason_.store(static_cast<std::uint8_t>(StopReason::kNone), std::memory_order_relaxed);
-  execution_time_ns_.store(0U, std::memory_order_relaxed);
-  active_generation_.store(0U, std::memory_order_relaxed);
-  buffered_until_ns_.store(0U, std::memory_order_relaxed);
-  replaceable_from_ns_.store(0U, std::memory_order_relaxed);
   prime_start_ns_.store(0, std::memory_order_relaxed);
-  session_epoch_.store(0U, std::memory_order_relaxed);
+  session_epoch_.store(execution_.sessionEpoch(), std::memory_order_relaxed);
   session_publication_floor_.store(1U, std::memory_order_relaxed);
   initial_handoff_gate_.clear(std::memory_order_relaxed);
   configured_ = true;

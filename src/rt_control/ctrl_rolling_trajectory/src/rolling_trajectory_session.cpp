@@ -1,5 +1,6 @@
 #include "ctrl_rolling_trajectory/rolling_trajectory_controller.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -67,7 +68,7 @@ void RollingTrajectoryController::handleBatch(const BatchMessage::SharedPtr mess
   if (!message) {
     return;
   }
-  std::array<PointView, kTransportMaxPoints> point_views{};
+  std::vector<PointView> point_views{};
   std::unique_lock<std::mutex> lock(callback_mutex_, std::defer_lock);
   {
     BlockingFlagGuard initial_handoff(initial_handoff_gate_);
@@ -87,17 +88,20 @@ void RollingTrajectoryController::handleBatch(const BatchMessage::SharedPtr mess
 }
 
 std::uint8_t RollingTrajectoryController::admitBatch(
-  const BatchMessage & message, std::array<PointView, kTransportMaxPoints> & point_views)
+  const BatchMessage & message, std::vector<PointView> & point_views)
 {
   if (message.epoch != activation_epoch_) {
+    admission_failure_ = "wrong_epoch";
     return State::WRONG_EPOCH;
   }
   if (message.sequence <= epoch_sequence_) {
+    admission_failure_ = "stale_sequence";
     return State::STALE_SEQUENCE;
   }
   epoch_sequence_ = message.sequence;
   const std::size_t point_count = message.points.size();
-  if (point_count == 0U || point_count > kTransportMaxPoints) {
+  if (point_count < 2U || point_count > runtime_configuration_.buffer_capacity) {
+    admission_failure_ = "input_capacity";
     return State::INVALID_BATCH;
   }
   const auto now_ns = get_node()->now().nanoseconds();
@@ -107,7 +111,7 @@ std::uint8_t RollingTrajectoryController::admitBatch(
     return State::LATE_REPLACE;
   }
 
-  const auto state = static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire));
+  const auto state = sessionState();
   std::int64_t offset_ns = 0;
   if (
     state == SessionState::kRunning ||
@@ -128,6 +132,12 @@ std::uint8_t RollingTrajectoryController::admitBatch(
   }
   if (offset_ns < 0) {
     return State::LATE_REPLACE;
+  }
+  try {
+    point_views.resize(point_count);
+  } catch (...) {
+    admission_failure_ = "point_view_allocation";
+    return State::NOT_ACCEPTING;
   }
   for (std::size_t index = 0U; index < point_count; ++index) {
     const auto & point = message.points[index];
@@ -157,12 +167,8 @@ std::uint8_t RollingTrajectoryController::admitBatch(
   if (result != RejectCode::kNone) {
     return publicResult(result);
   }
-  if (!snapshot_exchange_.publish(
+  if (!execution_.publishTrajectory(
         session_epoch_.load(std::memory_order_acquire), buffer_.image(), steadyNowNs())) {
-    std::uint8_t expected = static_cast<std::uint8_t>(StopReason::kNone);
-    (void)stop_reason_.compare_exchange_strong(
-      expected, static_cast<std::uint8_t>(StopReason::kInternalInvariant),
-      std::memory_order_acq_rel, std::memory_order_acquire);
     stop_requested_.store(true, std::memory_order_release);
     admission_failure_ = "snapshot_publish_failed";
     return State::NOT_ACCEPTING;
@@ -178,9 +184,26 @@ std::uint8_t RollingTrajectoryController::startSession(std::int64_t start_ns)
     admission_failure_ = "feedback_stale";
     return State::NOT_ACCEPTING;
   }
+  // A live transition to HOLDING can precede the final hardware write. Only a completed
+  // publication may anchor another session; otherwise admission could splice from the
+  // previous cycle's command while execution has already reached the terminal command.
+  const auto & reference = readRtStateView();
+  const auto execution_state = execution_.state();
+  if (
+    reference.session_epoch != execution_.sessionEpoch() ||
+    reference.session_state != execution_state ||
+    (execution_state != SessionState::kNone && execution_state != SessionState::kHolding &&
+     !(execution_state == SessionState::kPriming && buffer_.image().point_count == 0U)) ||
+    !execution_.desiredIsValid(reference.desired) ||
+    !std::all_of(
+      reference.desired.velocities.begin(), reference.desired.velocities.end(),
+      [](double velocity) { return velocity == 0.0; })) {
+    admission_failure_ = "hold_not_published";
+    return State::NOT_ACCEPTING;
+  }
   JointPoint anchor;
   for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
-    const double hold = desired_positions_[axis].load(std::memory_order_acquire);
+    const double hold = reference.desired.positions[axis];
     const double actual = observed_positions_[axis].load(std::memory_order_acquire);
     if (
       !std::isfinite(actual) ||
@@ -191,7 +214,7 @@ std::uint8_t RollingTrajectoryController::startSession(std::int64_t start_ns)
     anchor.positions[axis] = hold;
   }
   const auto epoch = session_epoch_.load(std::memory_order_acquire);
-  const auto publication = snapshot_exchange_.latestPublicationSequence();
+  const auto publication = execution_.latestPublicationSequence();
   if (
     epoch == std::numeric_limits<std::uint64_t>::max() ||
     publication == std::numeric_limits<std::uint64_t>::max()) {
@@ -201,22 +224,15 @@ std::uint8_t RollingTrajectoryController::startSession(std::int64_t start_ns)
   if (!buffer_.reset(anchor)) {
     return State::LIMIT_EXCEEDED;
   }
-  const auto stop = static_cast<StopReason>(stop_reason_.load(std::memory_order_acquire));
+  const auto stop = execution_.stopReason();
   if (stop != StopReason::kNone) {
     previous_stop_reason_ = publicStopReason(stop);
   }
   session_origin_ns_ = start_ns;
-  execution_time_ns_.store(0U, std::memory_order_release);
-  active_generation_.store(0U, std::memory_order_release);
-  buffered_until_ns_.store(0U, std::memory_order_release);
-  replaceable_from_ns_.store(0U, std::memory_order_release);
   prime_start_ns_.store(start_ns, std::memory_order_release);
   session_publication_floor_.store(publication + 1U, std::memory_order_release);
-  stop_reason_.store(static_cast<std::uint8_t>(StopReason::kNone), std::memory_order_release);
   stop_requested_.store(false, std::memory_order_release);
   session_epoch_.store(epoch + 1U, std::memory_order_release);
-  rt_session_state_.store(
-    static_cast<std::uint8_t>(SessionState::kPriming), std::memory_order_release);
   return State::ACCEPTED;
 }
 

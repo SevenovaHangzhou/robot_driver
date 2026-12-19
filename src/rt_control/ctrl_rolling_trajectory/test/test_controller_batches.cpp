@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "rclcpp/serialization.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <memory>
 #include <map>
@@ -37,6 +39,7 @@ namespace
 
 thread_local bool track_allocations = false;
 thread_local std::uint64_t tracked_allocation_count = 0U;
+thread_local std::uint64_t tracked_deallocation_count = 0U;
 
 void countAllocation() noexcept
 {
@@ -79,21 +82,25 @@ void * operator new[](std::size_t size)
 
 void operator delete(void * memory) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete(void * memory, std::size_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::size_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -111,11 +118,13 @@ void * operator new[](std::size_t size, const std::nothrow_t &) noexcept
 
 void operator delete(void * memory, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -139,21 +148,25 @@ void * operator new[](std::size_t size, std::align_val_t alignment)
 
 void operator delete(void * memory, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete(void * memory, std::size_t, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::size_t, std::align_val_t) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -171,11 +184,13 @@ void * operator new[](std::size_t size, std::align_val_t alignment, const std::n
 
 void operator delete(void * memory, std::align_val_t, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
 void operator delete[](void * memory, std::align_val_t, const std::nothrow_t &) noexcept
 {
+  if (track_allocations && memory) ++tracked_deallocation_count;
   std::free(memory);
 }
 
@@ -211,12 +226,12 @@ public:
 
   static SessionState sessionState(const RollingTrajectoryController & controller)
   {
-    return static_cast<SessionState>(controller.rt_session_state_.load(std::memory_order_acquire));
+    return controller.sessionState();
   }
 
   static std::uint64_t executionTime(const RollingTrajectoryController & controller)
   {
-    return controller.execution_time_ns_.load(std::memory_order_acquire);
+    return controller.execution_.executionTime();
   }
 
   static std::string rejectionReason(const RollingTrajectoryController & controller)
@@ -226,24 +241,23 @@ public:
 
   static void expireAcceptedUpdate(RollingTrajectoryController & controller)
   {
-    controller.rt_last_accepted_arrival_ns_ = 0U;
+    controller.execution_.last_arrival_ns_ = 0U;
   }
 
   static void stageUnpublishedState(RollingTrajectoryController & controller)
   {
-    auto & writing = controller.rt_state_exchange_.writingSlot();
+    auto & writing = controller.execution_.state_exchange_.writingSlot();
     writing.session_state = SessionState::kStopping;
     writing.stop_reason = StopReason::kInternalInvariant;
   }
 
   static void stageCompletion(RollingTrajectoryController & controller, bool holding)
   {
-    controller.stop_reason_.store(
-      static_cast<std::uint8_t>(StopReason::kCompleted), std::memory_order_release);
+    controller.execution_.view_.stop_reason = StopReason::kCompleted;
     if (holding) {
-      controller.rt_session_state_.store(
-        static_cast<std::uint8_t>(SessionState::kHolding), std::memory_order_release);
+      controller.execution_.view_.session_state = SessionState::kHolding;
     }
+    controller.execution_.storeLiveProgress();
   }
 
   static void publishState(RollingTrajectoryController & controller)
@@ -256,31 +270,32 @@ public:
     std::lock_guard<std::mutex> lock(controller.callback_mutex_);
     auto stale = controller.readRtStateView();
     stale.published_at_ns = 0U;
-    controller.rt_state_exchange_.writingSlot() = stale;
-    controller.rt_state_exchange_.publish();
+    controller.execution_.state_exchange_.writingSlot() = stale;
+    controller.execution_.state_exchange_.publish();
   }
 
   static void advanceBoundary(RollingTrajectoryController & controller, std::uint64_t boundary_ns)
   {
-    controller.replaceable_from_ns_.store(boundary_ns, std::memory_order_release);
+    controller.execution_.view_.replaceable_from_ns = boundary_ns;
+    controller.execution_.live_replaceable_ns_.store(boundary_ns, std::memory_order_release);
   }
 
   static void advanceExecution(RollingTrajectoryController & controller, std::uint64_t execution_ns)
   {
-    controller.execution_time_ns_.store(execution_ns, std::memory_order_release);
+    controller.execution_.view_.execution_time_ns = execution_ns;
+    controller.execution_.live_execution_ns_.store(execution_ns, std::memory_order_release);
   }
 
-  static bool positionGuardAllows(
+  static StopReason stopGuard(
     RollingTrajectoryController & controller, const JointPoint & candidate)
   {
-    return controller.positionGuardAllows(candidate);
+    return controller.execution_.stop_trajectory_.check(candidate);
   }
 
   static void consumePendingTrajectory(RollingTrajectoryController & controller)
   {
     EXPECT_EQ(
-      controller.consumeLatestRtTrajectory(false),
-      RollingTrajectoryController::SnapshotConsumeResult::kAccepted);
+      controller.execution_.consumeLatest(false), RollingExecution::ConsumeResult::kAccepted);
   }
 };
 
@@ -310,6 +325,8 @@ protected:
     }
   }
 
+  virtual std::vector<rclcpp::Parameter> parameters() const { return testControllerParameters(); }
+
   void SetUp() override
   {
     for (std::size_t axis = 0U; axis < kAxisCount; ++axis) {
@@ -318,10 +335,12 @@ protected:
       command_handles_.emplace_back(kTestJointNames[axis], "position", &command_positions_[axis]);
       state_handles_.emplace_back(kTestJointNames[axis], "position", &actual_positions_[axis]);
     }
+    actual_positions_.back() = -0.5;
+    command_positions_.back() = -0.5;
     feedback_age_ms_ = 12.0;
     state_handles_.emplace_back("ethercat_domain", "process_data_age_ms", &feedback_age_ms_);
     auto options = rclcpp::NodeOptions();
-    options.parameter_overrides(testControllerParameters());
+    options.parameter_overrides(parameters());
     controller_ = std::make_unique<RollingTrajectoryController>();
     ASSERT_EQ(
       controller_->init("test_rolling_batches", "", options),
@@ -610,6 +629,28 @@ TEST_F(ControllerBatchTest, RejectionsAreReportedWithTheirSequence)
   EXPECT_EQ(Peer::state(*controller_).state, State::STARTING);
 }
 
+TEST_F(ControllerBatchTest, TimeoutBeforeFirstAdvanceKeepsTheNonzeroHoldAndAllowsRestart)
+{
+  const auto held = command_positions_;
+  const auto start = now() + rclcpp::Duration::from_seconds(0.3);
+  Peer::submit(*controller_, move(1U, start, 0.5, 0.05));
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  ASSERT_EQ(update(start), controller_interface::return_type::OK);
+  Peer::expireAcceptedUpdate(*controller_);
+  run(start + rclcpp::Duration::from_nanoseconds(kCycleNs), 50U);
+  const auto state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_UPDATE_TIMEOUT);
+  EXPECT_EQ(command_positions_, held);
+  auto restart = move(2U, now() + rclcpp::Duration::from_seconds(0.1), 0.5, 0.01);
+  restart.final = true;
+  Peer::submit(*controller_, restart);
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  run(rclcpp::Time(restart.replace_from), 130U);
+  EXPECT_EQ(Peer::state(*controller_).stop_reason, State::STOP_COMPLETED);
+  EXPECT_NEAR(command_positions_[0], held[0] + 0.01, 1e-12);
+}
+
 TEST_F(ControllerBatchTest, UpdateTimeoutStopsAndTheNextBatchStartsAgain)
 {
   const rclcpp::Time start = now() + rclcpp::Duration::from_seconds(0.05);
@@ -731,6 +772,48 @@ TEST_F(ControllerBatchTest, BufferEndWhileMovingBrakesWithinTheLimits)
   EXPECT_EQ(state.stop_reason, State::STOP_BUFFER_END);
 }
 
+class ControllerFractionalStopTest : public ControllerBatchTest
+{
+protected:
+  std::vector<rclcpp::Parameter> parameters() const override
+  {
+    auto result = testControllerParameters();
+    std::vector<double> acceleration(kAxisCount, 10.0);
+    acceleration.back() = 0.4;
+    for (auto & parameter : result) {
+      if (parameter.get_name() == "joint_acceleration_limits") {
+        parameter = rclcpp::Parameter("joint_acceleration_limits", acceleration);
+      }
+    }
+    return result;
+  }
+};
+
+TEST_F(ControllerFractionalStopTest, TimeoutAtFractionalVelocityReachesHoldingWithoutUpdateErrors)
+{
+  constexpr double speed = 0.01485140217494543;
+  const auto start = now() + rclcpp::Duration::from_seconds(0.05);
+  auto batch = move(1U, start, 0.4, 0.0);
+  const double hold = command_positions_.back();
+  batch.points.insert(batch.points.begin() + 1, batch.points.front());
+  batch.points[1].time_from_start = rclcpp::Duration::from_seconds(0.1);
+  batch.points[1].positions.back() = hold + 0.5 * speed * 0.1;
+  batch.points[1].velocities.back() = speed;
+  batch.points[2].positions.back() = batch.points[1].positions.back() + speed * 0.3;
+  batch.points[2].velocities.back() = speed;
+  Peer::submit(*controller_, batch);
+  ASSERT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  auto time = run(start, 26U);  // Reach the exact 100 ms knot after priming.
+  Peer::expireAcceptedUpdate(*controller_);
+  run(time, 30U);
+  const auto state = Peer::state(*controller_);
+  EXPECT_EQ(state.state, State::HOLDING);
+  EXPECT_EQ(state.stop_reason, State::STOP_UPDATE_TIMEOUT);
+  const auto held = Peer::held(*controller_);
+  ASSERT_TRUE(held.success);
+  EXPECT_EQ(held.velocity, std::vector<double>(kAxisCount, 0.0));
+}
+
 TEST_F(ControllerBatchTest, PositionGuardRejectsAStopOutsideTheMargin)
 {
   JointPoint candidate;
@@ -740,9 +823,9 @@ TEST_F(ControllerBatchTest, PositionGuardRejectsAStopOutsideTheMargin)
   candidate.accelerations.fill(0.0);
   candidate.positions[0] = 9.98;
   candidate.velocities[0] = 0.5;
-  EXPECT_FALSE(Peer::positionGuardAllows(*controller_, candidate));
+  EXPECT_EQ(Peer::stopGuard(*controller_, candidate), StopReason::kPositionGuard);
   candidate.velocities[0] = 0.1;
-  EXPECT_TRUE(Peer::positionGuardAllows(*controller_, candidate));
+  EXPECT_EQ(Peer::stopGuard(*controller_, candidate), StopReason::kNone);
 }
 
 TEST_F(ControllerBatchTest, HomeCameraReplayCompletesWithoutStopping)
@@ -898,6 +981,24 @@ TEST_F(ControllerBatchTest, StaleRtStateCannotAdmitUntilAnUpdatePublishesAgain)
   EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
 }
 
+TEST_F(ControllerBatchTest, UnpublishedHoldCannotAnchorTheNextSession)
+{
+  const auto start = now() + rclcpp::Duration::from_seconds(0.1);
+  Peer::submit(*controller_, move(1U, start, 0.5, 0.0));
+  run(start, 20U);
+  Peer::stageCompletion(*controller_, true);
+  auto next = move(2U, now() + rclcpp::Duration::from_seconds(0.1), 0.4, 0.0);
+  Peer::submit(*controller_, next);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::NOT_ACCEPTING);
+  EXPECT_EQ(Peer::rejectionReason(*controller_), "hold_not_published");
+  Peer::publishState(*controller_);
+  next.sequence = 3U;
+  Peer::submit(*controller_, next);
+  EXPECT_EQ(Peer::state(*controller_).last_result, State::ACCEPTED);
+  run(rclcpp::Time(next.replace_from), 1U);
+  EXPECT_EQ(Peer::state(*controller_).state, State::RUNNING);
+}
+
 TEST_F(ControllerBatchTest, CommitUsesTheLiveBoundaryWhileTheNextStateIsUnpublished)
 {
   const auto start = now() + rclcpp::Duration::from_seconds(0.1);
@@ -956,6 +1057,9 @@ TEST_F(ControllerBatchTest, UpdatePathDoesNotAllocate)
   track_allocations = false;
   EXPECT_EQ(tracked_allocation_count, before);
 }
+
+#include "rolling_lift_cases.hpp"
+#include "rolling_large_input_cases.hpp"
 
 }  // namespace
 TEST_F(ControllerBatchTest, RejectionTopicCarriesTheExactRejectedBatchAndLimit)
