@@ -574,6 +574,7 @@ private:
       try {
         persist_battery_latch();
       } catch (...) {
+        // Keep the in-memory stop-discharge latch if the recovery write also fails.
       }
       response.success = false;
       response.message = std::string("battery Key release not confirmed: ") + error.what();
