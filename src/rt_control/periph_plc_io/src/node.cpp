@@ -15,10 +15,10 @@
 #include <sstream>
 #include <string>
 #include <thread>
-
 #include "infra_modbus/client.hpp"
 #include "paired_pump.hpp"
 #include "pressure_sample.hpp"
+#include "vacuum_speed_output.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "robot_interfaces_qos/profiles.hpp"
 #include "robot_rt_control_interfaces/msg/digital_input_state.hpp"
@@ -29,24 +29,25 @@
 #include "robot_system_interfaces/msg/error_code.hpp"
 #include "robot_system_interfaces/msg/error_info.hpp"
 #include "rt_control_interfaces/msg/plc_io_state.hpp"
+#include "rt_control_interfaces/srv/set_vacuum_speed.hpp"
 #include "sensor_msgs/msg/fluid_pressure.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
-
 namespace periph_plc_io
 {
 constexpr uint8_t kReadCoils = 0x01;
 constexpr uint8_t kReadDiscreteInputs = 0x02;
+constexpr uint8_t kReadHoldingRegisters = 0x03;
 constexpr uint8_t kReadInputRegisters = 0x04;
 constexpr uint8_t kWriteSingleCoil = 0x05;
+constexpr uint8_t kWriteSingleRegister = 0x06;
 constexpr uint16_t kCoilOn = 0xFF00;
 constexpr uint16_t kCoilOff = 0x0000;
 // R-IN-04: an ordinary pump stop needs both valves released and both pressures at or above this.
 constexpr float kReleasedKpa = -1.0F;
 using ErrorCode = robot_system_interfaces::msg::ErrorCode;
 using SensorStatus = robot_rt_control_interfaces::msg::SensorStatus;
-
 struct ModuleConfig
 {
   std::string name;
@@ -55,12 +56,10 @@ struct ModuleConfig
   int unit_id;
   int timeout_ms;
 };
-
 uint16_t read_uint16_be(const uint8_t * data)
 {
   return static_cast<uint16_t>((data[0] << 8) | data[1]);
 }
-
 // One FC01-06 request: `value` is the count for reads and the written value for writes.
 // Errors keep their type (device exception vs transport) and gain the request context.
 std::vector<uint8_t> request(
@@ -80,7 +79,6 @@ std::vector<uint8_t> request(
     throw std::runtime_error(context + error.what());
   }
 }
-
 class IoModuleNode final : public rclcpp::Node
 {
 public:
@@ -96,12 +94,19 @@ public:
     declare_parameter("analog.module.port", 502);
     declare_parameter("analog.module.unit_id", 1);
     declare_parameter("analog.module.timeout_ms", 1000);
+    declare_parameter("analog_speed.module.interface", "");
+    declare_parameter("analog_speed.module.host", "192.168.1.15");
+    declare_parameter("analog_speed.module.port", 502);
+    declare_parameter("analog_speed.module.unit_id", 1);
+    declare_parameter("analog_speed.module.timeout_ms", 1000);
+    declare_parameter("analog_speed.outputs.left_pump_speed.register", -1);
+    declare_parameter("analog_speed.outputs.right_pump_speed.register", -1);
+    declare_parameter("analog_speed.outputs.pump_speed.max_voltage", 5.0);
+    declare_parameter("analog_speed.outputs.pump_speed.max_raw", 10000);
     const double poll_period_seconds = declare_parameter("poll_period", 0.2);
-
     infrared_configured_ = declare_parameter("digital.inputs.infrared_laser.configured", false);
     infrared_active_high_ = declare_parameter("digital.inputs.infrared_laser.active_high", true);
     declare_parameter("digital.inputs.infrared_laser.di_address", 0);
-
     vacuum_configured_ = declare_parameter("vacuum_system.configured", false);
     pressure_configured_ = declare_parameter("pressure_system.configured", vacuum_configured_);
     declare_parameter("digital.outputs.vacuum_pump_relay.do_address", -1);
@@ -111,18 +116,17 @@ public:
     declare_parameter("digital.outputs.right_vacuum_valve.do_address", -1);
     declare_pressure_parameters("left", "left_vacuum_sensor");
     declare_pressure_parameters("right", "right_vacuum_sensor");
-    // Battery pack Key outputs (ELECTRI-270): each pulse toggles the pack; only power-off is offered.
+    // Battery pack Key outputs are maintained levels. DO=1 stops discharge, DO=0 permits discharge.
     battery_keys_enabled_ = declare_parameter("battery_keys.enabled", false);
     declare_parameter("battery_keys.left.do_address", -1);
     declare_parameter("battery_keys.right.do_address", -1);
-    declare_parameter("battery_keys.pulse_ms", 500);
     declare_parameter("battery_keys.latch_file", "");
-
     if (!std::isfinite(poll_period_seconds) || poll_period_seconds < 1e-3) {
       throw std::invalid_argument("poll_period must be finite and at least 0.001 s");
     }
     digital_config_ = read_module_config("digital.module", "DI/DO");
     analog_config_ = read_module_config("analog.module", "AI/AO");
+    analog_speed_config_ = read_module_config("analog_speed.module", "AO");
     digital_client_.emplace(
       digital_config_.host, static_cast<uint16_t>(digital_config_.port),
       std::chrono::milliseconds(digital_config_.timeout_ms),
@@ -131,9 +135,12 @@ public:
       analog_config_.host, static_cast<uint16_t>(analog_config_.port),
       std::chrono::milliseconds(analog_config_.timeout_ms),
       get_parameter("analog.module.interface").as_string());
+    analog_speed_client_.emplace(
+      analog_speed_config_.host, static_cast<uint16_t>(analog_speed_config_.port),
+      std::chrono::milliseconds(analog_speed_config_.timeout_ms),
+      get_parameter("analog_speed.module.interface").as_string());
     validate_parameters();
     initialise_instance_id();
-
     for (size_t index = 0; index < pressure_publishers_.size(); ++index) {
       pressure_publishers_[index] = create_publisher<sensor_msgs::msg::FluidPressure>(
         pressure_topic(index == 0U ? "left" : "right"), robot_interfaces_qos::state());
@@ -146,7 +153,6 @@ public:
         "/rt/infrared/state", robot_interfaces_qos::state());
     plc_state_publisher_ =
       create_publisher<rt_control_interfaces::msg::PlcIoState>("/plc/io_state", 10);
-
     // R-IN-04, R-IN-05L/R.
     pump_service_ = create_output_service(
       "/rt/vacuum/pump/set_enabled", "digital.outputs.vacuum_pump_relay.do_address", &pump_on_);
@@ -158,22 +164,27 @@ public:
         "/rt/vacuum/right_valve/set_enabled", "digital.outputs.right_vacuum_valve.do_address",
         &right_valve_on_);
     }
+    speed_outputs_ = std::make_unique<VacuumSpeedOutputs>(
+      *this, *analog_speed_client_, static_cast<uint8_t>(analog_speed_config_.unit_id),
+      read_integer_parameter("analog_speed.outputs.left_pump_speed.register", -1, 65535),
+      read_integer_parameter("analog_speed.outputs.right_pump_speed.register", -1, 65535),
+      get_parameter("analog_speed.outputs.pump_speed.max_voltage").as_double(),
+      static_cast<uint16_t>(
+        read_integer_parameter("analog_speed.outputs.pump_speed.max_raw", 1, 65535)),
+      [this]() { publish_plc_state(); });
     if (battery_keys_enabled_) {
       setup_battery_keys();
     }
-
     poll_timer_ = create_wall_timer(
       std::chrono::duration<double>(poll_period_seconds), [this]() { poll_all_inputs(); });
   }
 
 private:
   using SetEnabled = robot_rt_control_interfaces::srv::SetEnabled;
-
   static std::string pressure_topic(const std::string & channel)
   {
     return "/rt/vacuum/" + channel + "/pressure";  // R-OUT-05L/R
   }
-
   void validate_parameters()
   {
     if (vacuum_configured_) {
@@ -193,7 +204,6 @@ private:
       validate_battery_keys();
     }
   }
-
   void initialise_instance_id()
   {
     std::random_device random;
@@ -201,7 +211,6 @@ private:
       byte = static_cast<uint8_t>(random());
     }
   }
-
   void declare_pressure_parameters(const std::string & side, const std::string & sensor_id)
   {
     const auto prefix = "analog.inputs." + side + "_vacuum_sensor";
@@ -213,7 +222,6 @@ private:
     declare_parameter(prefix + ".valid_raw_min", 800);
     declare_parameter(prefix + ".valid_raw_max", 5200);
   }
-
   int read_integer_parameter(const std::string & name, int minimum, int maximum) const
   {
     const auto value = get_parameter(name).as_int();
@@ -222,7 +230,6 @@ private:
     }
     return static_cast<int>(value);
   }
-
   ModuleConfig read_module_config(const std::string & prefix, const std::string & name) const
   {
     const auto host = get_parameter(prefix + ".host").as_string();
@@ -234,7 +241,6 @@ private:
       read_integer_parameter(prefix + ".unit_id", 0, 255),
       read_integer_parameter(prefix + ".timeout_ms", 1, 60000)};
   }
-
   PressureConfig read_pressure_config(const std::string & side) const
   {
     const auto prefix = "analog.inputs." + side + "_vacuum_sensor";
@@ -252,7 +258,6 @@ private:
     }
     return config;
   }
-
   void validate_vacuum_configuration()
   {
     const std::array<int, 3> outputs{
@@ -271,7 +276,6 @@ private:
       paired_pump_->setup(*this, outputs, second, [this]() { poll_all_inputs(); });
     }
   }
-
   rclcpp::Service<SetEnabled>::SharedPtr create_output_service(
     const std::string & service_name, const std::string & address_parameter, bool * state)
   {
@@ -286,7 +290,6 @@ private:
           response->error.message.c_str());
       });
   }
-
   // Why an ordinary pump stop is refused, or empty: a held box would drop (R-IN-04).
   std::string pump_stop_blocker()
   {
@@ -305,7 +308,6 @@ private:
     }
     return "";
   }
-
   void on_output_command(
     const std::string & service_name, const std::string & address_parameter, bool & state,
     const SetEnabled::Request & command, SetEnabled::Response & response)
@@ -317,7 +319,6 @@ private:
       fill_error(response.error, ErrorCode::NOT_READY, "vacuum hardware is not configured", false);
       return;
     }
-
     bool write_may_have_occurred = false;
     try {
       const auto address =
@@ -362,7 +363,6 @@ private:
     }
     publish_plc_state();
   }
-
   bool read_single_bit(uint8_t function, uint16_t address)
   {
     const auto reply = request(*digital_client_, digital_config_, function, address, 1);
@@ -371,12 +371,9 @@ private:
     }
     return (reply[2] & 0x01) != 0;
   }
-
-  // Battery pack Key (ELECTRI-270/273): a pulse toggles the pack. Guards without BMS feedback: a
-  // powered-off pack stays latched until `replaced` (persisted before the pulse, never automatic),
-  // never both packs, and every pulse is released and verified.
+  // Battery pack Key (ELECTRI-270/273): a maintained level stops or permits discharge. Guards without
+  // BMS feedback: a stopped pack stays latched until `replaced` (persisted), never both packs.
   static constexpr std::array<const char *, 2> kBatterySides{"left", "right"};
-
   void validate_battery_keys() const
   {
     const int left = read_integer_parameter("battery_keys.left.do_address", 0, 65535);
@@ -397,20 +394,16 @@ private:
         }
       }
     }
-    (void)read_integer_parameter("battery_keys.pulse_ms", 100, 2000);
     const std::filesystem::path latch(get_parameter("battery_keys.latch_file").as_string());
     if (latch.empty() || !latch.is_absolute()) {
       throw std::invalid_argument("battery_keys.latch_file must be an absolute path");
     }
   }
-
   void setup_battery_keys()
   {
     battery_key_address_ = {
       read_integer_parameter("battery_keys.left.do_address", 0, 65535),
       read_integer_parameter("battery_keys.right.do_address", 0, 65535)};
-    battery_pulse_ =
-      std::chrono::milliseconds(read_integer_parameter("battery_keys.pulse_ms", 100, 2000));
     battery_latch_file_ = get_parameter("battery_keys.latch_file").as_string();
     load_battery_latch();
     battery_state_publisher_ = create_publisher<std_msgs::msg::String>(
@@ -432,12 +425,10 @@ private:
     }
     publish_battery_state();
     RCLCPP_INFO(
-      get_logger(), "battery Keys: left DO%d right DO%d pulse %ld ms latch %s (left=%s right=%s)",
-      battery_key_address_[0], battery_key_address_[1], static_cast<long>(battery_pulse_.count()),
-      battery_latch_file_.c_str(), battery_latched_[0] ? "off" : "on",
-      battery_latched_[1] ? "off" : "on");
+      get_logger(), "battery Keys: left DO%d right DO%d level mode latch %s (left=%s right=%s)",
+      battery_key_address_[0], battery_key_address_[1], battery_latch_file_.c_str(),
+      battery_latched_[0] ? "off" : "on", battery_latched_[1] ? "off" : "on");
   }
-
   void load_battery_latch()
   {
     battery_latched_ = {false, false};
@@ -461,14 +452,13 @@ private:
       }
     }
     if (!parsed) {
-      // Unknown history: refuse pulses until an operator confirms each pack with `replaced`.
+      // Unknown history refuses discharge until both pack states are explicitly confirmed.
       battery_latched_ = {true, true};
       RCLCPP_WARN(
         get_logger(), "battery latch file %s is unreadable; both packs treated as powered off",
         battery_latch_file_.c_str());
     }
   }
-
   void persist_battery_latch() const
   {
     const std::filesystem::path path(battery_latch_file_);
@@ -483,7 +473,6 @@ private:
     }
     std::filesystem::rename(temporary, path);
   }
-
   void publish_battery_state()
   {
     std_msgs::msg::String message;
@@ -492,12 +481,10 @@ private:
                    ", \"right_powered_off\": " + (battery_latched_[1] ? "true" : "false") + "}";
     battery_state_publisher_->publish(message);
   }
-
   void write_battery_key(size_t side, bool on)
   {
     write_single_coil(static_cast<uint16_t>(battery_key_address_[side]), on);
   }
-
   void write_single_coil(uint16_t address, bool on)
   {
     const uint16_t value = on ? kCoilOn : kCoilOff;
@@ -508,42 +495,22 @@ private:
       throw std::runtime_error("coil write echo mismatch");
     }
   }
-
-  // Releasing never toggles a pack, so it is retried until the coil reads back OFF.
-  bool release_battery_key(size_t side)
-  {
-    for (int attempt = 0; attempt < 5; ++attempt) {
-      try {
-        write_battery_key(side, false);
-        if (!read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]))) {
-          return true;
-        }
-      } catch (const std::exception & error) {
-        digital_client_->close();
-        RCLCPP_WARN(
-          get_logger(), "%s battery Key release attempt %d failed: %s", kBatterySides[side],
-          attempt + 1, error.what());
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    return false;
-  }
-
-  void release_stuck_battery_keys()
+  void sync_battery_keys()
   {
     for (size_t side = 0; side < kBatterySides.size(); ++side) {
-      if (read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]))) {
-        RCLCPP_WARN(
-          get_logger(), "%s battery Key output found ON at start; releasing", kBatterySides[side]);
-        write_battery_key(side, false);
-        if (read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]))) {
-          throw std::runtime_error("battery Key output stays ON after release");
+      const bool expected_stop_discharge = battery_latched_[side];
+      const bool actual =
+        read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]));
+      if (actual != expected_stop_discharge) {
+        write_battery_key(side, expected_stop_discharge);
+        if (
+          read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side])) !=
+          expected_stop_discharge) {
+          throw std::runtime_error("battery Key level readback mismatch");
         }
       }
     }
-    battery_release_checked_ = true;
   }
-
   void on_battery_power_off(size_t side, std_srvs::srv::Trigger::Response & response)
   {
     const size_t other = 1U - side;
@@ -571,39 +538,25 @@ private:
       return;
     }
     publish_battery_state();
-
-    bool pressed = false;
+    bool confirmed = false;
     std::string press_error;
-    const auto start = std::chrono::steady_clock::now();
     try {
       write_battery_key(side, true);
-      pressed = true;
+      confirmed = read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]));
     } catch (const std::exception & error) {
       digital_client_->close();
       press_error = error.what();
     }
-    if (pressed) {
-      std::this_thread::sleep_until(start + battery_pulse_);
-    }
-    const bool released = release_battery_key(side);
-    const auto held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::steady_clock::now() - start)
-                           .count();
-    if (pressed && released) {
+    if (confirmed) {
       response.success = true;
-      response.message = name + " battery Key pulsed for " + std::to_string(held_ms) +
-                         " ms; latched until " + name + "/replaced";
-    } else if (!pressed) {
-      response.message = "Key press not confirmed (" + press_error +
-                         "); battery state unknown; latched until " + name + "/replaced" +
-                         (released ? "" : "; Key output may still be ON");
+      response.message =
+        name + " battery Key set to stop discharge; latched until " + name + "/replaced";
     } else {
-      response.message = name + " battery Key output may still be ON after " +
-                         std::to_string(held_ms) + " ms; check the module";
+      response.message = "Key level not confirmed (" + press_error +
+                         "); battery state unknown; latched until " + name + "/replaced";
     }
     RCLCPP_WARN(get_logger(), "%s battery power-off: %s", name.c_str(), response.message.c_str());
   }
-
   void on_battery_replaced(size_t side, std_srvs::srv::Trigger::Response & response)
   {
     const std::string name = kBatterySides[side];
@@ -611,18 +564,26 @@ private:
     battery_latched_[side] = false;
     try {
       persist_battery_latch();
+      write_battery_key(side, false);
+      if (read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]))) {
+        throw std::runtime_error("battery Key level stays ON");
+      }
     } catch (const std::exception & error) {
       battery_latched_[side] = previous;
+      try {
+        persist_battery_latch();
+      } catch (...) {
+        // Keep the in-memory stop-discharge latch if the recovery write also fails.
+      }
       response.success = false;
-      response.message = std::string("latch not persisted: ") + error.what();
+      response.message = std::string("battery Key release not confirmed: ") + error.what();
       return;
     }
     publish_battery_state();
     response.success = true;
-    response.message = name + " battery marked replaced; power-off allowed";
+    response.message = name + " battery marked replaced; Key set to allow discharge";
     RCLCPP_INFO(get_logger(), "%s", response.message.c_str());
   }
-
   void poll_all_inputs()
   {
     digital_fresh_ = false;
@@ -631,7 +592,6 @@ private:
     poll_pressure_channels();
     publish_plc_state();
   }
-
   void poll_digital_module()
   {
     if (!infrared_configured_ && !vacuum_configured_ && !battery_keys_enabled_) {
@@ -640,9 +600,7 @@ private:
       return;
     }
     try {
-      if (battery_keys_enabled_ && !battery_release_checked_) {
-        release_stuck_battery_keys();
-      }
+      sync_battery_keys();
       if (infrared_configured_) {
         read_and_publish_laser();
       } else {
@@ -672,13 +630,11 @@ private:
         get_logger(), *get_clock(), 2000, "DI/DO module poll failed: %s", error.what());
     }
   }
-
   bool read_output(const std::string & parameter)
   {
     return read_single_bit(
       kReadCoils, static_cast<uint16_t>(read_integer_parameter(parameter, 0, 65535)));
   }
-
   void poll_pressure_channels()
   {
     left_pressure_ = PressureSample{};
@@ -688,7 +644,6 @@ private:
       publish_sensor_states();
       return;
     }
-
     try {
       left_pressure_ = read_pressure(read_pressure_config("left"));
       right_pressure_ = read_pressure(read_pressure_config("right"));
@@ -704,7 +659,6 @@ private:
     publish_pressure("right", right_pressure_, 1U);
     publish_sensor_states();
   }
-
   PressureSample read_pressure(const PressureConfig & config)
   {
     PressureSample sample;
@@ -730,7 +684,6 @@ private:
     }
     return sample;
   }
-
   // Gauge pressure in Pa, negative for vacuum (R-OUT-05L/R); invalid samples are not sent.
   void publish_pressure(const std::string & channel, const PressureSample & sample, size_t index)
   {
@@ -745,7 +698,6 @@ private:
     message.variance = 0.0;
     pressure_publishers_[index]->publish(message);
   }
-
   // Coil readback of the pump and both valves (DI/DO module); its failure means the outputs
   // real state is unknown, so it is reported like a sensor.
   SensorStatus output_status(const builtin_interfaces::msg::Time & stamp)
@@ -782,7 +734,6 @@ private:
     }
     return status;
   }
-
   // R-OUT-20 entries for both pressure sensors; each keeps its own read time.
   void publish_sensor_states()
   {
@@ -834,7 +785,6 @@ private:
     array.sensors.push_back(output_status(array.header.stamp));
     sensor_state_publisher_->publish(array);
   }
-
   static void fill_error(
     robot_system_interfaces::msg::ErrorInfo & error, uint32_t code, const std::string & message,
     bool retryable)
@@ -847,7 +797,6 @@ private:
     error.source = "rt_control";
     error.detail = "";
   }
-
   void publish_infrared_state(
     bool raw_level, bool active, bool valid, const std::string & error_text)
   {
@@ -875,7 +824,6 @@ private:
     array.inputs.push_back(std::move(input));
     infrared_state_publisher_->publish(array);
   }
-
   void read_and_publish_laser()
   {
     const int address =
@@ -886,7 +834,6 @@ private:
     laser_publisher_->publish(legacy);
     publish_infrared_state(raw_level, infrared_active_high_ ? raw_level : !raw_level, true, "");
   }
-
   void publish_plc_state()
   {
     rt_control_interfaces::msg::PlcIoState message;
@@ -925,6 +872,18 @@ private:
     message.right_pressure_raw = right_pressure_.raw;
     message.right_pressure_valid = right_pressure_.valid;
     message.right_pressure_kpa = right_pressure_.pressure_kpa;
+    message.left_pump_speed_valid =
+      speed_outputs_ && speed_outputs_->left() && speed_outputs_->left()->valid;
+    message.left_pump_speed_voltage =
+      speed_outputs_ && speed_outputs_->left() ? speed_outputs_->left()->voltage : 0.0F;
+    message.left_pump_speed_raw =
+      speed_outputs_ && speed_outputs_->left() ? speed_outputs_->left()->raw : 0U;
+    message.right_pump_speed_valid =
+      speed_outputs_ && speed_outputs_->right() && speed_outputs_->right()->valid;
+    message.right_pump_speed_voltage =
+      speed_outputs_ && speed_outputs_->right() ? speed_outputs_->right()->voltage : 0.0F;
+    message.right_pump_speed_raw =
+      speed_outputs_ && speed_outputs_->right() ? speed_outputs_->right()->raw : 0U;
     message.io_alarm = 0;
     message.error = digital_error_;
     if (!analog_error_.empty()) {
@@ -935,11 +894,12 @@ private:
     }
     plc_state_publisher_->publish(message);
   }
-
   ModuleConfig digital_config_;
   ModuleConfig analog_config_;
+  ModuleConfig analog_speed_config_;
   std::optional<infra_modbus::Client> digital_client_;
   std::optional<infra_modbus::Client> analog_client_;
+  std::optional<infra_modbus::Client> analog_speed_client_;
   std::optional<PairedPump> paired_pump_;
   bool vacuum_configured_{false};
   bool pressure_configured_{false};
@@ -957,6 +917,7 @@ private:
   PressureSample right_pressure_;
   std::string digital_error_;
   std::string analog_error_;
+  std::unique_ptr<VacuumSpeedOutputs> speed_outputs_;
   unique_identifier_msgs::msg::UUID producer_instance_id_;
   uint64_t infrared_sample_sequence_{0};
   uint64_t pressure_sample_sequence_{0};
@@ -972,17 +933,14 @@ private:
   rclcpp::Service<SetEnabled>::SharedPtr left_valve_service_;
   rclcpp::Service<SetEnabled>::SharedPtr right_valve_service_;
   bool battery_keys_enabled_{false};
-  bool battery_release_checked_{false};
   std::array<int, 2> battery_key_address_{-1, -1};
   std::array<bool, 2> battery_latched_{false, false};
-  std::chrono::milliseconds battery_pulse_{500};
   std::string battery_latch_file_;
   std::array<rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr, 4> battery_services_{};
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr battery_state_publisher_;
   rclcpp::TimerBase::SharedPtr poll_timer_;
 };
 }  // namespace periph_plc_io
-
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);

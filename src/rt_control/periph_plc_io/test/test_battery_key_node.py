@@ -17,7 +17,6 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 LEFT_KEY, RIGHT_KEY = 1, 2
-PULSE_MS = 500
 
 
 class FakeDio:
@@ -61,15 +60,6 @@ class FakeDio:
                     body = bytes([function | 0x80, 1])
                 connection.sendall(struct.pack(">HHHB", tid, 0, len(body) + 1, unit) + body)
 
-    def pulses(self, address):
-        events = [(t, on) for t, a, on in self.writes if a == address]
-        return [
-            (events[i][0], events[i + 1][0])
-            for i in range(len(events) - 1)
-            if events[i][1] and not events[i + 1][1]
-        ]
-
-
 # One node per parameter set: a fresh start, a start with a persisted latch, and a stuck output.
 @pytest.fixture(scope="module", params=["fresh", "persisted_left", "stuck_right"])
 def keys(request, tmp_path_factory):
@@ -86,7 +76,6 @@ def keys(request, tmp_path_factory):
         "battery_keys.enabled": True,
         "battery_keys.left.do_address": LEFT_KEY,
         "battery_keys.right.do_address": RIGHT_KEY,
-        "battery_keys.pulse_ms": PULSE_MS,
         "battery_keys.latch_file": str(latch),
         "poll_period": 0.05,
     }
@@ -134,52 +123,52 @@ def keys(request, tmp_path_factory):
         node.wait(timeout=10)
 
 
-def test_start_releases_a_stuck_key_and_publishes_the_persisted_latch(keys):
+def test_start_synchronizes_levels_to_persisted_latch(keys):
     case, fake, _, spin, states, _ = keys
     spin(0.3)
-    assert not fake.coils[LEFT_KEY] and not fake.coils[RIGHT_KEY]
-    if case == "stuck_right":
-        assert [(a, on) for _, a, on in fake.writes] == [(RIGHT_KEY, False)]  # released, no press
+    expected_left = case == "persisted_left"
+    assert fake.coils[LEFT_KEY] is expected_left
+    assert fake.coils[RIGHT_KEY] is False
+    if case == "persisted_left":
+        assert [(a, on) for _, a, on in fake.writes] == [(LEFT_KEY, True)]
+    elif case == "stuck_right":
+        assert [(a, on) for _, a, on in fake.writes] == [(RIGHT_KEY, False)]
     else:
         assert fake.writes == []
-    expected_left = case == "persisted_left"
     assert states[-1] == {"left_powered_off": expected_left, "right_powered_off": False}
 
 
-def test_power_off_pulses_once_then_latches_until_replaced(keys):
+def test_power_off_holds_level_then_latches_until_replaced(keys):
     case, fake, call, spin, states, latch = keys
     if case == "persisted_left":
         # A latch persisted by an earlier run blocks both packs until it is cleared.
         for side in ("left", "right"):
             refused = call(side, "power_off")
             assert not refused.success and "left battery" in refused.message
-        assert fake.pulses(LEFT_KEY) == [] and fake.pulses(RIGHT_KEY) == []
         assert call("left", "replaced").success
     before = len(fake.writes)
 
     reply = call("left", "power_off")
     assert reply.success, reply.message
-    pulses = fake.pulses(LEFT_KEY)
-    assert len(pulses) == 1
-    assert PULSE_MS / 1000 - 0.02 <= pulses[0][1] - pulses[0][0] <= PULSE_MS / 1000 + 0.3
-    assert not fake.coils[LEFT_KEY]
+    assert fake.coils[LEFT_KEY]
     assert json.loads(latch.read_text()) == {"left_powered_off": True, "right_powered_off": False}
     spin(0.2)
     assert states[-1]["left_powered_off"] is True
 
     writes = len(fake.writes)
-    again = call("left", "power_off")  # a second pulse would switch the pack back on
+    again = call("left", "power_off")  # a second level request must not change the state
     assert not again.success and "already powered off" in again.message
-    other = call("right", "power_off")  # never both packs
-    assert not other.success and "left battery is powered off" in other.message
+    right = call("right", "power_off")
+    assert not right.success and "left battery is powered off" in right.message
     assert len(fake.writes) == writes
 
     assert call("left", "replaced").success
+    assert not fake.coils[LEFT_KEY]
     assert json.loads(latch.read_text())["left_powered_off"] is False
     right = call("right", "power_off")
     assert right.success, right.message
-    assert len(fake.pulses(RIGHT_KEY)) == 1 and not fake.coils[RIGHT_KEY]
+    assert fake.coils[RIGHT_KEY]
     assert call("right", "replaced").success
     spin(0.2)
     assert states[-1] == {"left_powered_off": False, "right_powered_off": False}
-    assert len(fake.writes) - before == 4  # exactly two ON/OFF pulses
+    assert fake.coils[LEFT_KEY] is False and fake.coils[RIGHT_KEY] is False
