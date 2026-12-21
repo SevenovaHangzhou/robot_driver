@@ -18,6 +18,7 @@
 
 #include "infra_modbus/client.hpp"
 #include "paired_pump.hpp"
+#include "plc_state_record.hpp"
 #include "pressure_sample.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "robot_interfaces_qos/profiles.hpp"
@@ -926,16 +927,13 @@ private:
     message.right_pressure_valid = right_pressure_.valid;
     message.right_pressure_kpa = right_pressure_.pressure_kpa;
     message.io_alarm = 0;
-    message.error = digital_error_;
-    if (!analog_error_.empty()) {
-      if (!message.error.empty()) {
-        message.error += "; ";
-      }
-      message.error += analog_error_;
-    }
+    plc_record_.update(
+      message, digital_error_, analog_error_, left_pressure_.error, right_pressure_.error,
+      get_logger());
     plc_state_publisher_->publish(message);
   }
 
+  PlcStateRecord plc_record_;
   ModuleConfig digital_config_;
   ModuleConfig analog_config_;
   std::optional<infra_modbus::Client> digital_client_;
