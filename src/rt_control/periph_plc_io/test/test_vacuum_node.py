@@ -185,7 +185,6 @@ def test_invalid_pair_fails_before_any_io(second, left, key, tmp_path):
         'battery_keys.enabled': True,
         'battery_keys.left.do_address': key,
         'battery_keys.right.do_address': 2,
-        'battery_keys.pulse_ms': 500,
         'battery_keys.latch_file': str(tmp_path / 'latch.json'),
     }
     executable = Path(get_package_prefix('periph_plc_io')) / 'lib/periph_plc_io/plc_io_modbus'
