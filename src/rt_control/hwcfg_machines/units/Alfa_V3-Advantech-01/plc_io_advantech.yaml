@@ -1,8 +1,10 @@
 # Advantech PLC IO: digital module 192.168.1.12 (coil addresses 8/9 pumps, 5 left valve, 4 right
 # valve: swapped after the user found them reversed on site 2026-12-08, ELECTRI-267),
 # analog module 192.168.1.13 (AI0 left, AI1 right pressure).
-# Battery Key DO outputs are level-controlled. DO=1 stops discharge and DO=0 permits discharge.
-# The latch file records the target stop-discharge state. Only one pack may be latched at a time.
+# Battery Key outputs (ELECTRI-270): DO2 right battery pack Key (a 500 ms pulse switched the right pack
+# off on 2026-12-09), DO1 left pack Key (by elimination, not pulsed); each pulse toggles the pack.
+# Only the guarded battery_keys power-off services below write DO1/DO2; no vacuum output may use
+# address 1 or 2.
 plc_io_modbus:
   ros__parameters:
     digital:
@@ -27,13 +29,14 @@ plc_io_modbus:
         right_vacuum_valve:
           do_address: 4
     # Power-off only (user 2026-12-09): a new pack switches itself on when inserted. Guards: a powered-off
-    # pack stays latched until <side>/replaced (persisted), never both packs.
+    # pack stays latched until <side>/replaced (persisted), never both packs, every pulse released.
     battery_keys:
       enabled: true
       left:
         do_address: 1
       right:
         do_address: 2
+      pulse_ms: 500
       latch_file: /home/sev_v3/Robot_sev/runtime/state/battery_key_latch.json
     analog:
       module:
