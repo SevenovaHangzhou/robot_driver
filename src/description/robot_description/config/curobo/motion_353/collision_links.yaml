@@ -28,46 +28,62 @@ self_collision_ignore:
   - H2_Link
   - mid360_Link
   - chest_camera_left
+  - left_link2
+  - left_link3
+  - right_link2
+  - right_link3
   left_link1:
   - arm_carriage
   - left_link2
+  - left_link3
   left_link2:
   - left_link1
   - left_link3
+  - arm_carriage
   left_link3:
   - left_link2
   - left_link4
+  - arm_carriage
+  - left_link1
   left_link4:
   - left_link3
   - left_link5
   left_link5:
   - left_link4
   - left_link6
+  - left_link7
   left_link6:
   - left_link5
   - left_link7
   left_link7:
   - left_link6
+  - left_link5
   right_link1:
   - arm_carriage
   - right_link2
+  - right_link3
   right_link2:
   - right_link1
   - right_link3
+  - arm_carriage
   right_link3:
   - right_link2
   - right_link4
+  - arm_carriage
+  - right_link1
   right_link4:
   - right_link3
   - right_link5
   right_link5:
   - right_link4
   - right_link6
+  - right_link7
   right_link6:
   - right_link5
   - right_link7
   right_link7:
   - right_link6
+  - right_link5
   H1_Link:
   - arm_carriage
   - H2_Link

@@ -290,3 +290,5 @@
 | 2026-12-16 | hw-config | [研华转向多圈重置后重算零点](docs/areas/hw-config/records/2026-12-16-advantech-steering-zero-recapture.md) | PARTIAL（T2）：多圈重置后电机角与外置编码器差 84.6°–90.3°；按 q = −外置航向只读重算四个零点，电机单圈值与外置编码器交叉核对差 ≤0.12°，四轮目视约 90°；重启后激活与低速转向未做 |
 
 2026-12-12 · ELECTRI-285：用户反馈研华 H2 使能回零现场测试通过。[验证范围](docs/areas/control/records/2026-12-12-head-enable-homing.md)
+
+2026-12-22 · hw-config-20261222-01：`robot_driver` Robot Model 快照同步到 `robot_description` main@`103c5c094aa114497894bab5bc715d470fe5e11c`，后部雷达外参更新并完成离线模型校验。未部署或操作实机，见 [记录](docs/areas/hw-config/records/2026-12-22-description-rear-lidar-extrinsic.md)。

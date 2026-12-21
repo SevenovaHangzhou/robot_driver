@@ -58,12 +58,22 @@ def test_upper_body_relative_kinematics_and_wheel_mount_alignment():
 
 
 
-def test_approved_three_boxes_and_unchanged_arm_spheres():
-    source=ROOT/'preview/chassis_head_20261124/config/curobo/fixed_body_boxes.yaml'
+def test_approved_v6_body_boxes():
+    source=ROOT/'config/carriage_assembly/approved_fixed_body_boxes.yaml'
     assert source.read_bytes()==(ROOT/'config/curobo/fixed_body_boxes.yaml').read_bytes()
     boxes=yaml.safe_load(source.read_text())
-    assert [b['name'] for b in boxes['cuboids']]==['base_box_001','base_box_002','base_box_004']
-    assert boxes['frame']=='base_link'
+    assert boxes['frame']=='base_link' and boxes['units']=='m'
+    expected_mm = {
+        'base_box_001': ([-74, 0, -165], [1000, 1000, 420]),
+        'base_box_002': ([-175, 0, -25], [850, 1050, 700]),
+        'base_box_003': ([-225, 0, 700], [175, 425, 1200]),
+        'base_box_004': ([47, 0, 820], [400, 425, 1700]),
+    }
+    assert [b['name'] for b in boxes['cuboids']] == list(expected_mm)
+    for box in boxes['cuboids']:
+        np.testing.assert_allclose(np.array([box['center'], box['dimensions']]) * 1000,
+                                   expected_mm[box['name']], rtol=0, atol=1e-9)
+        assert box['rpy_rad'] == [0, 0, 0]
 
 
 

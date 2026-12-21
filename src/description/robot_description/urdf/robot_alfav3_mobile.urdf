@@ -280,6 +280,15 @@
         <color rgba="0.4 0.55 0.66 1" />
       </material>
     </visual>
+    <visual name="left_link1_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link1.stl" />
+      </geometry>
+      <material name="left_link1_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -300,6 +309,15 @@
       </geometry>
       <material name="left_link2_color">
         <color rgba="0.4 0.55 0.66 1" />
+      </material>
+    </visual>
+    <visual name="left_link2_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link2.stl" />
+      </geometry>
+      <material name="left_link2_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -324,6 +342,15 @@
         <color rgba="0.4 0.55 0.66 1" />
       </material>
     </visual>
+    <visual name="left_link3_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link3.stl" />
+      </geometry>
+      <material name="left_link3_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -344,6 +371,15 @@
       </geometry>
       <material name="left_link4_color">
         <color rgba="0.4 0.55 0.66 1" />
+      </material>
+    </visual>
+    <visual name="left_link4_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link4.stl" />
+      </geometry>
+      <material name="left_link4_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -368,6 +404,15 @@
         <color rgba="0.4 0.55 0.66 1" />
       </material>
     </visual>
+    <visual name="left_link5_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link5.stl" />
+      </geometry>
+      <material name="left_link5_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -388,6 +433,15 @@
       </geometry>
       <material name="left_link6_color">
         <color rgba="0.4 0.55 0.66 1" />
+      </material>
+    </visual>
+    <visual name="left_link6_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/left_link6.stl" />
+      </geometry>
+      <material name="left_link6_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -524,6 +578,15 @@
         <color rgba="0.31 0.47 0.59 1" />
       </material>
     </visual>
+    <visual name="right_link1_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link1.stl" />
+      </geometry>
+      <material name="right_link1_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -544,6 +607,15 @@
       </geometry>
       <material name="right_link2_color">
         <color rgba="0.31 0.47 0.59 1" />
+      </material>
+    </visual>
+    <visual name="right_link2_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link2.stl" />
+      </geometry>
+      <material name="right_link2_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -568,6 +640,15 @@
         <color rgba="0.31 0.47 0.59 1" />
       </material>
     </visual>
+    <visual name="right_link3_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link3.stl" />
+      </geometry>
+      <material name="right_link3_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -588,6 +669,15 @@
       </geometry>
       <material name="right_link4_color">
         <color rgba="0.31 0.47 0.59 1" />
+      </material>
+    </visual>
+    <visual name="right_link4_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link4.stl" />
+      </geometry>
+      <material name="right_link4_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -612,6 +702,15 @@
         <color rgba="0.31 0.47 0.59 1" />
       </material>
     </visual>
+    <visual name="right_link5_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link5.stl" />
+      </geometry>
+      <material name="right_link5_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -632,6 +731,15 @@
       </geometry>
       <material name="right_link6_color">
         <color rgba="0.31 0.47 0.59 1" />
+      </material>
+    </visual>
+    <visual name="right_link6_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/right_link6.stl" />
+      </geometry>
+      <material name="right_link6_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>
@@ -790,6 +898,15 @@
       </material>
       <origin xyz="0 0 0" rpy="0 -0 0" />
     </visual>
+    <visual name="H2_Link_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/H2_Link.stl" />
+      </geometry>
+      <material name="H2_Link_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <geometry>
         <mesh filename="package://robot_description/preview/chassis_head_20261124/meshes/H2_Link.stl" />
@@ -912,7 +1029,7 @@
   <joint name="lidar_rear_fixed" type="fixed">
     <parent link="base_link" />
     <child link="lidar_rear" />
-    <origin xyz="-0.15678297092669999 0 1.5576099999999999" rpy="-0 -1.5707963267947933 0" />
+    <origin xyz="-0.139435011628 0.003287392831 1.523735638638" rpy="-3.138044451580366 -0.011508718540943 3.122742992948500" />
   </joint>
   <link name="ultrasonic_channel_1_link">
     <inertial>
@@ -1173,6 +1290,15 @@
         <color rgba="0.6 0.64 0.7 1" />
       </material>
     </visual>
+    <visual name="base_link_shell">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/base_link.stl" />
+      </geometry>
+      <material name="base_link_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
+      </material>
+    </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
@@ -1200,6 +1326,15 @@
       </geometry>
       <material name="updown_link_color">
         <color rgba="0.44 0.61 0.72 1" />
+      </material>
+    </visual>
+    <visual name="arm_carriage_shell">
+      <origin xyz="-0.0029999709266799999 -5.1430331207230998e-06 0.41290099999823998" rpy="-3.1415923071796001 -0 0" />
+      <geometry>
+        <mesh filename="package://robot_description/mesh/shells_v6/updown_link.stl" />
+      </geometry>
+      <material name="arm_carriage_cover_color">
+        <color rgba="0.79 0.83 0.86 1" />
       </material>
     </visual>
     <collision>

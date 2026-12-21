@@ -253,7 +253,7 @@ def build(description_repo, algorithm_repo, output, description_ref=DESCRIPTION_
     # to base_link so both stay fixed to the physical chassis (not the lift).
     radar_data = {}
     for name, xyz, rpy in [('lidar_main', [.453313447977869,0,.398099404], [0,15,0]),
-                           ('lidar_rear', [-.047,0,1.959], [0,-90,0])]:
+                           ('lidar_rear', [-0.139435011628,0.003287392831,1.858735638638], [-179.796703,-0.659401,178.919994])]:
         ET.SubElement(model, 'link', name=name)
         joint = ET.SubElement(model, 'joint', name=name+'_fixed', type='fixed')
         ET.SubElement(joint, 'parent', link='base_link')
