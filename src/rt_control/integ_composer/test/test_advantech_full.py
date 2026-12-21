@@ -196,11 +196,11 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
         assert sensor["raw_at_full_scale"] - sensor["raw_at_zero_kpa"] == pytest.approx(16000)
         assert sensor["full_scale_kpa"] == -101.0
         assert (sensor["valid_raw_min"], sensor["valid_raw_max"]) == (3600, 21000)
-    # DO1/DO2 are the right/left battery pack Key pulses (ELECTRI-270): no output may use them.
+    # DO1/DO2 are level-controlled battery pack Key outputs. No vacuum output may use them.
     assert not {1, 2} & {item["do_address"] for item in outputs.values()}
     keys = parameters["battery_keys"]
     assert keys["enabled"] and (keys["left"]["do_address"], keys["right"]["do_address"]) == (1, 2)
-    assert keys["pulse_ms"] == 500 and keys["latch_file"].startswith("/")
+    assert "pulse_ms" not in keys and keys["latch_file"].startswith("/")
     assert parameters["vacuum_system"]["configured"] is True
     assert parameters["pressure_system"]["configured"] is True
     assert "optional_peripherals" not in full(mock=True).lifecycle
