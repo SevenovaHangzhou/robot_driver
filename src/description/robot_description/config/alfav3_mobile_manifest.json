@@ -18,7 +18,7 @@
     "base_lift_carriage": "approved CAD carriage assembly; q=reference reading matches visual approval",
     "head_and_sensors": "approved v3.4.2 mapped TF/meshes from preview; original arm kinematics retained",
     "steering_wheels": "github_description joints/visuals/inertials; collision represented by chassis shell; modules 3, 4 turned 180 deg about the steering axis",
-    "base_collision": "three boxes 001/002/004; 003 removed",
+    "base_collision": "base_link boxes 001/002/003/004",
     "tcp": {
       "left": {
         "parent": "left_link7",
@@ -70,14 +70,14 @@
       "lidar_rear": {
         "reference_frame": "base_footprint",
         "xyz_m": [
-          0.027782970929999998,
-          0.0,
-          1.9940000000000002
+          -0.064652040698,
+          0.003287392831,
+          1.893735638638
         ],
         "rpy_deg": [
-          0,
-          -90,
-          0
+          -179.796703,
+          -0.659401,
+          178.919994
         ],
         "parent": "base_link",
         "physical_mesh": null,
@@ -231,12 +231,13 @@
         "left_tool_link": "left_link7",
         "right_tool_link": "right_link7"
       }
-    }
+    },
+    "external_shells": "15 v6 visual covers; both link7 visuals and collision restored from the current production model"
   },
   "link_count": 49,
   "movable_joint_count": 26,
   "sphere_count": 239,
-  "fixed_box_count": 3,
+  "fixed_box_count": 4,
   "arm_new_link_from_old_link_zero": {
     "left_link1": [
       [
@@ -3432,7 +3433,7 @@
       ]
     }
   },
-  "collision_scope": "232 unchanged arm/carriage spheres + 7 candidate head spheres; three approved base_link boxes; chest camera has mesh but no spheres; not a conservative coverage or dynamics certificate",
+  "collision_scope": "232 unchanged arm/carriage spheres + 7 candidate head spheres; 4 approved base_link boxes; chest camera has mesh but no spheres; not a conservative coverage or dynamics certificate",
   "mesh_sources": {
     "mesh/chassis/part_061_solid_061.stl": {
       "repo": "SevenovaHangzhou/robot_description",
@@ -3803,20 +3804,95 @@
       "package": "robot_v3.5.2",
       "path": "meshes/right_link7.stl",
       "sha256": "ab23cb8ec79120a4c9c74e63ea4383716c9ac095ad8178826a0e013489dbc02d"
+    },
+    "mesh/shells_v6/base_link.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/base_link.stl",
+      "sha256": "0616bf649364d00e3275bcf0114e87c9e36fc65494d100c64fcb14cc08e1ad17"
+    },
+    "mesh/shells_v6/updown_link.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/updown_link.stl",
+      "sha256": "86d9ea353d75e6ca29c1168f7be641ab20405c70dc93462af3fbdd2808f8205d"
+    },
+    "mesh/shells_v6/H2_Link.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/H2_Link.stl",
+      "sha256": "2b151ee4f91942d2bbbd22dd94bb1a7ae1f777be57f651e736b3ff00273f4072"
+    },
+    "mesh/shells_v6/right_link1.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link1.stl",
+      "sha256": "e83bbe144054f273e17110a5f0c46d1bbedabcf90452c3519414186fc6f2e992"
+    },
+    "mesh/shells_v6/right_link2.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link2.stl",
+      "sha256": "63593254547334b1867365f8a7465702f662206b15456ae5ccb646982d6eccda"
+    },
+    "mesh/shells_v6/right_link3.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link3.stl",
+      "sha256": "666230aa84e0f82341a1b6b28e6004cc8199efe5e7805fcfa6ee806c243d8fc3"
+    },
+    "mesh/shells_v6/right_link4.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link4.stl",
+      "sha256": "e5ed6da5148b766dee2faed604946a89d1968aedb3761a5ac770239a877f978c"
+    },
+    "mesh/shells_v6/right_link5.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link5.stl",
+      "sha256": "f2b0d417add7f457e96cb367981a18860a17a76639822523b88c9d9b30c50a5a"
+    },
+    "mesh/shells_v6/right_link6.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/right_link6.stl",
+      "sha256": "c2625e99f62f5bcf9d150d1e5109ca2cbabaa3fcff7b6db72d2062e65a099e1f"
+    },
+    "mesh/shells_v6/left_link1.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link1.stl",
+      "sha256": "a979595fb5a42145479634fff7a14558dcd952f1824f05dd0bca2d879ce875f2"
+    },
+    "mesh/shells_v6/left_link2.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link2.stl",
+      "sha256": "32e2390288ac6ff52b97c58a08d2660fb710a9d632a634bf6d601a74973a933d"
+    },
+    "mesh/shells_v6/left_link3.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link3.stl",
+      "sha256": "4bb5c80dc0b98c3ae19866c45c2312267734bca5e58a7fbc3c3dca45cfb0b40c"
+    },
+    "mesh/shells_v6/left_link4.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link4.stl",
+      "sha256": "fe2423c8f8d91a705c2c48d1d3be23be304b85473c2ee975319e77ebd93c6e6f"
+    },
+    "mesh/shells_v6/left_link5.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link5.stl",
+      "sha256": "91a1ede9cab27cac9b710b59218fb1583c503572402a1f0bfa704ad029f5d713"
+    },
+    "mesh/shells_v6/left_link6.stl": {
+      "package": "v6_20261208",
+      "path": "meshes/shells/left_link6.stl",
+      "sha256": "9b206009969d667fe9abb112c3c82e6794a0b227f64d1d77c1dc5832173fd1a5"
     }
   },
   "artifacts": {
     "canonical_urdf": {
       "path": "urdf/robot_alfav3_mobile.urdf",
-      "sha256": "5ee08b2a85bdabf73e52a07b5c8514991cae3da897993f050fea04bbad769d4d"
+      "sha256": "b3f311aedc10b1308467e42dd319110a51ce94169273b159c623bf3518ab1a04"
     },
     "visual_urdf": {
       "path": "urdf/variants/robot_visual.urdf",
-      "sha256": "3e6737ea0f53c1949b51553d5b6df65df58483c46e1f4598cbee65aeff589d8b"
+      "sha256": "e8dda2b9a6951a454684b264c4a33b06c10d03fff24605bd5292129f53887e79"
     },
     "collision_urdf": {
       "path": "urdf/variants/robot_collision.urdf",
-      "sha256": "d1262f887cffca32cd8cdf539cbe7901854388870e18e07deef8723d3823297f"
+      "sha256": "807a5823c6ce7be797878f1a95dc1b5ef13b9bc437c8e338f4b0434016473311"
     },
     "curobo_config": {
       "path": "config/curobo/robot.yaml",
@@ -3828,7 +3904,7 @@
     },
     "fixed_body_boxes": {
       "path": "config/curobo/fixed_body_boxes.yaml",
-      "sha256": "f0ff6b037383bd456569ba7dd0f8ebad1c254063ac5c90f1de9475370692b81d"
+      "sha256": "7cebe8d53e09ea1aceb912b1176c31cd56c84e19325b10c39be1877401c96ab0"
     }
   },
   "carriage_assembly": {

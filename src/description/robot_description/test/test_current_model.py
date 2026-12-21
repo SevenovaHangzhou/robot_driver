@@ -88,6 +88,8 @@ def test_complete_github_inventory_and_local_joint_contract():
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
         if j.get('name') in ('chest_camera_left_fixed', 'mid360_joint'):
             continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
+        if j.get('name') == 'lidar_rear_fixed':
+            continue  # Calibrated rear lidar pose is asserted below.
         if j.get('name') == 'H2_joint':
             for bound in ('lower', 'upper'):
                 original.find('limit').set(bound, j.find('limit').get(bound))
@@ -176,8 +178,11 @@ def test_root_lift_and_fixed_radars():
     for q in (0.,-.8):
         f=frames(m,{'updown':q})
         np.testing.assert_allclose(f['base_link'][:3,3],[.07478297093,0,.37],atol=1e-12)
-        for dest,src in [('lidar_main','front_mid360'),('lidar_rear','behind_mid360'),('imu_link','imu_link')]:
+        for dest,src in [('lidar_main','front_mid360'),('imu_link','imu_link')]:
             np.testing.assert_allclose(np.linalg.inv(f['base_link'])@f[dest],reference[src],atol=1e-12)
+        rear_local=np.linalg.inv(f['base_link'])@f['lidar_rear']
+        np.testing.assert_allclose(rear_local[:3,3],[-0.139435011628,0.003287392831,1.523735638638],atol=1e-12)
+        np.testing.assert_allclose(rear_local[:3,:3],rotation([-3.138044451580366,-0.011508718540943,3.122742992948500]),atol=1e-12)
     j=m.find("joint[@name='updown']")
     assert j.find('child').get('link')=='arm_carriage'
     assert [float(j.find('limit').get(k)) for k in ('lower','upper','velocity')]==[-1.033,.017,.1666]
@@ -310,7 +315,9 @@ def test_sphere_box_contract_and_references():
     for ss in spheres.values():
         for s in ss:assert np.isfinite(s['center']).all() and len(s['center'])==3 and 0<s['radius']<1
     boxes=yaml.safe_load((ROOT/VARIANTS['fixed_body_boxes']).read_text())
-    assert boxes['required'] and boxes['frame']=='base_link' and len(boxes['cuboids'])==3
+    manifest=json.loads((ROOT/'config/alfav3_mobile_manifest.json').read_text())
+    assert boxes['required'] and boxes['frame']=='base_link'
+    assert len(boxes['cuboids'])==manifest['fixed_box_count']==4
     for b in boxes['cuboids']:assert np.all(np.array(b['dimensions'])>0)
     cfg=yaml.safe_load((ROOT/VARIANTS['curobo_config']).read_text())['kinematics']
     assert set(cfg['collision_link_names'])==set(spheres)

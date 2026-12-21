@@ -635,7 +635,7 @@
   <joint name="lidar_rear_fixed" type="fixed">
     <parent link="base_link" />
     <child link="lidar_rear" />
-    <origin xyz="-0.15678297092669999 0 1.5576099999999999" rpy="-0 -1.5707963267947933 0" />
+    <origin xyz="-0.139435011628 0.003287392831 1.523735638638" rpy="-3.138044451580366 -0.011508718540943 3.122742992948500" />
   </joint>
   <link name="ultrasonic_channel_1_link">
     <inertial>

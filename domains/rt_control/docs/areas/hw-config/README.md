@@ -51,3 +51,4 @@
 - hw-config-20261216-01#F1–F2：研华 2026-12-16 多圈计数重置后转向零点为 2243595/2305367/2341371/2273576（取代 -05 的零点，仍为 `q = −外置航向`）；之后每次清多圈都须重算。见[记录](records/2026-12-16-advantech-steering-zero-recapture.md)。
 - hw-config-20261124-01：研华整机正式四盒模型 fa636d3、根 TF 与离线组合验证。见[记录](records/2026-11-24-approved-carriage.md)。
 - hw-config-20261122-03#F1–F2：Robot Model 快照同步到 robot_description 09a7ca4（升降 [-1.05, 0] m、0.1666 m/s；主动悬挂关节；后舵轮反装；双臂速度采用 eRob 手册峰值，用户 2026-11-22）。见[记录](records/2026-11-22-description-updown-limits.md)。
+- hw-config-20261222-01#F1–F2：Robot Model 快照同步到 robot_description main `103c5c094aa114497894bab5bc715d470fe5e11c`，后部雷达 `base_link → lidar_rear` 外参按确认值更新。见[记录](records/2026-12-22-description-rear-lidar-extrinsic.md)。

@@ -7,6 +7,7 @@ import numpy as np
 from model_geometry import frames, rotation, set_origin, transform
 from inertial_353 import apply as apply_inertial_353
 from visual_352 import apply as apply_visual_352
+from shell_v6 import apply as apply_shells
 import yaml
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'preview/chassis_head_20261124'
@@ -68,6 +69,7 @@ def build(root=ROOT):
         for kind in ('visual', 'collision'):
             link.find(f'{kind}/geometry/mesh').set('filename', 'package://robot_description/' + path)
     visuals = apply_visual_352(model, root)
+    shells = apply_shells(model, root)
     inertials = apply_inertial_353(model, root)
     # 12-01 calibration: H2_T_mid360 = H2_T_left_eye @ inverse(mid360_T_left_eye).
     lidar = model.find("joint[@name='mid360_joint']/origin")
@@ -89,17 +91,22 @@ def build(root=ROOT):
                 for child in link.findall('collision' if variant=='visual' else 'visual'):link.remove(child)
         path=root/('urdf/robot_alfav3_mobile.urdf' if variant=='canonical' else f'urdf/variants/robot_{variant}.urdf')
         ET.indent(m,space='  ');ET.ElementTree(m).write(path,encoding='utf-8',xml_declaration=True)
-    for src,dst in [('fixed_body_boxes.yaml','fixed_body_boxes.yaml'),('collision_spheres.preview.yaml','collision_spheres.yaml')]:
-        (root/'config/curobo'/dst).write_bytes((source/'config/curobo'/src).read_bytes())
+    approved_boxes = root/'config/carriage_assembly/approved_fixed_body_boxes.yaml'
+    (root/'config/curobo/fixed_body_boxes.yaml').write_bytes(approved_boxes.read_bytes())
+    boxes = yaml.safe_load(approved_boxes.read_text())['cuboids']
+    box_ids = '/'.join(box['name'].removeprefix('base_box_') for box in boxes)
+    (root/'config/curobo/collision_spheres.yaml').write_bytes(
+        (source/'config/curobo/collision_spheres.preview.yaml').read_bytes()
+    )
     rev='visual352-inertia353-20261130'
     for name,field in [('config/model_variants.yaml','revision'),('config/motion_scope.yaml','model_revision'),('config/poses/home.yaml','model_revision'),('config/poses/stow.yaml','model_revision')]:
         p=root/name;d=yaml.safe_load(p.read_text());d[field]=rev;p.write_text(yaml.safe_dump(d,sort_keys=False,allow_unicode=True))
-    p=root/'config/alfav3_mobile_manifest.json';d=json.loads(p.read_text());d.update(revision=rev,link_count=len(model.findall('link')),movable_joint_count=sum(j.get('type')!='fixed' for j in model.findall('joint')),fixed_box_count=3)
+    p=root/'config/alfav3_mobile_manifest.json';d=json.loads(p.read_text());d.update(revision=rev,link_count=len(model.findall('link')),movable_joint_count=sum(j.get('type')!='fixed' for j in model.findall('joint')),fixed_box_count=len(boxes))
     ss=yaml.safe_load((root/'config/curobo/collision_spheres.yaml').read_text())['collision_spheres'];d['sphere_count']=sum(len(x) for x in ss.values())
     d['default_model_source']={'urdf':'preview/chassis_head_20261124/urdf/preview_corrected.urdf','preview_commit':'2a7141b52db75b7c5f8cca43d534cf3d94f29352','wheel_orientation':'zero-pose wheel geometry from approved preview; wheel hub local Z aligned to axle','limitations':'head sphere fit candidate; chest camera has no sphere representation; some source inertia uses old provisional fallback; not full planning/dynamics validation'}
-    d['collision_scope']='232 unchanged arm/carriage spheres + 7 candidate head spheres; three approved base_link boxes; chest camera has mesh but no spheres; not a conservative coverage or dynamics certificate'
+    d['collision_scope']=f'232 unchanged arm/carriage spheres + 7 candidate head spheres; {len(boxes)} approved base_link boxes; chest camera has mesh but no spheres; not a conservative coverage or dynamics certificate'
     d['composition']['head_and_sensors']='approved v3.4.2 mapped TF/meshes from preview; original arm kinematics retained'
-    d['composition']['base_collision']='three boxes 001/002/004; 003 removed'
+    d['composition']['base_collision']=f'base_link boxes {box_ids}'
     d['head_collision_fit']={k:v for k,v in d['head_collision_fit'].items() if k=='arm_carriage'}
     d['candidate_head_collision_fit']={'source':'preview/chassis_head_20261124/config/curobo/collision_spheres.preview.yaml','method':'vertex clusters plus 1mm; candidate, not full collision validation'}
     for i in range(1,5):
@@ -117,6 +124,9 @@ def build(root=ROOT):
     d['composition']['rigid_body_inertias'] = inertials
     d['composition']['body_visuals'] = 'robot_v3.5.2 base, carriage and 14 arm STL; original body collision elements retained'
     d['composition']['arm_joint1_to_7_and_geometry'] = 'github_description joint and collision geometry; visual meshes from robot_v3.5.2'
+    d['composition']['external_shells'] = '15 v6 visual covers; both link7 visuals and collision restored from the current production model'
+    for part in shells['parts'].values():
+        d['mesh_sources'][part['mesh']] = dict(package='v6_20261208', path='meshes/shells/'+Path(part['mesh']).name, sha256=part['sha256'])
     for part in visuals.values():
         d['mesh_sources'][part['mesh']] = dict(package='robot_v3.5.2', path=part['source_path'], sha256=part['sha256'])
     for a in d['artifacts'].values():a['sha256']=hashlib.sha256((root/a['path']).read_bytes()).hexdigest()

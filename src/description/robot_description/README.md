@@ -13,7 +13,7 @@
 | `urdf/variants/robot_collision.urdf` | 同一运动链，仅碰撞网格 |
 | `config/curobo/robot.yaml` | 15轴规划配置、其他11轴锁定 |
 | `config/curobo/collision_spheres.yaml` | 239球；双臂/升降架原球，头部候选球 |
-| `config/curobo/fixed_body_boxes.yaml` | 3盒：001、002、004，frame=base_link；003已删除 |
+| `config/curobo/fixed_body_boxes.yaml` | V6 固定车身与立柱碰撞盒 001、002、003、004，坐标系为 base_link |
 
 网格包含 `mesh/` 和 `preview/chassis_head_20261124/meshes/` 下的资产，均使用本包URI，ROS安装包含这些路径。preview目录保留用户确认的来源，不代表默认入口仍是旧模型。
 
@@ -21,7 +21,7 @@
 
 - footprint→base_link为`[0.07478297093,0,0.370] m`，旋转0。
 - 行走关节的局部 Z 轴穿过轮毂。零舵角时四个车轮的正转轴均沿 `base_footprint` 的 +Y，正轮速对应 +X 行走。
-- 底盘轮组、雷达、IMU及超声波安装来自确认的v3.4.2映射版本；保留原轮号/通道物理对应。
+- 后雷达 `lidar_rear` 固定于 `base_link`，安装外参为 `xyz=(-0.139435011628, 0.003287392831, 1.523735638638)m`、`rpy=(-3.138044451580366, -0.011508718540943, 3.122742992948500)rad`。
 - 轮子未转动时保持确认版的安装位置和外形。行走轮转动时遵循 GitHub 7653ef2 的轮毂轴定义。
 - 头部、升降架及双臂 J1–J7 的运动链保留确认版。左右 tool0 均固定于各自 link7 的局部 Z = 0.2087 m（从 234.2 mm 向内调 25.5 mm），两侧朝向不变。
 - 原48个link和关节保留，新增chest_camera_left及其固定关节；无up_and_down/point_arm_carriage辅助TF。
@@ -37,7 +37,7 @@
 
 ## 碰撞与动力学边界
 
-新吸盘暂未重拟合 cuRobo 末端碰撞球；本次交付的十杯碰撞几何指 URDF 的 collision 网格。当前Fast链路使用球+盒，不能只读URDF就得到完整规划碰撞模型。三个固定盒需要消费方显式接入sphere-box与box-box SAT。URDF碰撞网格仍可供其他消费者使用。
+新吸盘暂未重拟合 cuRobo 末端碰撞球；本次交付的十杯碰撞几何指 URDF 的 collision 网格。当前Fast链路使用球+盒，不能只读URDF就得到完整规划碰撞模型。四个固定盒需要消费方显式接入sphere-box与box-box SAT。URDF碰撞网格仍可供其他消费者使用。
 
 头部7球是新网格的候选拟合，胸口相机尚无球表达；部分新源缺失惯性暂沿用旧值。用户外观确认与本包坐标测试不代表完整碰撞、动力学、全流程规划或实机验收。算法仓库冻结资产和运行中工控机不会随description main自动更新。
 
