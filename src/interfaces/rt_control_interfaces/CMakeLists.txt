@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ControlInventory.msg"
   "msg/PlcIoState.msg"
   "msg/EmergencyStopState.msg"
+  "srv/SetVacuumSpeed.srv"
   DEPENDENCIES builtin_interfaces controller_manager_msgs robot_rt_control_interfaces std_msgs unique_identifier_msgs
 )
 

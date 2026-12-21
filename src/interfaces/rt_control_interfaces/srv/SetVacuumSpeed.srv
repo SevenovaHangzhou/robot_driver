@@ -1,0 +1,6 @@
+float32 voltage
+---
+bool accepted
+float32 voltage
+uint16 raw
+robot_system_interfaces/ErrorInfo error
