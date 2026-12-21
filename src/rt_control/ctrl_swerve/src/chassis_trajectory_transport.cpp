@@ -34,6 +34,7 @@ std::uint8_t reason(AdmissionReason value)
     case AdmissionReason::sequence:return S::REASON_SEQUENCE;
     case AdmissionReason::not_ready:return S::REASON_NOT_READY;
     case AdmissionReason::clock_unconfirmed:return S::REASON_CLOCK_UNCONFIRMED;
+    case AdmissionReason::clock_jump:return S::REASON_CLOCK_JUMP;
     case AdmissionReason::late_lead:return S::REASON_LATE_LEAD;
     case AdmissionReason::limits_version:return S::REASON_LIMITS_VERSION;
     case AdmissionReason::geometry:return S::REASON_GEOMETRY;
@@ -66,6 +67,7 @@ ChassisTrajectoryTransport::ChassisTrajectoryTransport(
   admission_config_.limits=coordinated_limits(config);
   admission_config_.handoff_lead_ns=nanoseconds(timing.lead_s);
   admission_config_.max_state_age_ns=nanoseconds(config.max_update_period);
+  admission_config_.clock_jump_tolerance_ns=nanoseconds(timing.jump_tolerance_s);
   admission_config_.handoff_margin_s=timing.margin_s;
   (void)nanoseconds(timing.margin_s);
   std::random_device random;
@@ -110,8 +112,7 @@ ChassisTrajectoryTransport::ChassisTrajectoryTransport(
   subscription_=node_->create_subscription<Command>("/rt/base/trajectory/command",
     robot_interfaces_qos::control(),[this](Command::ConstSharedPtr message){accept(*message);});
 }
-void ChassisTrajectoryTransport::activate(
-  const std::array<double,4> & angles,std::int64_t ros_now,std::int64_t steady_now)
+void ChassisTrajectoryTransport::activate(const std::array<double,4> & angles)
 {
   std::lock_guard<std::mutex> lock(command_mutex_);
   if (activation_==std::numeric_limits<std::uint64_t>::max()) {throw std::overflow_error("activation exhausted");}
@@ -125,7 +126,6 @@ void ChassisTrajectoryTransport::activate(
   executor_.reset(1U,angles);
   admission_.emplace(executor_,admission_config_);
   (void)decisions_.acquire();decision_={};state_sequence_=0;
-  clock_baseline_ns_=ros_now-steady_now;
   clock_valid_.store(timing_.synchronized);measured_stopped_.store(false);
   configuration_publisher_->publish(configuration_);
   active_.store(true);
@@ -242,9 +242,7 @@ const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
   const rclcpp::Time & time,std::int64_t steady_now,bool healthy,
   const ModuleFeedbackArray & feedback,const std::array<double,4> & rates)
 {
-  const auto offset=time.nanoseconds()-steady_now;
-  const long double drift=std::abs(static_cast<long double>(offset)-clock_baseline_ns_);
-  if(drift>static_cast<long double>(timing_.jump_tolerance_s)*1e9L) {clock_valid_.store(false);}
+  (void)time;
   bool stopped=healthy;
   for(std::size_t i=0;i<4;++i) {
     stopped=stopped && std::isfinite(rates[i]) && std::abs(rates[i])<=timing_.stopped_steering_rate &&
@@ -252,7 +250,7 @@ const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
       std::abs(feedback[i].wheel_velocity*core_config_.wheel_radius[i])<=timing_.stopped_wheel_speed;
   }
   measured_stopped_.store(stopped);
-  return executor_.step(time.nanoseconds(),steady_now,healthy,clock_valid_.load());
+  return executor_.step(steady_now,healthy);
 }
 void ChassisTrajectoryTransport::publish(const rclcpp::Time & time,
   const ChassisTrajectoryStateView & view,const ModuleFeedbackArray & feedback,

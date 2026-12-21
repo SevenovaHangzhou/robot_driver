@@ -22,7 +22,7 @@ public:
     if (coordinated::admit_trajectory_with_bounds(admission.config_.geometry,
       request.trajectory, request.bounds, admission.config_.limits, admission.candidate_) !=
       coordinated::BuildStatus::ready) {return {AdmissionReason::geometry};}
-    admission.executor_.step(1, 1, false, true);
+    admission.executor_.step(1,false);
     return admission.commit(request);
   }
 };
@@ -34,6 +34,7 @@ ChassisAdmissionConfig configuration()
   config.session[0] = 1U;
   config.handoff_lead_ns = 2'000'000;
   config.max_state_age_ns = 200'000'000;
+  config.clock_jump_tolerance_ns = 200'000'000;
   config.handoff_margin_s = 0.002;
   config.geometry.locations = {{{0.4,0.3},{0.4,-0.3},{-0.4,0.3},{-0.4,-0.3}}};
   for (auto & angle : config.geometry.steering) {angle = {-4.0,4.0,0.0,0.0};}
@@ -64,7 +65,7 @@ protected:
     request.limits_version = admission.limits_version();
     request.replace_from_ros_ns = 10'000'000;
     bounds(request);
-    executor.step(0,0,true,true);
+    executor.step(0,true);
   }
   void bounds(ChassisTrajectoryRequest & message)
   {
@@ -76,8 +77,8 @@ protected:
   void activate()
   {
     ASSERT_EQ(admission.replace(request,context).reason, AdmissionReason::accepted);
-    executor.step(1'000'000,1'000'000,true,true);
-    executor.step(request.replace_from_ros_ns,request.replace_from_ros_ns,true,true);
+    executor.step(1'000'000,true);
+    executor.step(request.replace_from_ros_ns,true);
   }
 };
 
@@ -90,7 +91,7 @@ TEST_F(AdmissionTest, ZeroLengthTrackCannotPublishAnUnstoppableLaunch)
   segment.velocity_coefficients[0][1] = .1;
   bounds(request);
   EXPECT_EQ(admission.replace(request, context).reason, AdmissionReason::stop_reserve);
-  EXPECT_FALSE(executor.step(1, 1, true, true).progress.has_pending);
+  EXPECT_FALSE(executor.step(1,true).progress.has_pending);
 }
 
 TEST_F(AdmissionTest, RejectsLateLeadVersionAndUnstoppedHolding)
@@ -109,17 +110,17 @@ TEST_F(AdmissionTest, OnlyUnconfirmedEditsAreBusyAndSameTimeReplaces)
   ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
   ++request.sequence;
   EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::busy);
-  executor.step(1'000'000,1'000'000,true,true);
+  executor.step(1'000'000,true);
   ++request.sequence;
   context.ros_now_ns=context.steady_now_ns=1'000'000;
   EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::base_changed);
   request.base_revision = 1;
   ++request.sequence;
   ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
-  const auto installed = executor.step(2'000'000,2'000'000,true,true);
+  const auto installed = executor.step(2'000'000,true);
   EXPECT_EQ(installed.progress.timeline_revision, 4U);
   EXPECT_EQ(installed.pending_sequence, 4U);
-  EXPECT_EQ(executor.step(10'000'000,10'000'000,true,true).progress.active_sequence,4U);
+  EXPECT_EQ(executor.step(10'000'000,true).progress.active_sequence,4U);
 }
 
 TEST_F(AdmissionTest, RollingBeforeLaunchPreservesThePrefixAndSupersedesLaterCommands)
@@ -138,17 +139,17 @@ TEST_F(AdmissionTest, RollingBeforeLaunchPreservesThePrefixAndSupersedesLaterCom
     context = {now * ms, now * ms, true, true};
     const auto accepted = admission.replace(request, context);
     EXPECT_EQ(accepted.reason, AdmissionReason::accepted);
-    const auto & view = executor.step((now + 1) * ms, (now + 1) * ms, true, true);
+    const auto & view = executor.step((now + 1) * ms,true);
     EXPECT_EQ(view.progress.timeline_revision, request.sequence);
     request.base_revision = request.sequence++;
   };
   publish(0, 100, 0., 0., .4);
   publish(20, 280, .00324, .036, .2);
   publish(40, 500, .01358, .058, 0.);
-  ASSERT_EQ(executor.step(100 * ms, 100 * ms, true, true).progress.active_sequence, 1U);
+  ASSERT_EQ(executor.step(100 * ms,true).progress.active_sequence, 1U);
   publish(100, 380, .00734, .046, 0.);
   for (int tick = 102; tick <= 550; ++tick) {
-    const auto & view = executor.step(tick * ms, tick * ms, true, true);
+    const auto & view = executor.step(tick * ms,true);
     const double x = (tick - 100) * .001, y = (tick - 280) * .001, z = (tick - 380) * .001;
     const double expected = tick < 280 ? .1*x*x : tick < 380 ? .00324+.036*y+.05*y*y : .00734+.046*z;
     ASSERT_EQ(view.progress.timeline_revision, 4U) << tick;
@@ -175,7 +176,7 @@ TEST_F(AdmissionTest, TwentyHertzBeforeAndAfterLaunchWithBoundedStorage)
       request.replace_from_ros_ns = (tick + 450) * ms;
       ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted) << tick;
     }
-    const auto & v = executor.step(tick * ms, tick * ms, true, true);
+    const auto & v = executor.step(tick * ms,true);
     ASSERT_EQ(v.progress.timeline_revision, request.sequence);
     ASSERT_EQ(v.progress.active_sequence, tick < 450 ? 0U : static_cast<unsigned>((tick - 450) / 50 + 1));
   }
@@ -194,13 +195,13 @@ TEST_F(AdmissionTest, CapacityRejectDoesNotDisplaceAnInstalledPrefix)
     request.replace_from_ros_ns += 10'000'000;
     ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
     context.ros_now_ns = ++context.steady_now_ns;
-    ASSERT_EQ(executor.step(context.ros_now_ns, context.steady_now_ns, true, true).
+    ASSERT_EQ(executor.step(context.steady_now_ns,true).
       progress.timeline_revision, i);
   }
   request.base_revision = request.sequence++;
   request.replace_from_ros_ns += 10'000'000;
   EXPECT_EQ(admission.replace(request, context).reason, AdmissionReason::capacity);
-  const auto & v = executor.step(20'000'000, 20'000'000, true, true);
+  const auto & v = executor.step(20'000'000,true);
   EXPECT_EQ(v.progress.active_sequence, 1U);
   EXPECT_EQ(v.pending_sequence, 2U);
   EXPECT_EQ(v.progress.timeline_revision, coordinated::kImageSegments);
@@ -220,16 +221,16 @@ TEST_F(AdmissionTest, StopOnHandoffInvalidatesInstalledAndUnconfirmedSuffixes)
     ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
     if (i < 3) {
       context.ros_now_ns = context.steady_now_ns = i * 5'000'000;
-      executor.step(context.ros_now_ns, context.steady_now_ns, true, true);
+      executor.step(context.steady_now_ns,true);
     }
   }
   ASSERT_EQ(admission.stop(config.session, 1, 4).reason, AdmissionReason::stop_accepted);
-  const auto & state = executor.step(20'000'000, 20'000'000, true, true);
+  const auto & state = executor.step(20'000'000,true);
   EXPECT_EQ(state.progress.epoch, 2U);
   EXPECT_EQ(state.progress.timeline_revision, 0U);
   EXPECT_EQ(state.pending_sequence, 0U);
   EXPECT_EQ(state.candidate_rejection, ChassisTrajectoryReason::stale_epoch);
-  EXPECT_EQ(executor.step(40'000'000, 40'000'000, true, true).progress.active_sequence, 0U);
+  EXPECT_EQ(executor.step(40'000'000,true).progress.active_sequence, 0U);
 }
 
 TEST_F(AdmissionTest, RejectsHorizonOverflowAndRecoversFromMissedInstallation)
@@ -239,14 +240,14 @@ TEST_F(AdmissionTest, RejectsHorizonOverflowAndRecoversFromMissedInstallation)
   ++request.sequence;
   request.replace_from_ros_ns = 750'000'000;
   ASSERT_EQ(admission.replace(request,context).reason, AdmissionReason::accepted);
-  const auto & late = executor.step(750'000'000,750'000'000,true,true);
+  const auto & late = executor.step(750'000'000,true);
   EXPECT_EQ(late.candidate_rejection, ChassisTrajectoryReason::late);
   EXPECT_EQ(late.progress.timeline_revision, 0U);
   context = {750'000'000,750'000'000,true,true};
   ++request.sequence;
   request.replace_from_ros_ns += 10'000'000;
   EXPECT_EQ(admission.replace(request,context).reason, AdmissionReason::accepted);
-  EXPECT_EQ(executor.step(751'000'000,751'000'000,true,true).progress.timeline_revision, 3U);
+  EXPECT_EQ(executor.step(751'000'000,true).progress.timeline_revision, 3U);
 }
 
 TEST_F(AdmissionTest, LateEditKeepsInstalledPlanAndItsRevisionForRetry)
@@ -262,7 +263,7 @@ TEST_F(AdmissionTest, LateEditKeepsInstalledPlanAndItsRevisionForRetry)
   request.sequence = 2;
   request.replace_from_ros_ns = 30'000'000;
   ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
-  const auto & late = executor.step(30'000'000, 30'000'000, true, true);
+  const auto & late = executor.step(30'000'000,true);
   EXPECT_EQ(late.candidate_rejection, ChassisTrajectoryReason::late);
   EXPECT_EQ(late.progress.timeline_revision, 1U);
   EXPECT_EQ(late.progress.active_sequence, 1U);
@@ -270,7 +271,7 @@ TEST_F(AdmissionTest, LateEditKeepsInstalledPlanAndItsRevisionForRetry)
   request.sequence = 3;
   request.replace_from_ros_ns = 50'000'000;
   ASSERT_EQ(admission.replace(request, context).reason, AdmissionReason::accepted);
-  EXPECT_EQ(executor.step(31'000'000, 31'000'000, true, true).progress.timeline_revision, 3U);
+  EXPECT_EQ(executor.step(31'000'000,true).progress.timeline_revision, 3U);
 }
 
 TEST_F(AdmissionTest, RejectsBoundsWithSegmentQuantityValueAndLimit)
@@ -282,7 +283,7 @@ TEST_F(AdmissionTest, RejectsBoundsWithSegmentQuantityValueAndLimit)
   EXPECT_EQ(rejected.quantity,AdmissionQuantity::steering_rate);
   EXPECT_EQ(rejected.value,9.0);
   EXPECT_EQ(rejected.limit,2.0);
-  EXPECT_FALSE(executor.step(1,1,true,true).progress.has_pending);
+  EXPECT_FALSE(executor.step(1,true).progress.has_pending);
 }
 
 TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSavedPending)
@@ -291,8 +292,8 @@ TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSa
   request.replace_from_ros_ns=base+10'000'000;
   context={base,0,true,true};
   ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
-  executor.step(base+1'000'000,1'000'000,true,true);
-  executor.step(request.replace_from_ros_ns,10'000'000,true,true);
+  executor.step(1'000'000,true);
+  executor.step(10'000'000,true);
   const double phase=0.05;
   coordinated::TransitionPlan next{};
   ASSERT_EQ(coordinated::plan_from_plan(config.geometry,config.limits,plan,phase,{0.25,0.0,0.0},
@@ -303,7 +304,7 @@ TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSa
   ASSERT_TRUE(coordinated::export_request(config.geometry,config.limits,next,2.0,replacement.trajectory));
   bounds(replacement);
   context={request.replace_from_ros_ns+20'000'000,30'000'000,true,false};
-  executor.step(context.ros_now_ns,context.steady_now_ns,true,true);
+  executor.step(context.steady_now_ns,true);
   auto discontinuous = replacement;
   discontinuous.trajectory.segments[0].steering_rate[0] += 1e-5;
   const auto rejected = admission.replace(discontinuous,context);
@@ -313,19 +314,30 @@ TEST_F(AdmissionTest, IntegerRosPhaseAcceptsAcceleratingReplacementAndPromotesSa
   EXPECT_EQ(rejected.limit,1e-6);
   replacement.sequence=3;
   ASSERT_EQ(admission.replace(replacement,context).reason,AdmissionReason::accepted);
-  executor.step(context.ros_now_ns+1'000'000,31'000'000,true,true);
-  const auto & switched=executor.step(replacement.replace_from_ros_ns,60'000'000,true,true);
+  executor.step(31'000'000,true);
+  const auto & switched=executor.step(60'000'000,true);
   EXPECT_EQ(switched.progress.active_sequence,3U);
   EXPECT_EQ(switched.progress.state,ChassisTrajectoryState::track);
 }
 
-TEST_F(AdmissionTest, RejectsLateHandoff)
+TEST_F(AdmissionTest, RejectedFirstReplaceDoesNotFixTheClockAnchor)
+{
+  auto rejected=request;
+  rejected.replace_from_ros_ns=1;
+  EXPECT_EQ(admission.replace(rejected,context).reason,AdmissionReason::late_lead);
+  request.sequence=2;
+  request.replace_from_ros_ns=100'000'000;
+  context={50'000'000,80'000'000,true,true};
+  EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
+}
+
+TEST_F(AdmissionTest, RejectsNewEditWhenRosAndSteadyLeadsDisagree)
 {
   activate();
   request.sequence=2; request.base_revision=1;
   request.replace_from_ros_ns+=static_cast<std::int64_t>(request.trajectory.track_end_s*1e9);
   context={request.replace_from_ros_ns - 20'000'000,10'000'000,true,false};
-  EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::late_handoff);
+  EXPECT_EQ(admission.replace(request,context).reason,AdmissionReason::clock_jump);
 }
 
 TEST_F(AdmissionTest, CommitFenceRejectsChangedEpochWithoutPublishing)
@@ -334,14 +346,14 @@ TEST_F(AdmissionTest, CommitFenceRejectsChangedEpochWithoutPublishing)
   // the actual commit boundary with a real executor transition, not mocked atomics.
   EXPECT_EQ(ChassisAdmissionTestPeer::commit_after_change(admission,request).reason,
     AdmissionReason::not_ready);
-  EXPECT_FALSE(executor.step(2,2,true,true).progress.has_pending);
+  EXPECT_FALSE(executor.step(2,true).progress.has_pending);
 }
 
 TEST_F(AdmissionTest, StopIgnoresClockAndCandidatePayloadThenAcceptsNewEpoch)
 {
   ASSERT_EQ(admission.replace(request,context).reason,AdmissionReason::accepted);
   EXPECT_EQ(admission.stop(config.session,1,2).reason,AdmissionReason::stop_accepted);
-  const auto & held=executor.step(1'000'000,1'000'000,true,false);
+  const auto & held=executor.step(1'000'000,true);
   ASSERT_EQ(held.progress.epoch,2U);
   EXPECT_FALSE(held.progress.has_pending);
   request.epoch=2; request.sequence=1;
@@ -389,7 +401,7 @@ TEST(ChassisAdmission, FiftyPlanCorpusAndOptionalAdmissionTiming)
         for (std::size_t i=0; i<full.count; ++i) {message.bounds[i]=full.segments[i].envelope;}
       };
       prepare(plan);
-      executor->step(0,0,true,true);
+      executor->step(0,true);
       const auto measure = [&](const ChassisAdmissionContext & context) {
         const auto start=std::chrono::steady_clock::now();
         const auto accepted=admission->replace(message,context);
@@ -398,8 +410,8 @@ TEST(ChassisAdmission, FiftyPlanCorpusAndOptionalAdmissionTiming)
         total_us+=us; maximum_us=std::max(maximum_us,us); ++samples;
       };
       measure({0,0,true,true});
-      executor->step(1'000'000,1'000'000,true,true);
-      executor->step(10'000'000,10'000'000,true,true);
+      executor->step(1'000'000,true);
+      executor->step(10'000'000,true);
       // Use the exact ROS integer phase for the planner too, including rounding to ns.
       const auto offset=static_cast<std::int64_t>(std::ceil(plan.time_to_target_s*1e9))+10'000'000;
       const double phase=static_cast<double>(offset)*1e-9;
@@ -411,7 +423,7 @@ TEST(ChassisAdmission, FiftyPlanCorpusAndOptionalAdmissionTiming)
       message.sequence=2; message.base_revision=1;
       message.replace_from_ros_ns=10'000'000+offset;
       const auto now=message.replace_from_ros_ns-config.handoff_lead_ns;
-      executor->step(now,now,true,true);
+      executor->step(now,true);
       measure({now,now,true,false});
     }
   }

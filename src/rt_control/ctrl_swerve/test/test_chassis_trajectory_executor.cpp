@@ -100,6 +100,8 @@ protected:
     image.base_revision = active;
     image.sequence = pending;
     image.replace_from_ns = starts;
+    image.clock_anchor_ros_ns = 0;
+    image.clock_anchor_steady_ns = 0;
     coordinated::Timeline prefix{};
     if (active) {
       prefix.path = original;
@@ -114,7 +116,7 @@ protected:
 
   const ChassisTrajectoryStateView & step(std::int64_t now)
   {
-    return executor.step(now, now, true, true);
+    return executor.step(now,true);
   }
 
   void activate()
@@ -230,28 +232,27 @@ TEST_F(ExecutorTest, TrackEndMarginStartsCoordinatedStop)
   EXPECT_EQ(stopped.stop_reason, ChassisTrajectoryReason::track_end);
 }
 
-TEST_F(ExecutorTest, InvalidClockStopsFromLastTrustworthyPhaseUsingSteadyTime)
+TEST_F(ExecutorTest, RosClockChangesDoNotStopSteadyTimeline)
 {
   activate();
-  const auto & stopped = executor.step(100'000'000'000, 3'000'000, true, false);
-  ASSERT_EQ(stopped.progress.state, ChassisTrajectoryState::stopping);
-  EXPECT_EQ(stopped.stop_reason, ChassisTrajectoryReason::clock);
-  EXPECT_DOUBLE_EQ(stopped.phase_s, 0.0);
-  const auto end = 3'000'000 + static_cast<std::int64_t>(std::ceil(stopped.stop_duration_s * 1e9));
-  const auto & held = executor.step(200'000'000'000, end, true, false);
-  EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
-  EXPECT_DOUBLE_EQ(held.reference.velocity[0], 0.0);
+  const auto & tracking = executor.step(3'000'000,true);
+  ASSERT_EQ(tracking.progress.state, ChassisTrajectoryState::track);
+  EXPECT_NEAR(tracking.phase_s, .001, 1e-12);
+  EXPECT_DOUBLE_EQ(tracking.reference.velocity[0], .2);
+  const auto & later = executor.step(4'000'000,true);
+  EXPECT_EQ(later.progress.state, ChassisTrajectoryState::track);
+  EXPECT_NEAR(later.phase_s, .002, 1e-12);
 }
 
 TEST_F(ExecutorTest, UnhealthyFeedbackAndBackwardsTimeFaultImmediately)
 {
   activate();
-  EXPECT_EQ(executor.step(3'000'000, 3'000'000, false, true).stop_reason,
+  EXPECT_EQ(executor.step(3'000'000,false).stop_reason,
     ChassisTrajectoryReason::unhealthy);
-  EXPECT_EQ(executor.step(4'000'000, 4'000'000, false, true).progress.epoch, 2U);
+  EXPECT_EQ(executor.step(4'000'000,false).progress.epoch, 2U);
   executor.reset(7U, {});
   step(4'000'000);
-  const auto & backwards = executor.step(3'000'000, 5'000'000, true, true);
+  const auto & backwards = executor.step(3'000'000,true);
   EXPECT_EQ(backwards.progress.state, ChassisTrajectoryState::fault);
   EXPECT_EQ(backwards.stop_reason, ChassisTrajectoryReason::time_backwards);
   EXPECT_FALSE(backwards.reference_valid);
@@ -282,15 +283,15 @@ TEST_F(ExecutorTest, StopBeforeActivationCancelsPendingWithoutRequiringActiveGeo
   EXPECT_EQ(step(2'000'000).progress.active_sequence, 0U);
 }
 
-TEST_F(ExecutorTest, InvalidClockRejectsNewPendingInTheSameCycle)
+TEST_F(ExecutorTest, AcceptsPendingWithoutPerCycleClockCheck)
 {
   send(1U, 0U, 10U, 2'000'000, original);
-  const auto & held = executor.step(0, 0, true, false);
+  const auto & held = executor.step(0,true);
   EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
-  EXPECT_FALSE(held.progress.has_pending);
-  EXPECT_EQ(held.stop_reason, ChassisTrajectoryReason::clock);
-  EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::clock);
-  EXPECT_FALSE(held.observed_installed);
+  EXPECT_TRUE(held.progress.has_pending);
+  EXPECT_EQ(held.progress.timeline_revision, 10U);
+  EXPECT_EQ(held.candidate_rejection, ChassisTrajectoryReason::none);
+  EXPECT_TRUE(held.observed_installed);
 }
 
 TEST_F(ExecutorTest, FullCapacityActiveRemainsIndependentThroughItsLastSegment)
@@ -319,6 +320,8 @@ TEST_F(ExecutorTest, LateAndRepeatedGenerationsCannotInstallPending)
   image.generation = generation;
   image.sequence = 20U;
   image.replace_from_ns = 5'000'000;
+  image.clock_anchor_ros_ns = 0;
+  image.clock_anchor_steady_ns = 0;
   image.timeline.path = original;
   image.timeline.owners.fill({5'000'000, 20U});
   executor.publish_image();
@@ -411,7 +414,7 @@ TEST_F(ExecutorTest, UnhealthyFeedbackInterruptsEnvelopeStop)
   send(1U, 0U, 10U, 2'000'000, original);
   step(0);
   ASSERT_EQ(step(2'000'000).progress.state, ChassisTrajectoryState::stopping);
-  const auto & view = executor.step(3'000'000, 3'000'000, false, true);
+  const auto & view = executor.step(3'000'000,false);
   EXPECT_EQ(view.stop_reason, ChassisTrajectoryReason::unhealthy);
   EXPECT_FALSE(view.reference_valid);
 }
@@ -448,7 +451,7 @@ TEST_F(ExecutorTest, StepDoesNotAllocateIncludingMaximumCandidateCopyAndStop)
   track_allocations = true;
   for (std::int64_t i = 0; i < 1000; ++i) {
     if (i == 10) {executor.request_stop(1U);}
-    executor.step(i * 1'000'000, i * 1'000'000, true, true);
+    executor.step(i * 1'000'000,true);
   }
   track_allocations = false;
   EXPECT_EQ(tracked_allocation_count, before);
