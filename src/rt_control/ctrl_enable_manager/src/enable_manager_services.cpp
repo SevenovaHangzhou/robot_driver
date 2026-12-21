@@ -26,8 +26,8 @@ namespace ctrl_enable_manager
 {
 
 void EnableManagerController::handleEnable(
-  const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request>,
-  std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response)
+  const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request>,
+  std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response)
 {
   bool expected_callback = false;
   if (!enable_callback_active_.compare_exchange_strong(expected_callback, true)) {
@@ -124,8 +124,8 @@ void EnableManagerController::handleEnable(
 }
 
 void EnableManagerController::handleDisable(
-  const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request>,
-  std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response)
+  const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request>,
+  std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response)
 {
   bool expected_callback = false;
   if (!disable_callback_active_.compare_exchange_strong(expected_callback, true)) {
@@ -223,8 +223,8 @@ void EnableManagerController::handleDisable(
 }
 
 void EnableManagerController::handleResetFault(
-  const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request>,
-  std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response)
+  const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request>,
+  std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response)
 {
   bool expected_callback = false;
   if (!reset_callback_active_.compare_exchange_strong(expected_callback, true)) {
@@ -284,7 +284,7 @@ bool EnableManagerController::waitForResult(ResultSlot & slot)
 }
 
 void EnableManagerController::fillResponse(
-  const ResultSlot & slot, robot_rt_control_interfaces::srv::RtEnable::Response & response) const
+  const ResultSlot & slot, rt_control_interfaces::srv::RtEnable::Response & response) const
 {
   response.ok = slot.ok.load(std::memory_order_acquire);
   response.failed_batch = slot.failed_batch.load(std::memory_order_acquire);
@@ -304,7 +304,7 @@ void EnableManagerController::fillResponse(
 }
 
 void EnableManagerController::reportResult(
-  const char * service, robot_rt_control_interfaces::srv::RtEnable::Response & response,
+  const char * service, rt_control_interfaces::srv::RtEnable::Response & response,
   std::uint32_t failure_code) const
 {
   using robot_system_interfaces::msg::ErrorCode;
@@ -342,7 +342,7 @@ void EnableManagerController::reportResult(
 }
 
 void EnableManagerController::fillImmediateResponse(
-  robot_rt_control_interfaces::srv::RtEnable::Response & response, bool ok, Stage stage) const
+  rt_control_interfaces::srv::RtEnable::Response & response, bool ok, Stage stage) const
 {
   response.ok = ok;
   response.failed_batch = -1;

@@ -29,7 +29,7 @@
 #include "robot_rt_control_interfaces/srv/set_joint_control_mode.hpp"
 #include "robot_system_interfaces/msg/error_info.hpp"
 #include "ctrl_enable_manager/handshake_device.hpp"
-#include "robot_rt_control_interfaces/srv/rt_enable.hpp"
+#include "rt_control_interfaces/srv/rt_enable.hpp"
 #include "hw_semantic_components/cia402_axis.hpp"
 #include "infra_shm_ring/shm_ring.hpp"
 #include "std_msgs/msg/bool.hpp"
@@ -250,14 +250,14 @@ private:
     const std::vector<rclcpp::Parameter> & parameters);
 
   void handleEnable(
-    const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request> request,
-    std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response);
+    const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request> request,
+    std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response);
   void handleDisable(
-    const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request> request,
-    std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response);
+    const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request> request,
+    std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response);
   void handleResetFault(
-    const std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request> request,
-    std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response> response);
+    const std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request> request,
+    std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response> response);
   void handleSetMode(
     MotionGroup & group, const std::shared_ptr<ModeService::Request> request,
     std::shared_ptr<ModeService::Response> response);
@@ -272,12 +272,12 @@ private:
     const robot_rt_control_interfaces::msg::RollingJointControlState::SharedPtr message);
   bool waitForResult(ResultSlot & slot);
   void fillResponse(
-    const ResultSlot & slot, robot_rt_control_interfaces::srv::RtEnable::Response & response) const;
+    const ResultSlot & slot, rt_control_interfaces::srv::RtEnable::Response & response) const;
   void fillImmediateResponse(
-    robot_rt_control_interfaces::srv::RtEnable::Response & response, bool ok, Stage stage) const;
+    rt_control_interfaces::srv::RtEnable::Response & response, bool ok, Stage stage) const;
   // Public DREE error for a finished request, logged as "<service> accepted|rejected: ...".
   void reportResult(
-    const char * service, robot_rt_control_interfaces::srv::RtEnable::Response & response,
+    const char * service, rt_control_interfaces::srv::RtEnable::Response & response,
     std::uint32_t failure_code) const;
   SwitchResult buildControllerSwitchRequest(
     const MotionGroup & group,
@@ -528,9 +528,9 @@ private:
   rclcpp::CallbackGroup::SharedPtr disable_callback_group_;
   rclcpp::CallbackGroup::SharedPtr reset_callback_group_;
   rclcpp::CallbackGroup::SharedPtr worker_callback_group_;
-  rclcpp::Service<robot_rt_control_interfaces::srv::RtEnable>::SharedPtr enable_service_;
-  rclcpp::Service<robot_rt_control_interfaces::srv::RtEnable>::SharedPtr disable_service_;
-  rclcpp::Service<robot_rt_control_interfaces::srv::RtEnable>::SharedPtr reset_service_;
+  rclcpp::Service<rt_control_interfaces::srv::RtEnable>::SharedPtr enable_service_;
+  rclcpp::Service<rt_control_interfaces::srv::RtEnable>::SharedPtr disable_service_;
+  rclcpp::Service<rt_control_interfaces::srv::RtEnable>::SharedPtr reset_service_;
   rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedPtr list_client_;
   rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedPtr switch_client_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_publisher_;
