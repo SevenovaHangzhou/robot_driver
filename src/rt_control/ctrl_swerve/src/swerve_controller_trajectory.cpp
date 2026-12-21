@@ -38,7 +38,7 @@ void SwerveController::activate_trajectory(const ModuleFeedbackArray & feedback)
 {
   std::array<double,4> angles{};
   for(std::size_t i=0;i<4;++i) {angles[i]=feedback[i].steering_position;}
-  trajectory_transport_->activate(angles,get_node()->now().nanoseconds(),steady_now());
+  trajectory_transport_->activate(angles);
 }
 controller_interface::return_type SwerveController::update_trajectory(
   const rclcpp::Time & time,const rclcpp::Duration & period)

@@ -43,7 +43,9 @@ void ChassisTrajectoryExecutor::reset(
   view_ = {};
   view_.progress.epoch = epoch == 0U ? 1U : epoch;
   view_.reference.steering_angle = angles;
-  has_active_ = have_time_ = false;
+  has_active_ = have_time_ = has_clock_anchor_ = false;
+  previous_steady_ns_ = 0;
+  clock_anchor_ros_ns_ = clock_anchor_steady_ns_ = 0;
   installed_.path.count = 0;
   stop_ = {};
   if (epoch == 0U || !coordinated::valid_limits(limits_) ||
@@ -104,6 +106,8 @@ void ChassisTrajectoryExecutor::begin_stop(
     }
     stop_ = *result;
   }
+  has_clock_anchor_ = false;
+  clock_anchor_ros_ns_ = clock_anchor_steady_ns_ = 0;
   ++view_.progress.epoch;
   view_.progress.timeline_revision = 0;
   if (view_.progress.has_pending) {view_.candidate_rejection = reason;}
@@ -122,7 +126,7 @@ void ChassisTrajectoryExecutor::begin_stop(
   view_.progress.state = ChassisTrajectoryState::stopping;
 }
 
-void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
+void ChassisTrajectoryExecutor::receive_image(std::int64_t steady_now_ns) noexcept
 {
   const auto * image = images_.acquire();
   if (!image) {return;}
@@ -132,7 +136,6 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
   view_.observed_installed = false;
   view_.candidate_rejection = ChassisTrajectoryReason::none;
   // A canceled epoch may still be queued or be published after the RT STOP fence.
-  // Retire it before comparing its formerly-active identity with the current one.
   if (image->epoch != view_.progress.epoch) {
     view_.candidate_rejection = ChassisTrajectoryReason::stale_epoch;
     view_.observed_generation = std::max(view_.observed_generation, image->generation);
@@ -145,13 +148,21 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
   view_.observed_generation = image->generation;
   const auto & next = image->timeline;
   const auto & path = next.path;
+  std::int64_t plan_now_ns = 0;
+  const bool anchor_matches = !has_clock_anchor_ ||
+    (image->clock_anchor_ros_ns == clock_anchor_ros_ns_ &&
+    image->clock_anchor_steady_ns == clock_anchor_steady_ns_);
   if (view_.progress.state != ChassisTrajectoryState::track &&
     view_.progress.state != ChassisTrajectoryState::holding)
   {
     view_.candidate_rejection = ChassisTrajectoryReason::not_ready;
+  } else if (!anchor_matches || !plan_time_from_steady(
+      image->clock_anchor_ros_ns, image->clock_anchor_steady_ns, steady_now_ns, plan_now_ns))
+  {
+    view_.candidate_rejection = ChassisTrajectoryReason::clock;
   } else if (image->base_revision != view_.progress.timeline_revision) {
     view_.candidate_rejection = ChassisTrajectoryReason::base_changed;
-  } else if (image->replace_from_ns <= ros_now_ns) {
+  } else if (image->replace_from_ns <= plan_now_ns) {
     view_.candidate_rejection = ChassisTrajectoryReason::late;
   } else if (image->sequence <= image->base_revision || !path.count ||
     path.count > coordinated::kImageSegments || next.owners[path.count - 1].sequence != image->sequence ||
@@ -161,7 +172,7 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
   } else {
     // Joining a new suffix changes the geometry of a stop starting *before* T.
     // Keep the old image until both the current and preview states are viable.
-    const double now = std::max(0., next.phase(ros_now_ns));
+    const double now = std::max(0., next.phase(plan_now_ns));
     if (image->base_revision && (now + handoff_margin_s_ >= path.track_end_s ||
       !coordinated::begin_path_stop(path, now, limits_) ||
       !coordinated::begin_path_stop(path, now + handoff_margin_s_, limits_)))
@@ -170,6 +181,9 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t ros_now_ns) noexcept
       return;
     }
     installed_ = next;
+    clock_anchor_ros_ns_ = image->clock_anchor_ros_ns;
+    clock_anchor_steady_ns_ = image->clock_anchor_steady_ns;
+    has_clock_anchor_ = true;
     view_.progress.timeline_revision = image->sequence;
     view_.observed_installed = true;
   }
@@ -238,38 +252,27 @@ double ChassisTrajectoryExecutor::track_remaining_s() const noexcept
 }
 
 const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
-  std::int64_t ros_now_ns, std::int64_t steady_now_ns, bool healthy, bool clock_valid) noexcept
+  std::int64_t steady_now_ns, bool healthy) noexcept
 {
   if (!healthy) {
     fault(ChassisTrajectoryReason::unhealthy);
-  } else if (ros_now_ns < 0 || steady_now_ns < 0 ||
-    (have_time_ && (ros_now_ns < previous_ros_ns_ || steady_now_ns < previous_steady_ns_)))
-  {
+  } else if (steady_now_ns < 0 || (have_time_ && steady_now_ns < previous_steady_ns_)) {
     fault(ChassisTrajectoryReason::time_backwards);
   }
   have_time_ = true;
-  previous_ros_ns_ = ros_now_ns;
   previous_steady_ns_ = steady_now_ns;
-  if (view_.progress.state == ChassisTrajectoryState::track && clock_valid) {
-    view_.phase_s = installed_.phase(ros_now_ns);
-  }
   const auto stop_epoch = stop_request_.exchange(0U, std::memory_order_acq_rel);
   if (stop_epoch != 0U && stop_epoch == view_.progress.epoch) {
     begin_stop(ChassisTrajectoryReason::stop, steady_now_ns);
   }
-  if (!clock_valid && (view_.progress.state == ChassisTrajectoryState::track ||
-    view_.progress.has_pending))
+  receive_image(steady_now_ns);
+  std::int64_t plan_now_ns = 0;
+  if (has_clock_anchor_ && !plan_time_from_steady(
+      clock_anchor_ros_ns_, clock_anchor_steady_ns_, steady_now_ns, plan_now_ns))
   {
-    // Keep the last trustworthy phase when ROS jumped; STOP uses steady time.
-    begin_stop(ChassisTrajectoryReason::clock, steady_now_ns);
+    fault(ChassisTrajectoryReason::invariant);
   }
-  receive_image(ros_now_ns);
-  if (!clock_valid && view_.progress.timeline_revision) {
-    view_.observed_installed = false;
-    view_.candidate_rejection = ChassisTrajectoryReason::clock;
-    begin_stop(ChassisTrajectoryReason::clock, steady_now_ns);
-  }
-  advance_timeline(ros_now_ns);
+  if (has_clock_anchor_) {advance_timeline(plan_now_ns);}
   if (view_.progress.state == ChassisTrajectoryState::track) {
     const auto & active = installed_.path;
     const double preview = view_.phase_s + handoff_margin_s_;

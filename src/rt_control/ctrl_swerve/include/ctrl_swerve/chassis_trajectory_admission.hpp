@@ -10,7 +10,7 @@ inline constexpr std::int64_t kMaximumHandoffNs = 750'000'000;
 enum class AdmissionReason : std::uint8_t
 {
   accepted, stop_accepted, session, epoch, sequence, not_ready, clock_unconfirmed,
-  late_lead, limits_version, geometry, busy, not_stopped, limit, stop_reserve,
+  clock_jump, late_lead, limits_version, geometry, busy, not_stopped, limit, stop_reserve,
   continuity, late_handoff, base_changed, horizon, capacity
 };
 enum class AdmissionQuantity : std::uint8_t
@@ -45,7 +45,7 @@ struct ChassisAdmissionConfig
   ChassisSession session{};
   coordinated::Geometry geometry{};
   coordinated::Limits limits{};
-  std::int64_t handoff_lead_ns{0}, max_state_age_ns{0};
+  std::int64_t handoff_lead_ns{0}, max_state_age_ns{0}, clock_jump_tolerance_ns{0};
   double handoff_margin_s{0.0};
 };
 
@@ -83,7 +83,9 @@ private:
   ChassisAdmissionConfig config_{};
   std::uint64_t limits_version_{0U}, epoch_{0U}, high_water_{0U}, generation_{0U};
   ChassisTrajectoryStateView state_{};
-  bool have_state_{false}, valid_config_{false};
+  std::int64_t anchor_ros_ns_{0}, anchor_steady_ns_{0};
+  std::int64_t candidate_anchor_ros_ns_{0}, candidate_anchor_steady_ns_{0};
+  bool has_anchor_{false}, have_state_{false}, valid_config_{false};
   coordinated::Timeline saved_{};
   ChassisTrajectoryImage proposed_{};
   bool awaiting_install_{};

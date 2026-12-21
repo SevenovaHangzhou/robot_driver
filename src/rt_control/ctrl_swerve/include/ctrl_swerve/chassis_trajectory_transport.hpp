@@ -28,7 +28,7 @@ public:
   using Configuration = robot_rt_control_interfaces::msg::SwerveTrajectoryConfigurationSnapshot;
   ChassisTrajectoryTransport(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node,
     const CoreConfig & config, const ChassisTrajectoryTiming & timing);
-  void activate(const std::array<double,4> & angles, std::int64_t ros_now, std::int64_t steady_now);
+  void activate(const std::array<double,4> & angles);
   void deactivate();
   const ChassisTrajectoryStateView & step(const rclcpp::Time & time, std::int64_t steady_now,
     bool healthy, const ModuleFeedbackArray & feedback, const std::array<double,4> & rates);
@@ -46,7 +46,6 @@ private:
   Configuration configuration_{};
   ChassisSession session_seed_{};
   std::uint64_t activation_{0U}, state_sequence_{0U};
-  std::int64_t clock_baseline_ns_{0};
   std::atomic<bool> active_{false}, clock_valid_{false}, measured_stopped_{false};
 
 public:

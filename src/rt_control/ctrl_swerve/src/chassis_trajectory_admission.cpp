@@ -16,6 +16,20 @@ bool same_progress(const ChassisTrajectoryProgress & a, const ChassisTrajectoryP
   return a.epoch == b.epoch && a.timeline_revision == b.timeline_revision &&
     (a.state == ChassisTrajectoryState::track || a.state == ChassisTrajectoryState::holding);
 }
+bool close_enough(std::int64_t a, std::int64_t b, std::int64_t tolerance) noexcept
+{
+  if (tolerance < 0) {return false;}
+  const std::int64_t difference = a >= b ? a - b : b - a;
+  return difference <= tolerance;
+}
+bool subtract_ns(std::int64_t minuend, std::int64_t subtrahend, std::int64_t & result) noexcept
+{
+  if ((subtrahend > 0 && minuend < std::numeric_limits<std::int64_t>::min() + subtrahend) ||
+    (subtrahend < 0 && minuend > std::numeric_limits<std::int64_t>::max() + subtrahend))
+  {return false;}
+  result = minuend - subtrahend;
+  return true;
+}
 }
 
 std::uint64_t chassis_limits_version(
@@ -53,7 +67,8 @@ ChassisTrajectoryAdmission::ChassisTrajectoryAdmission(
   limits_version_(chassis_limits_version(config.geometry, config.limits))
 {
   valid_config_ = coordinated::valid_limits(config.limits) && config.handoff_lead_ns >= 0 &&
-    config.max_state_age_ns > 0 && std::isfinite(config.handoff_margin_s) &&
+    config.max_state_age_ns > 0 && config.clock_jump_tolerance_ns > 0 &&
+    std::isfinite(config.handoff_margin_s) &&
     config.handoff_margin_s >= 0.0 &&
     std::any_of(config.session.begin(), config.session.end(), [](auto byte) {return byte != 0U;});
 }
@@ -69,6 +84,7 @@ AdmissionResult ChassisTrajectoryAdmission::consume(
     epoch_ = epoch;
     high_water_ = 0U;
     saved_ = {};
+    has_anchor_ = false;
     awaiting_install_ = false;
     // generation stays monotonic across epochs within this activation.
   }
@@ -82,7 +98,12 @@ bool ChassisTrajectoryAdmission::refresh() noexcept
   if (const auto * state = executor_.acquire_state()) {state_ = *state; have_state_ = true;}
   if (!have_state_ || state_.progress.epoch != epoch_) {return false;}
   if (awaiting_install_ && state_.observed_generation >= proposed_.generation) {
-    if (state_.progress.timeline_revision == proposed_.sequence) {saved_ = proposed_.timeline;}
+    if (state_.progress.timeline_revision == proposed_.sequence) {
+      saved_ = proposed_.timeline;
+      anchor_ros_ns_ = proposed_.clock_anchor_ros_ns;
+      anchor_steady_ns_ = proposed_.clock_anchor_steady_ns;
+      has_anchor_ = true;
+    }
     awaiting_install_ = false;
   }
   const auto revision = saved_.path.count ? saved_.owners[saved_.path.count - 1].sequence : 0U;
@@ -204,6 +225,8 @@ AdmissionResult ChassisTrajectoryAdmission::commit(const ChassisTrajectoryReques
   image.base_revision = request.base_revision;
   image.sequence = request.sequence;
   image.replace_from_ns = request.replace_from_ros_ns;
+  image.clock_anchor_ros_ns = candidate_anchor_ros_ns_;
+  image.clock_anchor_steady_ns = candidate_anchor_steady_ns_;
   executor_.writing_image() = image;
   awaiting_install_ = true;
   executor_.publish_image();
@@ -216,14 +239,39 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
   auto checked = consume(request.session, request.epoch, request.sequence);
   if (checked.reason != AdmissionReason::accepted) {return checked;}
   if (!valid_config_) {return result(AdmissionReason::not_ready);}
+  if (!refresh()) {return result(AdmissionReason::not_ready);}
   if (!context.clock_synchronized) {return result(AdmissionReason::clock_unconfirmed);}
-  if (context.ros_now_ns < 0 || request.replace_from_ros_ns < context.ros_now_ns ||
-    request.replace_from_ros_ns - context.ros_now_ns < config_.handoff_lead_ns)
-  {return result(AdmissionReason::late_lead);}
-  if (request.replace_from_ros_ns - context.ros_now_ns > kMaximumHandoffNs) {
-    return result(AdmissionReason::horizon);
+  if (context.ros_now_ns < 0 || context.steady_now_ns < 0 || request.replace_from_ros_ns < 0) {
+    return result(AdmissionReason::clock_jump);
   }
-  now_ns_ = context.ros_now_ns;
+  const std::int64_t ros_lead = request.replace_from_ros_ns - context.ros_now_ns;
+  if (ros_lead < config_.handoff_lead_ns || ros_lead > kMaximumHandoffNs) {
+    return result(ros_lead < config_.handoff_lead_ns ?
+      AdmissionReason::late_lead : AdmissionReason::horizon);
+  }
+  if (!has_anchor_) {
+    candidate_anchor_ros_ns_ = context.ros_now_ns;
+    candidate_anchor_steady_ns_ = context.steady_now_ns;
+  } else {
+    candidate_anchor_ros_ns_ = anchor_ros_ns_;
+    candidate_anchor_steady_ns_ = anchor_steady_ns_;
+  }
+  std::int64_t plan_now_ns = 0;
+  if (!plan_time_from_steady(candidate_anchor_ros_ns_, candidate_anchor_steady_ns_,
+      context.steady_now_ns, plan_now_ns))
+  {
+    return result(AdmissionReason::clock_jump);
+  }
+  std::int64_t mapped_lead = 0;
+  if (!subtract_ns(request.replace_from_ros_ns, plan_now_ns, mapped_lead)) {
+    return result(AdmissionReason::clock_jump);
+  }
+  if (!close_enough(ros_lead, mapped_lead, config_.clock_jump_tolerance_ns)) {
+    return result(AdmissionReason::clock_jump);
+  }
+  if (mapped_lead < config_.handoff_lead_ns) {return result(AdmissionReason::late_lead);}
+  if (mapped_lead > kMaximumHandoffNs) {return result(AdmissionReason::horizon);}
+  now_ns_ = plan_now_ns;
   if (request.limits_version != limits_version_) {return result(AdmissionReason::limits_version);}
   if (request.trajectory.count == 0U || request.trajectory.count > coordinated::kMaximumTrajectorySegments)
   {return result(AdmissionReason::geometry);}

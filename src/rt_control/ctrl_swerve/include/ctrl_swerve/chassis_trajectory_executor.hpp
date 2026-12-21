@@ -65,18 +65,17 @@ public:
   // A bounded single attempt; false means a publication raced this read, so admission retries later.
   bool read_progress(ChassisTrajectoryProgress & progress) const noexcept;
 
-  // RT owner only: state serialization uses the same phase law as sampling.
+  // RT owner only. The fixed ROS-to-steady anchor is carried by the installed image.
   coordinated::Phase phase() const noexcept;
   double track_remaining_s() const noexcept;
-  // RT owner only. Clock readings come from the controller's existing package-local helper.
   const ChassisTrajectoryStateView & step(
-    std::int64_t ros_now_ns, std::int64_t steady_now_ns, bool healthy, bool clock_valid) noexcept;
+    std::int64_t steady_now_ns, bool healthy) noexcept;
 
 private:
   void fault(ChassisTrajectoryReason reason) noexcept;
   void begin_stop(ChassisTrajectoryReason reason, std::int64_t steady_now_ns) noexcept;
-  void receive_image(std::int64_t ros_now_ns) noexcept;
-  void advance_timeline(std::int64_t ros_now_ns) noexcept;
+  void receive_image(std::int64_t steady_now_ns) noexcept;
+  void advance_timeline(std::int64_t plan_now_ns) noexcept;
   void publish_state(std::int64_t steady_now_ns) noexcept;
   void hold() noexcept;
 
@@ -86,9 +85,9 @@ private:
   infra_triple_buffer::TripleBuffer<ChassisTrajectoryStateView> states_{};
   coordinated::Timeline installed_{};
   bool has_active_{false};
-  bool have_time_{false};
-  std::int64_t previous_ros_ns_{0};
+  bool have_time_{false}, has_clock_anchor_{false};
   std::int64_t previous_steady_ns_{0};
+  std::int64_t clock_anchor_ros_ns_{0}, clock_anchor_steady_ns_{0};
   std::int64_t stop_start_steady_ns_{0};
   coordinated::PathStop stop_{};
   coordinated::Phase braking_phase_{};
