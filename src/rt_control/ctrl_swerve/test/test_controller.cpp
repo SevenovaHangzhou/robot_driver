@@ -27,7 +27,9 @@ TEST(ChassisFeedback, TenMillisecondCadenceRetainsFractionalPeriods)
     ctrl_swerve::ChassisFeedbackCadence cadence;
     int publications = 0;
     for (int now = period; now <= 1'000'000'000; now += period) {
-      if (cadence.due(period)) {++publications;}
+      if (cadence.due(period)) {
+        ++publications;
+      }
       ASSERT_EQ(publications, now / 10'000'000);
     }
     EXPECT_EQ(publications, 100);
@@ -53,7 +55,7 @@ TEST(ChassisFeedback, TerminalResultMatchesOnlyThePublishedCandidate)
   view.observed_generation = 7U;
   view.receipt_generation = 6U;
   view.candidate_rejection = Cause::late;
-  const auto update = [&] {Transport::fill_receipt(state, decision, view);};
+  const auto update = [&] { Transport::fill_receipt(state, decision, view); };
   update();
   EXPECT_EQ(state.last_result, State::RESULT_STAGED);
   view.receipt_generation = 7U;
@@ -217,19 +219,31 @@ protected:
   void configure_trajectory_mode()
   {
     ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
-    for (const auto & result : controller.get_node()->set_parameters({
-      {"command_mode", "trajectory"}, {"trajectory_clock_synchronized", true},
-      {"trajectory_handoff_lead_s", 0.02}, {"trajectory_handoff_margin_s", 0.002},
-      {"trajectory_clock_jump_tolerance_s", 0.1}, {"trajectory_stopped_steering_rate", 0.01},
-      {"trajectory_stopped_wheel_speed", 0.01}, {"max_wheel_jerk", 100.0},
-      {"max_linear_acceleration", 1.0}, {"max_angular_acceleration", 1.0},
-      {"max_body_jerk", 4.0}, {"max_linear_deceleration", 2.0}, {"max_braking_jerk", 8.0},
-      {"max_centripetal_acceleration", 10.0}, {"max_steering_acceleration", 4.0},
-      {"max_steering_jerk", 8.0}, {"max_steering_braking_acceleration", 8.0},
-      {"max_steering_braking_jerk", 16.0}, {"drive_mode", "unused"},
-      {"velocity_deadband", 0.0}, {"max_rotation_speed", 0.0},
-      {"max_rotation_acceleration", 0.0}, {"rotation_stop_speed", 0.0},
-      {"rotation_stop_hold", 0.0}})) {
+    for (const auto & result : controller.get_node()->set_parameters(
+           {{"command_mode", "trajectory"},
+            {"trajectory_clock_synchronized", true},
+            {"trajectory_handoff_lead_s", 0.02},
+            {"trajectory_handoff_margin_s", 0.002},
+            {"trajectory_clock_jump_tolerance_s", 0.1},
+            {"trajectory_stopped_steering_rate", 0.01},
+            {"trajectory_stopped_wheel_speed", 0.01},
+            {"max_wheel_jerk", 100.0},
+            {"max_linear_acceleration", 1.0},
+            {"max_angular_acceleration", 1.0},
+            {"max_body_jerk", 4.0},
+            {"max_linear_deceleration", 2.0},
+            {"max_braking_jerk", 8.0},
+            {"max_centripetal_acceleration", 10.0},
+            {"max_steering_acceleration", 4.0},
+            {"max_steering_jerk", 8.0},
+            {"max_steering_braking_acceleration", 8.0},
+            {"max_steering_braking_jerk", 16.0},
+            {"drive_mode", "unused"},
+            {"velocity_deadband", 0.0},
+            {"max_rotation_speed", 0.0},
+            {"max_rotation_acceleration", 0.0},
+            {"rotation_stop_speed", 0.0},
+            {"rotation_stop_hold", 0.0}})) {
       ASSERT_TRUE(result.successful) << result.reason;
     }
     ASSERT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
@@ -259,58 +273,74 @@ TEST_F(SwerveControllerTest, TrajectoryModeOmitsOldStateAndKeepsMeasuredJoints)
 {
   configure_trajectory_mode();
   ASSERT_FALSE(HasFatalFailure());
-  const auto topics=controller.get_node()->get_topic_names_and_types();
-  EXPECT_EQ(topics.count("/rt/base/execution_state"),0U);
-  EXPECT_EQ(topics.count("/rt_control/chassis/execution_state"),0U);
-  EXPECT_EQ(topics.count("/rt_control/chassis/joint_states"),1U);
-  EXPECT_EQ(topics.count("/rt/base/trajectory/state"),1U);
-  EXPECT_EQ(publisher->get_subscription_count(),0U);
+  const auto topics = controller.get_node()->get_topic_names_and_types();
+  EXPECT_EQ(topics.count("/rt/base/execution_state"), 0U);
+  EXPECT_EQ(topics.count("/rt_control/chassis/execution_state"), 0U);
+  EXPECT_EQ(topics.count("/rt_control/chassis/joint_states"), 1U);
+  EXPECT_EQ(topics.count("/rt/rolling/base/state"), 1U);
+  EXPECT_EQ(publisher->get_subscription_count(), 0U);
   expect_stopped();
-  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}),CallbackReturn::SUCCESS);
-  controller.get_node()->set_parameter({"command_mode","velocity"});
-  EXPECT_EQ(controller.on_configure(rclcpp_lifecycle::State{}),CallbackReturn::ERROR);
+  ASSERT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  controller.get_node()->set_parameter({"command_mode", "velocity"});
+  EXPECT_EQ(controller.on_configure(rclcpp_lifecycle::State{}), CallbackReturn::ERROR);
 }
 
 TEST_F(SwerveControllerTest, TrajectoryReplaceActivatesAndStopReturnsHolding)
 {
   configure_trajectory_mode();
   ASSERT_FALSE(HasFatalFailure());
-  using Transport=ctrl_swerve::ChassisTrajectoryTransport;
+  using Transport = ctrl_swerve::ChassisTrajectoryTransport;
   Transport::State latest{};
-  auto subscription=client->create_subscription<Transport::State>(
-    "/rt/base/trajectory/state",robot_interfaces_qos::rolling_state(),
-    [&](Transport::State::ConstSharedPtr message){latest=*message;});
-  auto command_publisher=client->create_publisher<Transport::Command>(
-    "/rt/base/trajectory/command",robot_interfaces_qos::control());
-  unsigned tick=0;
-  const auto update=[&] {
+  auto subscription = client->create_subscription<Transport::State>(
+    "/rt/rolling/base/state", robot_interfaces_qos::rolling_state(),
+    [&](Transport::State::ConstSharedPtr message) { latest = *message; });
+  auto command_publisher = client->create_publisher<Transport::Command>(
+    "/rt/rolling/base/command", robot_interfaces_qos::control());
+  unsigned tick = 0;
+  const auto update = [&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     ++tick;
-    for(std::size_t i=0;i<4;++i) {states[9*i+8]=(tick%2U)?0.5:0.0;}
-    controller.update(controller.get_node()->now(),rclcpp::Duration::from_seconds(0.001));
+    for (std::size_t i = 0; i < 4; ++i) {
+      states[9 * i + 8] = (tick % 2U) ? 0.5 : 0.0;
+    }
+    controller.update(controller.get_node()->now(), rclcpp::Duration::from_seconds(0.001));
   };
-  spin_until([&]{update();return latest.measured_stopped && command_publisher->get_subscription_count()==1;});
+  spin_until([&] {
+    update();
+    return latest.measured_stopped && command_publisher->get_subscription_count() == 1;
+  });
   Transport::Command message{};
-  message.operation=Transport::Command::REPLACE;
-  message.activation_session=latest.activation_session;
-  message.epoch=latest.epoch;message.sequence=1;message.limits_version=latest.limits_version;
-  message.replace_from=controller.get_node()->now()+rclcpp::Duration::from_seconds(0.1);
-  message.track_end_s=0.5;
-  message.segments.resize(1);message.segments[0].duration_s=1.0;
+  message.operation = Transport::Command::REPLACE;
+  message.activation_session = latest.activation_session;
+  message.epoch = latest.epoch;
+  message.sequence = 1;
+  message.limits_version = latest.limits_version;
+  message.replace_from = controller.get_node()->now() + rclcpp::Duration::from_seconds(0.1);
+  message.track_end_s = 0.5;
+  message.segments.resize(1);
+  message.segments[0].duration_s = 1.0;
   command_publisher->publish(message);
-  spin_until([&]{update();return latest.active_sequence==1;});
-  EXPECT_EQ(latest.phase,Transport::State::TRACK);
-  EXPECT_EQ(latest.last_result,Transport::State::RESULT_INSTALLED);
+  spin_until([&] {
+    update();
+    return latest.active_sequence == 1;
+  });
+  EXPECT_EQ(latest.phase, Transport::State::TRACK);
+  EXPECT_EQ(latest.last_result, Transport::State::RESULT_INSTALLED);
   EXPECT_EQ(latest.timeline_revision, 1U);
-  EXPECT_GT(latest.track_remaining_s,0.0);
-  message.operation=Transport::Command::STOP;message.sequence=2;message.segments.clear();
+  EXPECT_GT(latest.track_remaining_s, 0.0);
+  message.operation = Transport::Command::STOP;
+  message.sequence = 2;
+  message.segments.clear();
   command_publisher->publish(message);
-  spin_until([&]{update();return latest.phase==Transport::State::HOLDING && latest.epoch>message.epoch;});
-  EXPECT_EQ(latest.active_sequence,0U);
-  EXPECT_EQ(latest.stop_reason,Transport::State::REASON_STOP_REQUESTED);
+  spin_until([&] {
+    update();
+    return latest.phase == Transport::State::HOLDING && latest.epoch > message.epoch;
+  });
+  EXPECT_EQ(latest.active_sequence, 0U);
+  EXPECT_EQ(latest.stop_reason, Transport::State::REASON_STOP_REQUESTED);
   expect_stopped();
-  EXPECT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}),CallbackReturn::SUCCESS);
-  EXPECT_EQ(controller.on_error(rclcpp_lifecycle::State{}),CallbackReturn::SUCCESS);
+  EXPECT_EQ(controller.on_cleanup(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
+  EXPECT_EQ(controller.on_error(rclcpp_lifecycle::State{}), CallbackReturn::SUCCESS);
 }
 
 TEST_F(SwerveControllerTest, ClaimsEightMotionInterfacesAndNoControlWord)

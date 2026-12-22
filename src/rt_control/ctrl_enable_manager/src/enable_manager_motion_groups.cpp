@@ -213,7 +213,7 @@ void EnableManagerController::createMotionGroupEndpoints(MotionGroup & group)
   if (!group.rolling_controller.empty()) {
     group.rolling_state_subscription =
       get_node()->create_subscription<robot_rt_control_interfaces::msg::RollingJointControlState>(
-        "/rt/arms/rolling/state", robot_interfaces_qos::rolling_state(),
+        "/rt/rolling/upper/state", robot_interfaces_qos::rolling_state(),
         [this, &group](
           const robot_rt_control_interfaces::msg::RollingJointControlState::SharedPtr message) {
           handleRollingState(group, message);

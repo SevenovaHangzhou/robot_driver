@@ -49,10 +49,10 @@ controllers:
     # N-08 / R-OUT-33, still the base VELOCITY_READY writer (steering CSP, drive CSV).
     capabilities:
     - name: chassis_trajectory_command
-      topic: /rt/base/trajectory/command
+      topic: /rt/rolling/base/command
       type: robot_navigation_interfaces/msg/SwerveTrajectoryCommand
     - name: chassis_trajectory_state
-      topic: /rt/base/trajectory/state
+      topic: /rt/rolling/base/state
       type: robot_rt_control_interfaces/msg/SwerveTrajectoryStateV2
     parameters:
     - yaml:
@@ -164,6 +164,12 @@ controllers:
     # (motion_groups: [...], then <group>.<name>). Controller sources choose among the group's
     # members only; the arms and chassis groups switch modes independently.
     motion_groups:
+    - name: whole_body
+      parameters:
+      - controllers:
+          tag: enable_target
+          select: first
+          as: motion_controller
     - name: arms
       parameters:
       - controllers:

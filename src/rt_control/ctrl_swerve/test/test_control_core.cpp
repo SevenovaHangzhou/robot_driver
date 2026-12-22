@@ -895,7 +895,9 @@ TEST_F(ControlCoreTest, AdmittedReferenceStillLatchesTrackingFailure)
   reference.steering_angle.fill(config.max_encoder_difference + 0.01);
   auto output = core.update_reference(feedback, reference, 0.004, true);
   EXPECT_EQ(output.status, ControlStatus::steering_hold_fault);
-  for (auto speed : output.drive_velocity) { EXPECT_DOUBLE_EQ(speed, 0.0); }
+  for (auto speed : output.drive_velocity) {
+    EXPECT_DOUBLE_EQ(speed, 0.0);
+  }
   reference.steering_angle.fill(0.0);
   output = core.update_reference(feedback, reference, 0.004, true);
   EXPECT_EQ(output.status, ControlStatus::steering_hold_fault);

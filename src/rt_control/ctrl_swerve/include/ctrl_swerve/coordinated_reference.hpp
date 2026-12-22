@@ -146,8 +146,7 @@ struct Reference
   double track_end_s{0.0};
 };
 
-enum class BuildStatus
-{
+enum class BuildStatus {
   ready,
   invalid_input,
   needs_reorientation,
@@ -165,15 +164,15 @@ struct BuildResult
 
 // Worker-side quintic transition plus constant-twist stopping reserve. No implicit branch flips.
 [[nodiscard]] BuildResult generate_common_reference(
-  const Geometry & geometry, const Seed & start, const BodyVector & target,
-  double transition_s, const Limits & limits) noexcept;
+  const Geometry & geometry, const Seed & start, const BodyVector & target, double transition_s,
+  const Limits & limits) noexcept;
 
 // Cheap necessary condition for generate_common_reference(...).status == ready: the same
 // transition sampled at fixed points against every track limit. false proves rejection;
 // true proves nothing. Used to skip interval certification of clearly infeasible durations.
 [[nodiscard]] bool sampled_admissible(
-  const Geometry & geometry, const Seed & start, const BodyVector & target,
-  double transition_s, const Limits & limits) noexcept;
+  const Geometry & geometry, const Seed & start, const BodyVector & target, double transition_s,
+  const Limits & limits) noexcept;
 
 // All derivatives are with respect to phase s in seconds, not normalized polynomial time.
 [[nodiscard]] bool evaluate_reference(
@@ -230,8 +229,7 @@ struct StopResult
 
 [[nodiscard]] StopResult begin_stop(
   const Reference & reference, double phase_s, const Limits & limits) noexcept;
-[[nodiscard]] std::optional<Phase> evaluate_stop(
-  const PhaseStop & stop, double elapsed_s) noexcept;
+[[nodiscard]] std::optional<Phase> evaluate_stop(const PhaseStop & stop, double elapsed_s) noexcept;
 [[nodiscard]] bool sample_stop(
   const Reference & reference, const PhaseStop & stop, double elapsed_s, Sample & output) noexcept;
 

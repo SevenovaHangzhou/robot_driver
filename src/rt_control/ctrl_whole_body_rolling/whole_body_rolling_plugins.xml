@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<library path="whole_body_rolling_core">
+  <class
+    name="ctrl_whole_body_rolling/WholeBodyRollingController"
+    type="ctrl_whole_body_rolling::WholeBodyRollingController"
+    base_class_type="controller_interface::ControllerInterface">
+    <description>Single ros2_control shell for the upper-body and swerve Rolling engines.</description>
+  </class>
+</library>

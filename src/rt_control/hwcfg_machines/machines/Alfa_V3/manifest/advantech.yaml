@@ -1,7 +1,6 @@
 # Advantech full machine (ELECTRI-239, user 2026-11-22); merged by integ_composer read_manifest().
 # One controller_manager: chassis, lift, both arms, wrist force sensors, steering encoders and the
-# head. The arms group (15-axis trajectory <-> 14-axis rolling) and the chassis group (swerve <->
-# wheel trajectory) switch modes independently; the head is a companion of the one enable state.
+# head. The enable manager activates the combined motion writer and the head after enabling.
 profiles:
   advantech_full:
     status: draft
@@ -14,7 +13,6 @@ profiles:
     - head_gimbal
     allowed_scopes:
     - advantech_full
-    - advantech_full_trajectory
     hardware_options:
       force_sensors:
       - none
@@ -34,12 +32,8 @@ profiles:
         node_ids: [1, 2]
     pending_facts:
     - first enabled run of the full machine on the Advantech robot
-# ELECTRI-281: same physical profile and bindings, only the base motion writer changes.
-scope_variants:
-  advantech_full_trajectory:
-    base: advantech_full
-    replace: swerve_controller
-    with: swerve_trajectory_controller
+# The full machine has one active motion writer. The historical trajectory variant remains
+# available only in archived artifacts and is intentionally not a selectable scope here.
 scopes:
   advantech_full:
     # The first EtherCAT module renders the shared master health group.
@@ -63,33 +57,20 @@ scopes:
       mode_group: csp
     - module: head_gimbal
       mode_group: position_velocity
-    jtc_groups:
-    - module: advantech_dual_arm
-      mode_group: csp
-    - module: updown
-      mode_group: csp
+    jtc_groups: []
     global_readiness: partial_scope
     render_mode: normal
     policies:
     - enable
     - motion
-    - arm_rolling
-    - base_motion
     policy_overrides:
       enable: advantech_enable
-      motion: advantech_arms_motion
-      arm_rolling: advantech_arm_rolling
-      base_motion: chassis_motion
+      motion: advantech_arm_rolling
     staged_hardware_activation: true
     publish_robot_state: true
-    jtc_only_excluded:
-    - arms_rolling
     controller_order:
       inactive:
-      - arms_jtc
-      - arms_rolling
-      - swerve_controller
-      - base_wheel_jtc
+      - whole_body_rolling_controller
       - head_position_controller
       active:
       - joint_state_broadcaster
@@ -159,7 +140,7 @@ scopes:
           encoder_calibration_id:
             module: swerve_encoders
             export: calibration_id
-      swerve_controller:
+      whole_body_rolling_controller:
         instance_order: [module_1, module_2, module_3, module_4]
         parameters:
           steering_joints:
@@ -174,10 +155,10 @@ scopes:
             module: swerve_encoders
             export: steering_encoders
             resource_kind: sensors
-          module_x:
+          base_module_x:
             module: swerve_chassis
             export: module_x
-          module_y:
+          base_module_y:
             module: swerve_chassis
             export: module_y
           wheel_radius:

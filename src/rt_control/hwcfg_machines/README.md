@@ -18,17 +18,15 @@ Schemas are owned by `integ_composer` and the relevant protocol packages.
 
 ## Undeployed chassis trajectory candidate
 
-For the full machine select physical profile `advantech_full` and control scope
-`advantech_full_trajectory` explicitly, both at composition and at launch. The
-physical profile is not named after this scope. The scope replaces only the
-inactive base motion writer, retaining the arm, lift, wrist, head and peripheral
-bindings. The original `advantech_full` scope remains the velocity selection.
-The trajectory candidate starts with clock confirmation false. Its presence
-is not permission to switch the running system or enable motion.
-
+The offline full-machine candidate uses `advantech_full` for both the physical profile
+and control scope. The enable manager owns one `whole_body` group. Its motion writer
+starts inactive, claims the 15 upper-body CSP axes, four steering CSP axes and four drive
+CSV axes on activation, and releases them on deactivation. The head remains a companion.
+Clock confirmation defaults to false. The candidate still needs cross-domain migration,
+matching release revisions, and machine validation before deployment.
 
 The explicit `chassis_trajectory` physical profile and control scope select N-08
-`/rt/base/trajectory/command` and R-OUT-33 `/rt/base/trajectory/state` instead of Twist.
+`/rt/rolling/base/command` and R-OUT-33 `/rt/rolling/base/state` instead of Twist.
 The target unit is `Alfa_V3-Advantech-01`; its existing calibration and geometry are
 bound by the composer, not copied into the trajectory policy. Generate an offline
 candidate with the installed packages:
@@ -50,8 +48,8 @@ rt_control_start --scope chassis_trajectory \
 
 the physical profile defaults to the scope name. Generation is not deployment or
 permission to start hardware.
-`chassis_only` and `advantech_full` retain their velocity defaults.
-The candidate keeps the base VELOCITY_READY path (steering CSP / drive CSV), with
+`chassis_only` retains its velocity default.
+The isolated `chassis_trajectory` scope keeps the base VELOCITY_READY path (steering CSP / drive CSV), with
 one swerve writer, and retains `base_wheel_jtc` as the separate existing FJT mode
 owner. Swerve trajectory mode is not FJT_READY and does not activate both writers.
 

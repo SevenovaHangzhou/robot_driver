@@ -1,7 +1,9 @@
 #ifndef CTRL_SWERVE__COORDINATED_TRAJECTORY_HPP_
 #define CTRL_SWERVE__COORDINATED_TRAJECTORY_HPP_
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include "ctrl_swerve/coordinated_reference.hpp"
 
@@ -51,46 +53,63 @@ struct Trajectory
   std::array<ReferenceBounds, kImageSegments> remaining{};
 };
 
+// Keep whole-nanosecond seams on the same representation as the plan clock. Only
+// remove floating-point roundoff. Fractional-nanosecond durations remain unchanged.
+inline double plan_seconds(double seconds) noexcept
+{
+  const double ns = seconds * 1e9;
+  const double nearest = std::round(ns);
+  return std::abs(ns - nearest) <= 4 * std::numeric_limits<double>::epsilon() * std::abs(ns)
+           ? nearest / 1e9
+           : seconds;
+}
+
 struct Timeline
 {
-  struct Owner {std::int64_t start_ns{}; std::uint64_t sequence{};};
+  struct Owner
+  {
+    std::int64_t start_ns{};
+    std::uint64_t sequence{};
+  };
   Trajectory path{};
   std::array<Owner, kImageSegments> owners{};
   double phase(std::int64_t now) const noexcept
-  {return static_cast<double>(now - owners[0].start_ns) * 1e-9;}
+  {
+    return static_cast<double>(now - owners[0].start_ns) / 1e9;
+  }
 };
 
 // Returns the left-hand reference at the splice, even at an existing command start.
 [[nodiscard]] bool predecessor(const Timeline & image, std::int64_t at, Sample & output) noexcept;
-enum class SpliceStatus {ready, capacity, invalid};
-[[nodiscard]] SpliceStatus splice(const Timeline & base, std::int64_t now,
-  Timeline::Owner edit, const Trajectory & suffix, Timeline & output) noexcept;
+enum class SpliceStatus { ready, capacity, invalid };
+[[nodiscard]] SpliceStatus splice(
+  const Timeline & base, std::int64_t now, Timeline::Owner edit, const Trajectory & suffix,
+  Timeline & output) noexcept;
 
 // Prepares coefficients and charts without computing or certifying an envelope.
 // Failure leaves output unchanged; a prepared reference is not yet admitted.
 [[nodiscard]] BuildStatus prepare_polynomial_reference(
-  const Geometry & geometry, const PolynomialSegment & segment,
-  const Limits & limits, Reference & output) noexcept;
+  const Geometry & geometry, const PolynomialSegment & segment, const Limits & limits,
+  Reference & output) noexcept;
 [[nodiscard]] BuildStatus check_reference_bounds(
   const Geometry & geometry, const ReferenceBounds & bounds, const Limits & limits) noexcept;
 [[nodiscard]] BuildStatus admit_trajectory_with_bounds(
   const Geometry & geometry, const TrajectoryRequest & request,
-  const std::array<ReferenceBounds, kMaximumTrajectorySegments> & bounds,
-  const Limits & limits, Trajectory & output) noexcept;
+  const std::array<ReferenceBounds, kMaximumTrajectorySegments> & bounds, const Limits & limits,
+  Trajectory & output) noexcept;
 
 // Worker only: fixed-budget interval admission. Every failure leaves output unchanged.
 // A polynomial Reference has duration_s == transition_s and an unfrozen terminal jet.
 [[nodiscard]] BuildStatus admit_polynomial_reference(
-  const Geometry & geometry, const PolynomialSegment & segment,
-  const Limits & limits, Reference & output) noexcept;
+  const Geometry & geometry, const PolynomialSegment & segment, const Limits & limits,
+  Reference & output) noexcept;
 [[nodiscard]] BuildStatus admit_trajectory(
-  const Geometry & geometry, const TrajectoryRequest & request,
-  const Limits & limits, Trajectory & output) noexcept;
+  const Geometry & geometry, const TrajectoryRequest & request, const Limits & limits,
+  Trajectory & output) noexcept;
 // Worker only: chains already admitted segments (continuity is the caller's proof), fills
 // timing, the full envelope and the remaining-domain envelopes. No stop-domain check.
 [[nodiscard]] bool assemble_trajectory(
-  const Reference * segments, std::size_t count, double track_end_s,
-  Trajectory & output) noexcept;
+  const Reference * segments, std::size_t count, double track_end_s, Trajectory & output) noexcept;
 
 // TRACK-only monitoring (phase rate 1); these functions do not compute interval bounds.
 [[nodiscard]] bool trajectory_segment_index(
@@ -108,7 +127,8 @@ enum class SpliceStatus {ready, capacity, invalid};
 [[nodiscard]] StopResult begin_trajectory_stop(
   const Trajectory & trajectory, double phase_s, const Limits & limits) noexcept;
 [[nodiscard]] bool sample_trajectory_stop(
-  const Trajectory & trajectory, const PhaseStop & stop, double elapsed_s, Sample & output) noexcept;
+  const Trajectory & trajectory, const PhaseStop & stop, double elapsed_s,
+  Sample & output) noexcept;
 }  // namespace ctrl_swerve::coordinated
 
 #endif  // CTRL_SWERVE__COORDINATED_TRAJECTORY_HPP_

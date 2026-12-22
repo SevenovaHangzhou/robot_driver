@@ -1,6 +1,4 @@
-"""Advantech full machine (ELECTRI-239): one controller_manager with the chassis, the lift, both
-arms, the wrist force sensors, the steering encoders and the head; the arms and chassis groups
-switch modes independently."""
+"""Full-machine controller ownership, enable sequencing and hardware bindings."""
 
 from copy import deepcopy
 from functools import cache
@@ -53,57 +51,59 @@ def full(tmp_path_factory):
 
 
 @pytest.mark.parametrize("mock", [True, False])
-def test_two_motion_groups_and_one_enable_state(full, mock):
+def test_one_whole_body_motion_writer_and_one_enable_state(full, mock):
     result = full(mock)
     manager = result.controllers["enable_manager"]["ros__parameters"]
-    assert manager["motion_groups"] == ["arms", "base"]
-    arms, base = manager["arms"], manager["base"]
-    assert (arms["motion_controller"], arms["rolling_controller"]) == ("arms_jtc", "arms_rolling")
-    assert arms["motion_joints"] == ARMS + ["updown"]
-    assert arms["mode_service"] == "/rt/arms/set_control_mode"
-    assert (base["motion_controller"], base["trajectory_controller"]) == (
-        "swerve_controller",
-        "base_wheel_jtc",
-    )
-    assert base["mode_service"] == "/rt/base/set_control_mode"
-    assert base["mode_switch_joints"] == [f"wheel{n}_joint" for n in range(1, 5)]
+    writer = "whole_body_rolling_controller"
+    assert manager["motion_groups"] == ["whole_body"]
+    assert manager["whole_body"] == {"motion_controller": writer}
+    assert manager["motion_fault_topic"] == f"/{writer}/fault_stop"
+    assert result.lifecycle["motion_controllers"] == [writer, "head_position_controller"]
+    assert writer not in result.lifecycle["lifecycle_controllers"]
+    assert len(manager["managed_joints"]) == 23
+    assert set(manager["managed_joints"]) == set(ARMS + ["updown"] + CHASSIS)
     assert manager["companion_controllers"] == ["head_position_controller"]
     assert manager["handshake_devices"] == ["damiao_head_control"]
-    # Chassis (two per batch), the lift, then the arms joint by joint; the head last.
     assert manager["enable_batch_sizes"] == [2, 2, 2, 2, 1] + [1] * 14
-    # The arm drives have no mode display; the chassis and the lift confirm their startup mode.
     modes = dict(zip(manager["managed_joints"], manager["expected_modes"]))
     assert {joint: modes[joint] for joint in ARMS} == dict.fromkeys(ARMS, 0)
     assert modes["updown"] == 8
     assert {modes[f"wheel{n}_joint"] for n in range(1, 5)} == {9}
     assert {modes[f"steer{n}_joint"] for n in range(1, 5)} == {8}
     assert manager["emergency_stop_response"] is False
-    # The Tongyi lift is stopped with Disable Voltage (0x0005), never Quick Stop (vendor 2026-11-22).
     assert manager["emergency_disable_voltage_joints"] == ["updown"]
-    assert result.lifecycle["mode_controller_groups"] == [
-        ["arms_jtc", "arms_rolling"],
-        ["swerve_controller", "base_wheel_jtc"],
-    ]
+    assert "mode_controller_groups" not in result.lifecycle
+    assert result.controller_order["inactive"] == [writer, "head_position_controller"]
+    assert not {"arms_jtc", "arms_rolling", "swerve_controller", "base_wheel_jtc"} & set(result.controllers)
+    assert result.controllers["controller_manager"]["ros__parameters"][writer]["type"] == (
+        "ctrl_whole_body_rolling/WholeBodyRollingController"
+    )
 
 
-def test_trajectory_rolling_and_joint_states(full):
+def test_whole_body_parameters_and_joint_states(full):
     result = full(mock=True)
-    jtc = result.controllers["arms_jtc"]["ros__parameters"]
-    assert jtc["joints"] == ARMS + ["updown"]
-    assert jtc["joint_velocity_limits"][-1] == pytest.approx(0.1666)
-    assert jtc["joint_acceleration_limits"][-1] == pytest.approx(0.4)
-    assert jtc["action_name"] == "/rt/arms/follow_joint_trajectory"
-    rolling = result.controllers["arms_rolling"]["ros__parameters"]
-    assert rolling["joints"] == ARMS + ["updown"]
-    assert rolling["buffer_capacity"] == 64
-    assert rolling["position_margins"] == [0.0] * 15
-    assert rolling["takeover_tolerances"][-1] == pytest.approx(0.002)
-    assert rolling["splice_position_tolerances"][-1] == pytest.approx(0.04)
-    assert rolling["splice_velocity_tolerances"][-1] == pytest.approx(0.004)
-    assert rolling["stop_deceleration"][-1] == pytest.approx(0.8)
-    assert rolling["stop_jerk"][-1] == pytest.approx(20.0)
-    assert rolling["stop_groups"] == ["arms"] * 14 + ["lift"]
-    assert rolling["low_water_guard_ms"] == 2
+    whole = result.controllers["whole_body_rolling_controller"]["ros__parameters"]
+    assert whole["upper_joints"] == ARMS + ["updown"]
+    assert whole["steering_joints"] == [f"steer{n}_joint" for n in range(1, 5)]
+    assert whole["drive_joints"] == [f"wheel{n}_joint" for n in range(1, 5)]
+    assert len(whole["steering_encoders"]) == 4
+    assert whole["upper_joint_velocity_limits"][-1] == pytest.approx(0.1666)
+    assert whole["upper_joint_acceleration_limits"][-1] == pytest.approx(0.4)
+    assert whole["upper_stop_groups"] == ["arms"] * 14 + ["lift"]
+    assert whole["upper_low_water_guard_ms"] == 2
+    assert whole["upper_takeover_tolerances"][-1] == pytest.approx(0.002)
+    assert whole["base_clock_synchronized"] is False
+    assert whole["wheel_radius"] == [0.1] * 4
+    assert whole["steering_to_yaw_sign"] == [-1.0] * 4
+    assert whole["upper_buffer_capacity"] == 64
+    assert whole["upper_position_margins"] == [0.0] * 15
+    assert whole["upper_splice_position_tolerances"][-1] == pytest.approx(0.04)
+    assert whole["upper_splice_velocity_tolerances"][-1] == pytest.approx(0.004)
+    assert whole["upper_stop_deceleration"][-1] == pytest.approx(0.8)
+    assert whole["upper_stop_jerk"][-1] == pytest.approx(20.0)
+    assert whole["base_max_angular_speed"] == pytest.approx(1.5)
+    assert whole["base_max_body_jerk"] == pytest.approx(4.0)
+    assert whole["base_max_linear_speed"] == pytest.approx(1.2)
     states = result.controllers["joint_state_broadcaster"]["ros__parameters"]["joints"]
     assert states == ARMS + ["updown"] + CHASSIS + ["H1_joint", "H2_joint"]
     assert result.controller_order["active"][-1] == "enable_manager"
@@ -207,41 +207,20 @@ def test_real_full_machine_starts_the_vacuum_plc_io_and_mock_does_not(full):
     assert "optional_peripherals" not in full(mock=True).lifecycle
 
 
-def test_release_records_at_one_kilohertz_and_drives_align_first(full):
+def test_release_records_at_one_kilohertz_with_rolling_limits(full):
     real = full(mock=False)
     assert real.lifecycle["recorder_controllers"] == ["runtime_log_recorder"]
     assert real.controllers["runtime_log_recorder"]["ros__parameters"]["slots"] == 2000
     names = [p["name"] for p in real.lifecycle["optional_peripherals"]]
     assert names == ["bms_can0", "lpms_nav3", "bms_can1", "ultrasonic", "plc_io_modbus"]
-    swerve = real.controllers["swerve_controller"]["ros__parameters"]
-    assert swerve["drive_mode"] == "align_first"
-    assert swerve["align_first_release"] == pytest.approx(0.017453292519943295)
+    whole = real.controllers["whole_body_rolling_controller"]["ros__parameters"]
+    assert whole["base_max_angular_speed"] == pytest.approx(1.5)
+    assert whole["base_max_body_jerk"] == pytest.approx(4.0)
 
 
-@pytest.mark.parametrize("mock", [False, True])
-def test_full_trajectory_changes_only_base_writer(full, mock):
-    original = full(mock)
-    candidate = full(mock, "advantech_full_trajectory")
-    assert original.robot_description == candidate.robot_description
-    for key in ("hardware_activation_order", "hardware", "optional_peripherals", "bus_locks"):
-        assert original.lifecycle.get(key) == candidate.lifecycle.get(key)
-    assert original.controller_order["active"] == candidate.controller_order["active"]
-    assert candidate.controller_order["inactive"] == [
-        "swerve_trajectory_controller" if n == "swerve_controller" else n
-        for n in original.controller_order["inactive"]
-    ]
-    assert "swerve_controller" not in candidate.controllers
-    params = candidate.controllers["swerve_trajectory_controller"]["ros__parameters"]
-    assert params["command_mode"] == "trajectory"
-    assert params["trajectory_clock_synchronized"] is False
-    for name, values in original.controllers.items():
-        if name not in ("controller_manager", "enable_manager", "swerve_controller"):
-            assert candidate.controllers[name] == values
-    old = original.controllers["enable_manager"]["ros__parameters"]
-    new = candidate.controllers["enable_manager"]["ros__parameters"]
-    assert new["base"]["motion_controller"] == "swerve_trajectory_controller"
-    assert new["homing_budget_ms"] == old["homing_budget_ms"]
-    assert new["arms"] == old["arms"]
+def test_full_trajectory_scope_is_removed(full):
+    with pytest.raises(ValueError, match="Scope is not allowed"):
+        full(mock=True, scope="advantech_full_trajectory")
 
 
 @pytest.mark.parametrize("base, old, new", [

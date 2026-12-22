@@ -104,3 +104,196 @@ controllers:
           policy: arm_rolling
           path: joints
         as: joint_acceleration_limits
+  advantech_whole_body_rolling:
+    module: advantech_dual_arm
+    name: whole_body_rolling_controller
+    plugin: ctrl_whole_body_rolling/WholeBodyRollingController
+    package: ctrl_whole_body_rolling
+    actuator_groups:
+    - csp
+    required_state_modules:
+    - swerve_encoders
+    tags:
+    - whole_body_rolling
+    - enable_target
+    - fault_reporting
+    motion_group: whole_body
+    capabilities:
+    - {name: upper_rolling_command, topic: /rt/rolling/upper/command, type: robot_motion_interfaces/msg/RollingJointTargetBatch}
+    - {name: chassis_trajectory_command, topic: /rt/rolling/base/command, type: robot_navigation_interfaces/msg/SwerveTrajectoryCommand}
+    - {name: upper_rolling_state, topic: /rt/rolling/upper/state, type: robot_rt_control_interfaces/msg/RollingJointControlState}
+    - {name: chassis_trajectory_state, topic: /rt/rolling/base/state, type: robot_rt_control_interfaces/msg/SwerveTrajectoryStateV2}
+    - {name: chassis_trajectory_configuration, topic: /rt/rolling/base/configuration, type: robot_rt_control_interfaces/msg/SwerveTrajectoryConfigurationSnapshot}
+    - {name: chassis_joint_states, topic: /rt_control/chassis/joint_states, type: sensor_msgs/msg/JointState}
+    - {name: chassis_odometry, topic: /rt/base/odom, type: nav_msgs/msg/Odometry}
+    - {name: whole_body_rolling_command, topic: /rt/rolling/whole_body/command, type: robot_motion_interfaces/msg/WholeBodyRollingCommand}
+    - {name: whole_body_rolling_state, topic: /rt/rolling/whole_body/state, type: robot_rt_control_interfaces/msg/WholeBodyRollingState}
+    parameters:
+    - policy:
+        name: motion
+        path: joints
+        as: upper_joints
+    - model_limits:
+        policy: motion
+        path: joints
+        attribute: lower
+        as: upper_joint_position_lower
+    - model_limits:
+        policy: motion
+        path: joints
+        attribute: upper
+        as: upper_joint_position_upper
+    - model_limits:
+        policy: motion
+        path: joints
+        attribute: velocity
+        as: upper_joint_velocity_limits
+    - yaml:
+        package: hwcfg_machines
+        file: machines/Alfa_V3/policies/arm_acceleration_limits.yaml
+        path: acceleration_rad_s2
+        joint_order:
+          policy: motion
+          path: joints
+        as: upper_joint_acceleration_limits
+    - policy: {name: motion, path: rolling.position_margins, as: upper_position_margins}
+    - policy: {name: motion, path: rolling.splice_position_tolerances, as: upper_splice_position_tolerances}
+    - policy: {name: motion, path: rolling.splice_velocity_tolerances, as: upper_splice_velocity_tolerances}
+    - policy: {name: motion, path: rolling.stop_deceleration, as: upper_stop_deceleration}
+    - policy: {name: motion, path: rolling.stop_jerk, as: upper_stop_jerk}
+    - policy: {name: motion, path: rolling.stop_groups, as: upper_stop_groups}
+    - policy: {name: motion, path: rolling.buffer_capacity, as: upper_buffer_capacity}
+    - policy: {name: motion, path: rolling.max_horizon_ms, as: upper_max_horizon_ms}
+    - policy: {name: motion, path: rolling.update_timeout_ms, as: upper_update_timeout_ms}
+    - policy: {name: motion, path: rolling.replace_lead_ms, as: upper_replace_lead_ms}
+    - policy: {name: motion, path: rolling.low_water_guard_ms, as: upper_low_water_guard_ms}
+    - policy: {name: motion, path: rolling.maximum_controller_period_ms, as: upper_maximum_controller_period_ms}
+    - policy: {name: motion, path: rolling.feedback_age_limit_ms, as: upper_feedback_age_limit_ms}
+    - policy: {name: motion, path: rolling.takeover_tolerances, as: upper_takeover_tolerances}
+    - policy: {name: motion, path: enable_manager.mode_switch_stable_velocity_thresholds, as: upper_stopped_velocity}
+    - policy: {name: motion, path: enable_manager.mode_switch_stable_interval_count, as: upper_stopped_intervals}
+    # Keep the same physical endpoints and safety margin as the chassis trajectory policy.
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.steering_min, as: base_steering_min}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.steering_max, as: base_steering_max}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.max_encoder_difference, as: base_max_encoder_difference}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.encoder_fault_window, as: base_encoder_fault_window}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.slip_residual_threshold, as: base_slip_residual_threshold}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.pose_covariance, as: pose_covariance}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.twist_covariance, as: twist_covariance}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.imu_fallback_covariance_scale, as: imu_fallback_covariance_scale}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.missing_module_covariance_scale, as: missing_module_covariance_scale}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.slip_covariance_scale, as: slip_covariance_scale}
+    - yaml: {package: ctrl_swerve, file: config/controller.draft.yaml, path: swerve_controller.ros__parameters.feedback_timeout, as: base_feedback_timeout}
+    - yaml: {package: ctrl_swerve, file: config/trajectory.draft.yaml, path: swerve_controller.ros__parameters.max_wheel_jerk, as: base_max_wheel_jerk}
+    - yaml: {package: ctrl_swerve, file: config/trajectory.draft.yaml, path: swerve_controller.ros__parameters.trajectory_stopped_wheel_speed, as: base_stopped_wheel_speed}
+    - yaml: {package: ctrl_swerve, file: config/trajectory.draft.yaml, path: swerve_controller.ros__parameters.trajectory_stopped_steering_rate, as: base_stopped_steering_rate}
+    - yaml:
+        package: ctrl_swerve
+        file: config/controller.draft.yaml
+        path: swerve_controller.ros__parameters.steering_limit_margin
+        as: base_steering_margin
+    - yaml:
+        package: ctrl_swerve
+        file: config/controller.draft.yaml
+        path: swerve_controller.ros__parameters.steering_limit_tolerance
+        as: base_steering_tolerance
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_linear_speed
+        as: base_max_linear_speed
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_angular_speed
+        as: base_max_angular_speed
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_wheel_speed
+        as: base_max_wheel_speed
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_wheel_acceleration
+        as: base_max_wheel_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_linear_acceleration
+        as: base_max_linear_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_linear_deceleration
+        as: base_max_linear_deceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_angular_acceleration
+        as: base_max_angular_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_centripetal_acceleration
+        as: base_max_centripetal_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_body_jerk
+        as: base_max_body_jerk
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_braking_jerk
+        as: base_max_braking_jerk
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_steering_slew
+        as: base_max_steering_slew
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_steering_acceleration
+        as: base_max_steering_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_steering_jerk
+        as: base_max_steering_jerk
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_steering_braking_acceleration
+        as: base_max_steering_braking_acceleration
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_steering_braking_jerk
+        as: base_max_steering_braking_jerk
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.trajectory_handoff_margin_s
+        as: base_handoff_margin_s
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.trajectory_handoff_lead_s
+        as: base_handoff_lead_s
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.max_update_period
+        as: base_max_state_age_s
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.trajectory_clock_jump_tolerance_s
+        as: base_clock_jump_tolerance_s
+    - yaml:
+        package: ctrl_swerve
+        file: config/trajectory.draft.yaml
+        path: swerve_controller.ros__parameters.trajectory_clock_synchronized
+        as: base_clock_synchronized

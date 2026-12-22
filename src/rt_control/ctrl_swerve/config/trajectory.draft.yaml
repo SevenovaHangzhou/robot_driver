@@ -8,7 +8,7 @@ swerve_controller:
   ros__parameters:
     command_mode: trajectory
     max_linear_speed: 1.2
-    max_angular_speed: 1.0
+    max_angular_speed: 1.5
     max_wheel_speed: 1.2
     max_wheel_acceleration: 2.0
     max_wheel_jerk: 8.0
@@ -16,7 +16,7 @@ swerve_controller:
     max_linear_deceleration: 1.5
     max_angular_acceleration: 1.0
     max_centripetal_acceleration: 0.5
-    max_body_jerk: 1.0
+    max_body_jerk: 4.0
     max_braking_jerk: 6.0
     max_steering_slew: 1.0471975511965976  # 60 deg/s
     max_steering_acceleration: 3.141592653589793  # 180 deg/s^2
