@@ -230,12 +230,14 @@ void ChassisTrajectoryTransport::activate(const std::array<double, 4> & angles)
   configuration_.activation_session.uuid = admission_config_.session;
   configuration_.configuration_id = activation_;
   executor_.reset(1U, angles);
+  (void)observations_.acquire();
+  observed_ = {executor_.state(), false};
+  measured_stopped_ = false;
   admission_.emplace(executor_, admission_config_);
   (void)decisions_.acquire();
   decision_ = {};
   state_sequence_ = 0;
   clock_valid_.store(timing_.synchronized);
-  measured_stopped_.store(false);
   configuration_publisher_->publish(configuration_);
   active_.store(true);
 }
@@ -243,7 +245,6 @@ void ChassisTrajectoryTransport::deactivate()
 {
   std::lock_guard<std::mutex> lock(command_mutex_);
   active_.store(false);
-  measured_stopped_.store(false);
   clock_valid_.store(false);
 }
 void ChassisTrajectoryTransport::accept(const Command & message)
@@ -268,9 +269,12 @@ void ChassisTrajectoryTransport::accept(const Command & message)
         : static_cast<std::int64_t>(message.replace_from.sec) * 1000000000LL +
             message.replace_from.nanosec;
     decode_segments(message.segments, message.track_end_s, request_);
-    accepted = admission_->replace(
-      request_,
-      {node_->now().nanoseconds(), steady_ns(), clock_valid_.load(), measured_stopped_.load()});
+    if (const auto * view = observations_.acquire()) {
+      observed_ = *view;
+    }
+    const ChassisAdmissionContext context{
+      node_->now().nanoseconds(), steady_ns(), clock_valid_.load(), observed_.measured_stopped};
+    accepted = admission_->replace(request_, context, observed_.chassis);
   } else {
     accepted.reason = AdmissionReason::geometry;
   }
@@ -403,8 +407,11 @@ const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
   const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates)
 {
   (void)time;
-  measured_stopped_.store(healthy && stopped(feedback, rates, core_config_, timing_));
-  return executor_.step(steady_now, healthy);
+  measured_stopped_ = healthy && stopped(feedback, rates, core_config_, timing_);
+  const auto & view = executor_.step(steady_now, healthy);
+  observations_.writingSlot() = {view, measured_stopped_};
+  observations_.publish();
+  return view;
 }
 
 bool ChassisTrajectoryTransport::stopped(
@@ -465,7 +472,7 @@ void ChassisTrajectoryTransport::publish(
     m.steering_rate = view.reference.steering_rate;
     m.steering_acceleration = view.reference.steering_acceleration;
     m.wheel_speed = view.reference.wheel_speed;
-    m.measured_stopped = measured_stopped_.load();
+    m.measured_stopped = measured_stopped_;
     realtime_->unlockAndPublish();
   }
   if (joints_->trylock()) {

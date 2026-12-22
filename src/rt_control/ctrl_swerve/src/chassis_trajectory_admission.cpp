@@ -130,17 +130,14 @@ AdmissionResult ChassisTrajectoryAdmission::consume(
   return result(AdmissionReason::accepted);
 }
 
-bool ChassisTrajectoryAdmission::refresh() noexcept
+bool ChassisTrajectoryAdmission::reconcile_install(
+  const ChassisTrajectoryStateView & state) noexcept
 {
-  if (const auto * state = executor_.acquire_state()) {
-    state_ = *state;
-    have_state_ = true;
-  }
-  if (!have_state_ || state_.progress.epoch != epoch_) {
+  if (state.progress.epoch != epoch_) {
     return false;
   }
-  if (awaiting_install_ && state_.observed_generation >= proposed_.generation) {
-    if (state_.progress.timeline_revision == proposed_.sequence) {
+  if (awaiting_install_ && state.observed_generation >= proposed_.generation) {
+    if (state.progress.timeline_revision == proposed_.sequence) {
       saved_ = proposed_.timeline;
       anchor_ros_ns_ = proposed_.clock_anchor_ros_ns;
       anchor_steady_ns_ = proposed_.clock_anchor_steady_ns;
@@ -149,7 +146,7 @@ bool ChassisTrajectoryAdmission::refresh() noexcept
     awaiting_install_ = false;
   }
   const auto revision = saved_.path.count ? saved_.owners[saved_.path.count - 1].sequence : 0U;
-  return revision == state_.progress.timeline_revision;
+  return revision == state.progress.timeline_revision;
 }
 
 AdmissionResult ChassisTrajectoryAdmission::check_bounds(
@@ -225,7 +222,7 @@ AdmissionResult ChassisTrajectoryAdmission::check_bounds(
 }
 
 AdmissionResult ChassisTrajectoryAdmission::continuity(
-  const ChassisTrajectoryRequest & request) const noexcept
+  const ChassisTrajectoryRequest & request, const ChassisTrajectoryStateView & state) const noexcept
 {
   coordinated::Sample old{}, next{};
   if (!coordinated::sample_trajectory(candidate_, coordinated::Phase{0.0}, next)) {
@@ -242,7 +239,7 @@ AdmissionResult ChassisTrajectoryAdmission::continuity(
       return result(AdmissionReason::not_ready);
     }
   } else {
-    old.steering_angle = state_.reference.steering_angle;
+    old.steering_angle = state.reference.steering_angle;
   }
   AdmissionResult rejection = result(AdmissionReason::accepted);
   double largest_ratio = 1.0;
@@ -277,11 +274,12 @@ AdmissionResult ChassisTrajectoryAdmission::continuity(
 }
 
 AdmissionResult ChassisTrajectoryAdmission::commit(
-  const ChassisTrajectoryRequest & request, bool publish) noexcept
+  const ChassisTrajectoryRequest & request, const ChassisTrajectoryProgress & expected,
+  bool publish) noexcept
 {
   ChassisTrajectoryProgress current{};
   if (
-    !executor_.read_progress(current) || !same_progress(current, state_.progress) ||
+    !executor_.read_progress(current) || !same_progress(current, expected) ||
     generation_ == std::numeric_limits<std::uint64_t>::max()) {
     return result(AdmissionReason::not_ready);
   }
@@ -294,7 +292,7 @@ AdmissionResult ChassisTrajectoryAdmission::commit(
   if (status != coordinated::SpliceStatus::ready) {
     return result(AdmissionReason::geometry);
   }
-  if (!executor_.read_progress(current) || !same_progress(current, state_.progress)) {
+  if (!executor_.read_progress(current) || !same_progress(current, expected)) {
     return result(AdmissionReason::not_ready);
   }
   image.epoch = epoch_;
@@ -314,17 +312,14 @@ AdmissionResult ChassisTrajectoryAdmission::commit(
 
 AdmissionResult ChassisTrajectoryAdmission::replace(
   const ChassisTrajectoryRequest & request, const ChassisAdmissionContext & context,
-  bool publish) noexcept
+  const ChassisTrajectoryStateView & state, bool publish) noexcept
 {
   auto checked = consume(
     request.session, request.epoch, request.sequence, context.command_epoch, context.combined);
   if (checked.reason != AdmissionReason::accepted) {
     return checked;
   }
-  if (!valid_config_) {
-    return result(AdmissionReason::not_ready);
-  }
-  if (!refresh()) {
+  if (!valid_config_ || !reconcile_install(state)) {
     return result(AdmissionReason::not_ready);
   }
   if (!context.clock_synchronized) {
@@ -374,19 +369,19 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
     return result(AdmissionReason::geometry);
   }
   if (
-    !refresh() || context.steady_now_ns < state_.published_at_steady_ns ||
-    context.steady_now_ns - state_.published_at_steady_ns > config_.max_state_age_ns ||
-    (state_.progress.state != ChassisTrajectoryState::track &&
-     state_.progress.state != ChassisTrajectoryState::holding)) {
+    state.published_at_steady_ns < 0 || context.steady_now_ns < state.published_at_steady_ns ||
+    context.steady_now_ns - state.published_at_steady_ns > config_.max_state_age_ns ||
+    (state.progress.state != ChassisTrajectoryState::track &&
+     state.progress.state != ChassisTrajectoryState::holding)) {
     return result(AdmissionReason::not_ready);
   }
   if (awaiting_install_) {
     return result(AdmissionReason::busy);
   }
-  if (request.base_revision != state_.progress.timeline_revision) {
+  if (request.base_revision != state.progress.timeline_revision) {
     return result(AdmissionReason::base_changed);
   }
-  if (state_.progress.state == ChassisTrajectoryState::holding && !context.measured_stopped) {
+  if (state.progress.state == ChassisTrajectoryState::holding && !context.measured_stopped) {
     return result(AdmissionReason::not_stopped);
   }
   const auto built = coordinated::admit_trajectory_with_bounds(
@@ -404,7 +399,7 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
       // A mismatched declared segment-start derivative can be rejected before
       // a candidate exists. Report its physical seam deviation when available.
       coordinated::Sample expected{};
-      expected.steering_angle = state_.reference.steering_angle;
+      expected.steering_angle = state.reference.steering_angle;
       if (saved_.path.count && request.replace_from_ros_ns > saved_.owners[0].start_ns) {
         if (!coordinated::predecessor(saved_, request.replace_from_ros_ns, expected)) {
           return result(AdmissionReason::continuity);
@@ -436,7 +431,7 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
     }
     return result(AdmissionReason::geometry);
   }
-  checked = continuity(request);
+  checked = continuity(request, state);
   if (checked.reason != AdmissionReason::accepted) {
     return checked;
   }
@@ -446,7 +441,7 @@ AdmissionResult ChassisTrajectoryAdmission::replace(
     !coordinated::begin_path_stop(candidate_, preview, config_.limits)) {
     return result(AdmissionReason::stop_reserve);
   }
-  return commit(request, publish);
+  return commit(request, state.progress, publish);
 }
 
 AdmissionResult ChassisTrajectoryAdmission::stop(
