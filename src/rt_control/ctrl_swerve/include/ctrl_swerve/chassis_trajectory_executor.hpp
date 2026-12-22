@@ -12,11 +12,23 @@
 namespace ctrl_swerve
 {
 enum class ChassisTrajectoryState : std::uint8_t { holding, track, stopping, fault };
-enum class ChassisTrajectoryReason : std::uint8_t
-{
-  none, stop, clock, track_end, unhealthy, time_backwards, invariant,
-  stop_reserve, sample_invalid, stale_epoch, stale_generation, busy, late, not_ready,
-  envelope_mismatch, base_changed
+enum class ChassisTrajectoryReason : std::uint8_t {
+  none,
+  stop,
+  clock,
+  track_end,
+  unhealthy,
+  time_backwards,
+  invariant,
+  stop_reserve,
+  sample_invalid,
+  stale_epoch,
+  stale_generation,
+  busy,
+  late,
+  not_ready,
+  envelope_mismatch,
+  base_changed
 };
 
 struct ChassisTrajectoryProgress
@@ -55,26 +67,33 @@ class ChassisTrajectoryExecutor
 public:
   ChassisTrajectoryExecutor(const coordinated::Limits & limits, double handoff_margin_s) noexcept;
   // Lifecycle boundary only: producer and consumer must both be quiescent.
-  void reset(std::uint64_t epoch, const std::array<double, kSwerveModuleCount> & angles) noexcept;
+  void reset(
+    std::uint64_t epoch, const std::array<double, kSwerveModuleCount> & angles,
+    std::int64_t steady_now_ns = 0) noexcept;
 
   // One serialized non-RT producer. The installed image belongs to RT alone.
-  ChassisTrajectoryImage & writing_image() noexcept {return images_.writingSlot();}
-  void publish_image() noexcept {images_.publish();}
-  void request_stop(std::uint64_t epoch) noexcept {stop_request_.store(epoch, std::memory_order_release);}
-  const ChassisTrajectoryStateView * acquire_state() noexcept {return states_.acquire();}
+  ChassisTrajectoryImage & writing_image() noexcept { return images_.writingSlot(); }
+  void publish_image() noexcept { images_.publish(); }
+  void request_stop(std::uint64_t epoch) noexcept
+  {
+    stop_request_.store(epoch, std::memory_order_release);
+  }
+  const ChassisTrajectoryStateView * acquire_state() noexcept { return states_.acquire(); }
   // A bounded single attempt; false means a publication raced this read, so admission retries later.
   bool read_progress(ChassisTrajectoryProgress & progress) const noexcept;
 
-  // RT owner only. The fixed ROS-to-steady anchor is carried by the installed image.
+  // RT owner only. Direct installation and the standalone exchange share all RT checks.
+  bool try_install(const ChassisTrajectoryImage & candidate, std::int64_t steady_now_ns) noexcept;
+  const ChassisTrajectoryStateView & stop_now(std::int64_t steady_now_ns) noexcept;
+  const ChassisTrajectoryStateView & state() const noexcept { return view_; }
   coordinated::Phase phase() const noexcept;
   double track_remaining_s() const noexcept;
-  const ChassisTrajectoryStateView & step(
-    std::int64_t steady_now_ns, bool healthy) noexcept;
+  const ChassisTrajectoryStateView & step(std::int64_t steady_now_ns, bool healthy) noexcept;
 
 private:
   void fault(ChassisTrajectoryReason reason) noexcept;
   void begin_stop(ChassisTrajectoryReason reason, std::int64_t steady_now_ns) noexcept;
-  void receive_image(std::int64_t steady_now_ns) noexcept;
+  void receive_image(const ChassisTrajectoryImage * image, std::int64_t steady_now_ns) noexcept;
   void advance_timeline(std::int64_t plan_now_ns) noexcept;
   void publish_state(std::int64_t steady_now_ns) noexcept;
   void hold() noexcept;

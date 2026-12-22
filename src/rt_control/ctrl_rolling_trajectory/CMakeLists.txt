@@ -27,6 +27,8 @@ add_library(rolling_trajectory_core
   src/rolling_snapshot.cpp
   src/session_core.cpp
   src/stop_profile.cpp
+  src/upper_rolling_engine.cpp
+  src/rolling_trajectory_admission.cpp
 )
 target_compile_features(rolling_trajectory_core PUBLIC cxx_std_17)
 target_compile_options(
@@ -37,6 +39,7 @@ target_include_directories(rolling_trajectory_core PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(rolling_trajectory_core PUBLIC infra_triple_buffer::infra_triple_buffer)
+ament_target_dependencies(rolling_trajectory_core PUBLIC robot_motion_interfaces)
 set_target_properties(rolling_trajectory_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(rolling_trajectory_controller_plugin SHARED

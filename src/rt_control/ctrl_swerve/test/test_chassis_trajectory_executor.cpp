@@ -12,42 +12,117 @@ thread_local bool track_allocations = false;
 thread_local std::uint64_t tracked_allocation_count = 0U;
 void * allocate(std::size_t size, std::size_t alignment = 0U)
 {
-  if (track_allocations) {++tracked_allocation_count;}
+  if (track_allocations) {
+    ++tracked_allocation_count;
+  }
   void * memory = nullptr;
-  if (alignment == 0U) {memory = std::malloc(size == 0U ? 1U : size);}
-  else if (posix_memalign(&memory, alignment, size == 0U ? 1U : size) != 0) {memory = nullptr;}
-  if (!memory) {throw std::bad_alloc();}
+  if (alignment == 0U) {
+    memory = std::malloc(size == 0U ? 1U : size);
+  } else if (posix_memalign(&memory, alignment, size == 0U ? 1U : size) != 0) {
+    memory = nullptr;
+  }
+  if (!memory) {
+    throw std::bad_alloc();
+  }
   return memory;
 }
 }  // namespace
-void * operator new(std::size_t size) {return allocate(size);}
-void * operator new[](std::size_t size) {return allocate(size);}
+void * operator new(std::size_t size)
+{
+  return allocate(size);
+}
+void * operator new[](std::size_t size)
+{
+  return allocate(size);
+}
 void * operator new(std::size_t size, std::align_val_t alignment)
-{return allocate(size, static_cast<std::size_t>(alignment));}
+{
+  return allocate(size, static_cast<std::size_t>(alignment));
+}
 void * operator new[](std::size_t size, std::align_val_t alignment)
-{return allocate(size, static_cast<std::size_t>(alignment));}
+{
+  return allocate(size, static_cast<std::size_t>(alignment));
+}
 void * operator new(std::size_t size, const std::nothrow_t &) noexcept
-{try {return allocate(size);} catch (...) {return nullptr;}}
+{
+  try {
+    return allocate(size);
+  } catch (...) {
+    return nullptr;
+  }
+}
 void * operator new[](std::size_t size, const std::nothrow_t &) noexcept
-{try {return allocate(size);} catch (...) {return nullptr;}}
+{
+  try {
+    return allocate(size);
+  } catch (...) {
+    return nullptr;
+  }
+}
 void * operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t &) noexcept
-{try {return allocate(size, static_cast<std::size_t>(alignment));} catch (...) {return nullptr;}}
+{
+  try {
+    return allocate(size, static_cast<std::size_t>(alignment));
+  } catch (...) {
+    return nullptr;
+  }
+}
 void * operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t &) noexcept
-{try {return allocate(size, static_cast<std::size_t>(alignment));} catch (...) {return nullptr;}}
-void operator delete(void * memory) noexcept {std::free(memory);}
-void operator delete[](void * memory) noexcept {std::free(memory);}
-void operator delete(void * memory, std::size_t) noexcept {std::free(memory);}
-void operator delete[](void * memory, std::size_t) noexcept {std::free(memory);}
-void operator delete(void * memory, std::align_val_t) noexcept {std::free(memory);}
-void operator delete[](void * memory, std::align_val_t) noexcept {std::free(memory);}
-void operator delete(void * memory, std::size_t, std::align_val_t) noexcept {std::free(memory);}
-void operator delete[](void * memory, std::size_t, std::align_val_t) noexcept {std::free(memory);}
-void operator delete(void * memory, const std::nothrow_t &) noexcept {std::free(memory);}
-void operator delete[](void * memory, const std::nothrow_t &) noexcept {std::free(memory);}
+{
+  try {
+    return allocate(size, static_cast<std::size_t>(alignment));
+  } catch (...) {
+    return nullptr;
+  }
+}
+void operator delete(void * memory) noexcept
+{
+  std::free(memory);
+}
+void operator delete[](void * memory) noexcept
+{
+  std::free(memory);
+}
+void operator delete(void * memory, std::size_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete[](void * memory, std::size_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete(void * memory, std::align_val_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete[](void * memory, std::align_val_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete(void * memory, std::size_t, std::align_val_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete[](void * memory, std::size_t, std::align_val_t) noexcept
+{
+  std::free(memory);
+}
+void operator delete(void * memory, const std::nothrow_t &) noexcept
+{
+  std::free(memory);
+}
+void operator delete[](void * memory, const std::nothrow_t &) noexcept
+{
+  std::free(memory);
+}
 void operator delete(void * memory, std::align_val_t, const std::nothrow_t &) noexcept
-{std::free(memory);}
+{
+  std::free(memory);
+}
 void operator delete[](void * memory, std::align_val_t, const std::nothrow_t &) noexcept
-{std::free(memory);}
+{
+  std::free(memory);
+}
 
 namespace ctrl_swerve
 {
@@ -61,7 +136,9 @@ coordinated::Limits test_limits()
   limits.equivalent_jerk = limits.braking_jerk = 8.0;
   limits.linear_deceleration = 2.0;
   limits.centripetal_acceleration = 10.0;
-  for (auto & module : limits.modules) {module = {2.0, 4.0, 8.0, 3.0, 3.0, 4.0, 8.0};}
+  for (auto & module : limits.modules) {
+    module = {2.0, 4.0, 8.0, 3.0, 3.0, 4.0, 8.0};
+  }
   return limits;
 }
 
@@ -69,7 +146,9 @@ coordinated::Trajectory trajectory(double speed = 0.2)
 {
   coordinated::Geometry geometry{};
   geometry.locations = {{{0.4, 0.3}, {0.4, -0.3}, {-0.4, 0.3}, {-0.4, -0.3}}};
-  for (auto & angle : geometry.steering) {angle = {-4.0, 4.0, 0.0, 0.0};}
+  for (auto & angle : geometry.steering) {
+    angle = {-4.0, 4.0, 0.0, 0.0};
+  }
   coordinated::TrajectoryRequest request{};
   request.count = coordinated::kMaximumTrajectorySegments;
   request.track_end_s = 30.0;
@@ -78,7 +157,8 @@ coordinated::Trajectory trajectory(double speed = 0.2)
     segment.velocity_coefficients[0][0] = speed;
   }
   coordinated::Trajectory result{};
-  EXPECT_EQ(coordinated::admit_trajectory(geometry, request, test_limits(), result),
+  EXPECT_EQ(
+    coordinated::admit_trajectory(geometry, request, test_limits(), result),
     coordinated::BuildStatus::ready);
   return result;
 }
@@ -90,9 +170,9 @@ protected:
   coordinated::Trajectory original{trajectory()};
   std::uint64_t generation{0U};
 
-  void send(std::uint64_t epoch, std::uint64_t active, std::uint64_t pending,
-    std::int64_t starts, const coordinated::Trajectory & candidate,
-    std::int64_t active_start = 2'000'000)
+  void send(
+    std::uint64_t epoch, std::uint64_t active, std::uint64_t pending, std::int64_t starts,
+    const coordinated::Trajectory & candidate, std::int64_t active_start = 2'000'000)
   {
     auto & image = executor.writing_image();
     image.epoch = epoch;
@@ -108,16 +188,14 @@ protected:
       prefix.owners.fill({active_start, active});
     }
     if (pending) {
-      ASSERT_EQ(coordinated::splice(prefix, 0, {starts, pending}, candidate, image.timeline),
+      ASSERT_EQ(
+        coordinated::splice(prefix, 0, {starts, pending}, candidate, image.timeline),
         coordinated::SpliceStatus::ready);
     }
     executor.publish_image();
   }
 
-  const ChassisTrajectoryStateView & step(std::int64_t now)
-  {
-    return executor.step(now,true);
-  }
+  const ChassisTrajectoryStateView & step(std::int64_t now) { return executor.step(now, true); }
 
   void activate()
   {
@@ -235,11 +313,11 @@ TEST_F(ExecutorTest, TrackEndMarginStartsCoordinatedStop)
 TEST_F(ExecutorTest, RosClockChangesDoNotStopSteadyTimeline)
 {
   activate();
-  const auto & tracking = executor.step(3'000'000,true);
+  const auto & tracking = executor.step(3'000'000, true);
   ASSERT_EQ(tracking.progress.state, ChassisTrajectoryState::track);
   EXPECT_NEAR(tracking.phase_s, .001, 1e-12);
   EXPECT_DOUBLE_EQ(tracking.reference.velocity[0], .2);
-  const auto & later = executor.step(4'000'000,true);
+  const auto & later = executor.step(4'000'000, true);
   EXPECT_EQ(later.progress.state, ChassisTrajectoryState::track);
   EXPECT_NEAR(later.phase_s, .002, 1e-12);
 }
@@ -247,12 +325,11 @@ TEST_F(ExecutorTest, RosClockChangesDoNotStopSteadyTimeline)
 TEST_F(ExecutorTest, UnhealthyFeedbackAndBackwardsTimeFaultImmediately)
 {
   activate();
-  EXPECT_EQ(executor.step(3'000'000,false).stop_reason,
-    ChassisTrajectoryReason::unhealthy);
-  EXPECT_EQ(executor.step(4'000'000,false).progress.epoch, 2U);
+  EXPECT_EQ(executor.step(3'000'000, false).stop_reason, ChassisTrajectoryReason::unhealthy);
+  EXPECT_EQ(executor.step(4'000'000, false).progress.epoch, 2U);
   executor.reset(7U, {});
   step(4'000'000);
-  const auto & backwards = executor.step(3'000'000,true);
+  const auto & backwards = executor.step(3'000'000, true);
   EXPECT_EQ(backwards.progress.state, ChassisTrajectoryState::fault);
   EXPECT_EQ(backwards.stop_reason, ChassisTrajectoryReason::time_backwards);
   EXPECT_FALSE(backwards.reference_valid);
@@ -286,7 +363,7 @@ TEST_F(ExecutorTest, StopBeforeActivationCancelsPendingWithoutRequiringActiveGeo
 TEST_F(ExecutorTest, AcceptsPendingWithoutPerCycleClockCheck)
 {
   send(1U, 0U, 10U, 2'000'000, original);
-  const auto & held = executor.step(0,true);
+  const auto & held = executor.step(0, true);
   EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
   EXPECT_TRUE(held.progress.has_pending);
   EXPECT_EQ(held.progress.timeline_revision, 10U);
@@ -357,7 +434,8 @@ TEST_F(ExecutorTest, UnderstatedSecondSegmentStopsAllWheelsOnOneCurvedPath)
       segment.steering_angle[m] = std::atan2(0.1 * p.x, 0.2 - 0.1 * p.y);
     }
   }
-  ASSERT_EQ(coordinated::admit_trajectory(geometry, request, test_limits(), original),
+  ASSERT_EQ(
+    coordinated::admit_trajectory(geometry, request, test_limits(), original),
     coordinated::BuildStatus::ready);
   original.segments[1].envelope.modules[0].wheel_derivatives[0] *= 0.5;
   activate();
@@ -373,9 +451,11 @@ TEST_F(ExecutorTest, UnderstatedSecondSegmentStopsAllWheelsOnOneCurvedPath)
     const auto & sample = view.reference;
     for (std::size_t m = 0; m < kSwerveModuleCount; ++m) {
       const auto & p = geometry.locations[m];
-      EXPECT_NEAR(sample.wheel_speed[m] * std::cos(sample.steering_angle[m]),
+      EXPECT_NEAR(
+        sample.wheel_speed[m] * std::cos(sample.steering_angle[m]),
         sample.velocity[0] - p.y * sample.velocity[2], 1e-12);
-      EXPECT_NEAR(sample.wheel_speed[m] * std::sin(sample.steering_angle[m]),
+      EXPECT_NEAR(
+        sample.wheel_speed[m] * std::sin(sample.steering_angle[m]),
         sample.velocity[1] + p.x * sample.velocity[2], 1e-12);
     }
     if (i == cycles) {
@@ -414,7 +494,7 @@ TEST_F(ExecutorTest, UnhealthyFeedbackInterruptsEnvelopeStop)
   send(1U, 0U, 10U, 2'000'000, original);
   step(0);
   ASSERT_EQ(step(2'000'000).progress.state, ChassisTrajectoryState::stopping);
-  const auto & view = executor.step(3'000'000,false);
+  const auto & view = executor.step(3'000'000, false);
   EXPECT_EQ(view.stop_reason, ChassisTrajectoryReason::unhealthy);
   EXPECT_FALSE(view.reference_valid);
 }
@@ -450,8 +530,10 @@ TEST_F(ExecutorTest, StepDoesNotAllocateIncludingMaximumCandidateCopyAndStop)
   const auto before = tracked_allocation_count;
   track_allocations = true;
   for (std::int64_t i = 0; i < 1000; ++i) {
-    if (i == 10) {executor.request_stop(1U);}
-    executor.step(i * 1'000'000,true);
+    if (i == 10) {
+      executor.request_stop(1U);
+    }
+    executor.step(i * 1'000'000, true);
   }
   track_allocations = false;
   EXPECT_EQ(tracked_allocation_count, before);

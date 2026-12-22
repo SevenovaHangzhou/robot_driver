@@ -50,12 +50,11 @@ struct DurationSearch
   double rejected_s{0.0};
 };
 
-enum class TransitionStrategy : std::uint8_t
-{
-  direct,              // one common transition from the current moving state
-  stop,                // common-phase stop only (zero target)
-  steer_restart,       // from rest: synchronized steering, then a common start
-  stop_steer_restart   // common-phase stop, synchronized steering, then a common start
+enum class TransitionStrategy : std::uint8_t {
+  direct,             // one common transition from the current moving state
+  stop,               // common-phase stop only (zero target)
+  steer_restart,      // from rest: synchronized steering, then a common start
+  stop_steer_restart  // common-phase stop, synchronized steering, then a common start
 };
 
 enum class TransitionStatus : std::uint8_t { ready, invalid_input, infeasible };
@@ -107,9 +106,8 @@ struct TransitionPlan
 // Branch from an executing plan at elapsed_s (must equal next_replan_s(plan, elapsed_s)).
 // The new plan starts at its own time zero with exactly the base plan's state at elapsed_s.
 [[nodiscard]] TransitionStatus plan_from_plan(
-  const Geometry & geometry, const Limits & limits, const TransitionPlan & base,
-  double elapsed_s, const BodyVector & target, const GovernorOptions & options,
-  TransitionPlan & output) noexcept;
+  const Geometry & geometry, const Limits & limits, const TransitionPlan & base, double elapsed_s,
+  const BodyVector & target, const GovernorOptions & options, TransitionPlan & output) noexcept;
 
 // RT-safe: fixed work, no allocation. Failure leaves output unchanged.
 [[nodiscard]] bool sample_plan(
@@ -137,8 +135,9 @@ struct PlanStop
 // from current; candidates within hysteresis of the shortest prefer more limit clearance.
 // A stationary wheel (tx = ty = 0) keeps current. false: no admissible heading or non-finite
 // input; chosen is then unchanged. Navigation rollouts use the same rule.
-[[nodiscard]] bool restart_heading(const SteeringAngleLimits & limit, double current,
-  double tx, double ty, double hysteresis, double & chosen) noexcept;
+[[nodiscard]] bool restart_heading(
+  const SteeringAngleLimits & limit, double current, double tx, double ty, double hysteresis,
+  double & chosen) noexcept;
 
 [[nodiscard]] bool build_steering_shape(
   double distance_rad, double speed, double acceleration, double jerk,
@@ -150,9 +149,9 @@ struct PlanStop
 // continues to cover braking from the TRACK deadline. A plan that starts with a stop cannot
 // be sent (send STOP, then REPLACE from HOLDING); neither can a pure rest plan. Sampling the
 // admitted request reproduces sample_plan up to rounding.
-[[nodiscard]] bool export_request(const Geometry & geometry, const Limits & limits,
-  const TransitionPlan & plan, double cruise_s, TrajectoryRequest & output,
-  Trajectory * admitted = nullptr) noexcept;
+[[nodiscard]] bool export_request(
+  const Geometry & geometry, const Limits & limits, const TransitionPlan & plan, double cruise_s,
+  TrajectoryRequest & output, Trajectory * admitted = nullptr) noexcept;
 }  // namespace ctrl_swerve::coordinated
 
 #endif  // CTRL_SWERVE__TWIST_GOVERNOR_HPP_

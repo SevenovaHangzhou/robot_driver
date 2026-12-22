@@ -23,6 +23,7 @@ class StopTrajectory
 {
 public:
   bool configure(const DynamicEnvelope & envelope, const StopEnvelope & stop_envelope) noexcept;
+  void reset() noexcept { state_ = StopTrajectoryState::kIdle; }
   bool begin(const JointPoint & desired) noexcept;
   bool sample(std::uint64_t elapsed_ns, JointPoint & desired) noexcept;
 

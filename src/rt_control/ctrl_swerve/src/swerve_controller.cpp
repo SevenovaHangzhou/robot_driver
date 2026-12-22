@@ -301,7 +301,9 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     if (!positive(feedback_timeout_)) {
       throw std::invalid_argument("feedback_timeout must be positive");
     }
-    if (config_.trajectory_mode) {configure_trajectory();}
+    if (config_.trajectory_mode) {
+      configure_trajectory();
+    }
     auto candidate = std::make_unique<ControlCore>(config_);
     RCLCPP_INFO(
       get_node()->get_logger(),
@@ -352,16 +354,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     covariance.imu_fallback_covariance_scale = number("imu_fallback_covariance_scale");
     covariance.missing_module_covariance_scale = number("missing_module_covariance_scale");
     covariance.slip_covariance_scale = number("slip_covariance_scale");
-    for (size_t i = 0; i < covariances_.size(); ++i) {
-      covariances_[i] = make_odometry_covariances(
-        covariance, (i & 1U) != 0, (i & 2U) != 0 ? 0U : 4U, (i & 4U) != 0);
-      for (const auto * matrix : {&covariances_[i].pose, &covariances_[i].twist}) {
-        if (!std::all_of(
-              matrix->begin(), matrix->end(), [](double value) { return std::isfinite(value); })) {
-          throw std::invalid_argument("Swerve covariance overflow");
-        }
-      }
-    }
+    covariances_ = covariance_table(covariance);
     imu_enabled_ = get_node()->get_parameter("imu_enabled").as_bool();
     imu_frame_ = get_node()->get_parameter("imu_frame_id").as_string();
     imu_timeout_ = number("imu_timeout");
@@ -390,12 +383,14 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
         odometry_publisher_);
     realtime_odometry_->msg_.header.frame_id = "odom";
     realtime_odometry_->msg_.child_frame_id = "base_footprint";
-    if (!config_.trajectory_mode) {create_subscriptions();}
-    else if (imu_enabled_) {
+    if (!config_.trajectory_mode) {
+      create_subscriptions();
+    } else if (imu_enabled_) {
       imu_subscription_ = get_node()->create_subscription<sensor_msgs::msg::Imu>(
         "/rt/imu/data", robot_interfaces_qos::fast_state(),
         [this](sensor_msgs::msg::Imu::ConstSharedPtr message, const rclcpp::MessageInfo & info) {
-          accept_imu(*message, static_cast<int64_t>(info.get_rmw_message_info().received_timestamp));
+          accept_imu(
+            *message, static_cast<int64_t>(info.get_rmw_message_info().received_timestamp));
         });
     }
     diagnostic_publisher_ = get_node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
@@ -413,7 +408,9 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     slipping_mask_.store(0U);
     if (!config_.trajectory_mode) {
       navigation_feedback_ = std::make_unique<NavigationFeedback>(get_node());
-    } else {navigation_feedback_.reset();}
+    } else {
+      navigation_feedback_.reset();
+    }
   } catch (const std::exception & error) {
     trajectory_transport_.reset();
     core_.reset();
@@ -506,7 +503,9 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     if (!write_output(last_output_)) {
       throw std::runtime_error{"Swerve activation produced an unsafe output"};
     }
-    if (config_.trajectory_mode) {activate_trajectory(feedback);}
+    if (config_.trajectory_mode) {
+      activate_trajectory(feedback);
+    }
     status_.store(last_output_.status);
     slipping_mask_.store(0U);
     fault_latched_.store(false);
@@ -603,7 +602,9 @@ CallbackReturn SwerveController::on_deactivate(const rclcpp_lifecycle::State &)
 {
   std::lock_guard<std::mutex> guard(lifecycle_mutex_);
   active_.store(false);
-  if (trajectory_transport_) {trajectory_transport_->deactivate();}
+  if (trajectory_transport_) {
+    trajectory_transport_->deactivate();
+  }
   ready_.store(false);
   rotation_buffer_.writeFromNonRT(RotationRequest{});
   reset_steering_observations();
@@ -684,7 +685,9 @@ controller_interface::return_type SwerveController::update(
   if (!active_.load()) {
     return controller_interface::return_type::OK;
   }
-  if (config_.trajectory_mode) {return update_trajectory(time, period);}
+  if (config_.trajectory_mode) {
+    return update_trajectory(time, period);
+  }
   const auto now = steady_now();
   const auto feedback = read_feedback();
   const double dt = period.seconds();
@@ -762,7 +765,9 @@ controller_interface::return_type SwerveController::update(
     }
   }
   slipping_mask_.store(slipping_mask);
-  if (feedback_cadence_.due(period.nanoseconds())) {publish_odometry(time);}
+  if (feedback_cadence_.due(period.nanoseconds())) {
+    publish_odometry(time);
+  }
   return controller_interface::return_type::OK;
 }
 
@@ -771,18 +776,7 @@ void SwerveController::publish_odometry(const rclcpp::Time & time)
   if (realtime_odometry_->trylock()) {
     auto & message = realtime_odometry_->msg_;
     message.header.stamp = time;
-    message.pose.pose.position.x = last_output_.pose.x_m;
-    message.pose.pose.position.y = last_output_.pose.y_m;
-    message.pose.pose.orientation.z = std::sin(last_output_.pose.heading_rad / 2.0);
-    message.pose.pose.orientation.w = std::cos(last_output_.pose.heading_rad / 2.0);
-    message.twist.twist.linear.x = last_output_.measured_twist.vx_mps;
-    message.twist.twist.linear.y = last_output_.measured_twist.vy_mps;
-    message.twist.twist.angular.z = last_output_.measured_twist.omega_radps;
-    const size_t covariance = (last_output_.imu_fallback ? 1U : 0U) +
-                              (last_output_.valid_modules < 4 ? 2U : 0U) +
-                              (last_output_.slip_detected ? 4U : 0U);
-    message.pose.covariance = covariances_[covariance].pose;
-    message.twist.covariance = covariances_[covariance].twist;
+    fill_chassis_odometry(message, last_output_, covariances_);
     realtime_odometry_->unlockAndPublish();
   }
 }

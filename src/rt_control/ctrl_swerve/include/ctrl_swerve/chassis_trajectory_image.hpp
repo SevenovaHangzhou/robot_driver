@@ -26,12 +26,16 @@ inline bool plan_time_from_steady(
   std::int64_t ros_anchor, std::int64_t steady_anchor, std::int64_t steady_now,
   std::int64_t & plan_now) noexcept
 {
-  if (ros_anchor < 0 || steady_anchor < 0 || steady_now < 0) {return false;}
-  const std::int64_t delta = steady_now >= steady_anchor ?
-    steady_now - steady_anchor : -(steady_anchor - steady_now);
-  if ((delta > 0 && ros_anchor > std::numeric_limits<std::int64_t>::max() - delta) ||
-    (delta < 0 && ros_anchor < std::numeric_limits<std::int64_t>::min() - delta))
-  {return false;}
+  if (ros_anchor < 0 || steady_anchor < 0 || steady_now < 0) {
+    return false;
+  }
+  const std::int64_t delta =
+    steady_now >= steady_anchor ? steady_now - steady_anchor : -(steady_anchor - steady_now);
+  if (
+    (delta > 0 && ros_anchor > std::numeric_limits<std::int64_t>::max() - delta) ||
+    (delta < 0 && ros_anchor < std::numeric_limits<std::int64_t>::min() - delta)) {
+    return false;
+  }
   plan_now = ros_anchor + delta;
   return true;
 }

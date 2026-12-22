@@ -270,14 +270,14 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
   rejection_publisher_ = get_node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
     "~/rejection", rclcpp::QoS(1).reliable().transient_local());
   state_publisher_ = get_node()->create_publisher<StateMessage>(
-    "/rt/arms/rolling/state", robot_interfaces_qos::rolling_state());
+    "/rt/rolling/upper/state", robot_interfaces_qos::rolling_state());
   state_timer_ = get_node()->create_wall_timer(
     std::chrono::nanoseconds(runtime_configuration_.state_publish_period_ns),
     [this]() { (void)publishPublicState(); }, callback_group_);
   rclcpp::SubscriptionOptions subscription_options;
   subscription_options.callback_group = callback_group_;
   batch_subscription_ = get_node()->create_subscription<BatchMessage>(
-    "/rt/arms/rolling/target_batch", robot_interfaces_qos::rolling_command(),
+    "/rt/rolling/upper/command", robot_interfaces_qos::rolling_command(),
     std::bind(&RollingTrajectoryController::handleBatch, this, std::placeholders::_1),
     subscription_options);
   query_state_service_ = get_node()->create_service<QueryState>(

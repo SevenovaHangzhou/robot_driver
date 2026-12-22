@@ -215,7 +215,9 @@ def test_wheel_observations_bind_the_swerve_wiring_geometry_and_calibration(
     selection = {**arguments(shares), "physical_profile": scope, "control_scope": scope}
     result = compose(**selection, runtime_dir=tmp_path / "artifact", use_mock_hardware=mock)
     params = result.controllers["wheel_observation_broadcaster"]["ros__parameters"]
-    swerve = result.controllers["swerve_controller"]["ros__parameters"]
+    combined = scope == "advantech_full"
+    writer = "whole_body_rolling_controller" if combined else "swerve_controller"
+    swerve = result.controllers[writer]["ros__parameters"]
     for name in (
         "steering_joints",
         "drive_joints",
@@ -226,7 +228,8 @@ def test_wheel_observations_bind_the_swerve_wiring_geometry_and_calibration(
         "steering_to_yaw_sign",
         "feedback_timeout",
     ):
-        assert params[name] == swerve[name], name
+        prefix = "base_" if combined and name in ("module_x", "module_y", "feedback_timeout") else ""
+        assert params[name] == swerve[prefix + name], name
     # Module order follows the verified Advantech calibration (#326).
     assert params["module_x"] == [0.305, 0.305, -0.305, -0.305]
     assert params["module_y"] == [0.305, -0.305, 0.305, -0.305]
@@ -234,9 +237,13 @@ def test_wheel_observations_bind_the_swerve_wiring_geometry_and_calibration(
     assert params["drive_joints"] == [f"wheel{i}_joint" for i in range(1, 5)]
     assert params["steering_encoders"] == [f"steering_encoder_{i}" for i in range(1, 5)]
     assert params["steering_to_yaw_sign"] == [-1.0] * 4
-    assert result.controllers["base_wheel_jtc"]["ros__parameters"]["joints"] == (
-        params["steering_joints"] + params["drive_joints"]
-    )
+    if combined:
+        assert "base_wheel_jtc" not in result.controllers
+        assert len(set(swerve["upper_joints"] + params["steering_joints"] + params["drive_joints"])) == 23
+    else:
+        assert result.controllers["base_wheel_jtc"]["ros__parameters"]["joints"] == (
+            params["steering_joints"] + params["drive_joints"]
+        )
     if not mock:
         robot = ET.fromstring(result.robot_description)
         hardware_joints = {
@@ -563,7 +570,7 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
     overrides = {
         "command_mode": "trajectory",
         "max_linear_speed": 1.2,
-        "max_angular_speed": 1.0,
+        "max_angular_speed": 1.5,
         "max_wheel_speed": 1.2,
         "max_wheel_acceleration": 2.0,
         "max_wheel_jerk": 8.0,
@@ -571,7 +578,7 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
         "max_linear_deceleration": 1.5,
         "max_angular_acceleration": 1.0,
         "max_centripetal_acceleration": 0.5,
-        "max_body_jerk": 1.0,
+        "max_body_jerk": 4.0,
         "max_braking_jerk": 6.0,
         "max_steering_slew": 1.0471975511965976,
         "max_steering_acceleration": 3.141592653589793,
@@ -615,13 +622,13 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
     assert [item for item in capabilities if item.get("controller") == "swerve_trajectory_controller"] == [
         {
             "name": "chassis_trajectory_command",
-            "topic": "/rt/base/trajectory/command",
+            "topic": "/rt/rolling/base/command",
             "type": "robot_navigation_interfaces/msg/SwerveTrajectoryCommand",
             "controller": "swerve_trajectory_controller",
         },
         {
             "name": "chassis_trajectory_state",
-            "topic": "/rt/base/trajectory/state",
+            "topic": "/rt/rolling/base/state",
             "type": "robot_rt_control_interfaces/msg/SwerveTrajectoryStateV2",
             "controller": "swerve_trajectory_controller",
         },

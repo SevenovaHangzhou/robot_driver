@@ -41,8 +41,8 @@ Limits limits()
 }
 
 Seed seed_for(
-  const Geometry & model, const BodyVector & velocity,
-  const BodyVector & acceleration = {}, const BodyVector & jerk = {})
+  const Geometry & model, const BodyVector & velocity, const BodyVector & acceleration = {},
+  const BodyVector & jerk = {})
 {
   Seed result;
   result.velocity = velocity;
@@ -68,8 +68,8 @@ Seed seed_for(
       const double jx = jerk[0] - jerk[2] * p.y;
       const double jy = jerk[1] + jerk[2] * p.x;
       result.steering_rate[i] = (ex * ay - ey * ax) / speed;
-      result.steering_acceleration[i] = (ex * jy - ey * jx) / speed -
-        2.0 * result.steering_rate[i] * (ex * ax + ey * ay) / speed;
+      result.steering_acceleration[i] =
+        (ex * jy - ey * jx) / speed - 2.0 * result.steering_rate[i] * (ex * ax + ey * ay) / speed;
     }
   }
   return result;
@@ -118,8 +118,7 @@ void expect_limits(const Geometry & model, const Limits & cap, const Sample & sa
 TEST(CoordinatedReference, PreservesMovingBoundaryStateAndCommonVelocity)
 {
   const auto model = geometry();
-  const auto start = seed_for(
-    model, {0.2, 0.0, 0.0}, {0.0, 0.015, 0.01}, {-0.003, 0.002, 0.0});
+  const auto start = seed_for(model, {0.2, 0.0, 0.0}, {0.0, 0.015, 0.01}, {-0.003, 0.002, 0.0});
   const BodyVector target{0.1, 0.1, 0.02};
   const auto built = generate_common_reference(model, start, target, 8.0, limits());
   ASSERT_EQ(built.status, BuildStatus::ready);
@@ -152,8 +151,8 @@ TEST(CoordinatedReference, MovingSteeringStopsWithoutFreezingItsHeading)
 {
   const auto model = geometry();
   const auto cap = limits();
-  const auto built = generate_common_reference(
-    model, seed_for(model, {0.2, 0.0, 0.0}), {0.0, 0.2, 0.1}, 8.0, cap);
+  const auto built =
+    generate_common_reference(model, seed_for(model, {0.2, 0.0, 0.0}), {0.0, 0.2, 0.1}, 8.0, cap);
   ASSERT_EQ(built.status, BuildStatus::ready);
   ASSERT_TRUE(built.reference);
   const auto & reference = *built.reference;
@@ -173,7 +172,8 @@ TEST(CoordinatedReference, MovingSteeringStopsWithoutFreezingItsHeading)
   }
   for (int n = 0; n <= 600; ++n) {
     Sample sample;
-    ASSERT_TRUE(sample_stop(reference, *stopping.stop, stopping.stop->duration_s * n / 600.0, sample));
+    ASSERT_TRUE(
+      sample_stop(reference, *stopping.stop, stopping.stop->duration_s * n / 600.0, sample));
     expect_coherent(model, sample);
     expect_limits(model, cap, sample);
   }
@@ -216,8 +216,7 @@ TEST(CoordinatedReference, StraightReversalKeepsPhysicalSteeringContinuous)
 TEST(CoordinatedReference, AStationaryICRWheelDoesNotInvalidateOtherWheelMotion)
 {
   const auto model = geometry();
-  const BodyVector around_first{
-    model.locations[0].y * 0.2, -model.locations[0].x * 0.2, 0.2};
+  const BodyVector around_first{model.locations[0].y * 0.2, -model.locations[0].x * 0.2, 0.2};
   auto start = seed_for(model, around_first);
   start.steering_angle[0] = 0.25;
   const auto built = generate_common_reference(model, start, around_first, 8.0, limits());
@@ -228,8 +227,8 @@ TEST(CoordinatedReference, AStationaryICRWheelDoesNotInvalidateOtherWheelMotion)
   ASSERT_TRUE(stopping.stop);
   for (int n = 0; n <= 200; ++n) {
     Sample sample;
-    ASSERT_TRUE(sample_stop(
-      *built.reference, *stopping.stop, stopping.stop->duration_s * n / 200.0, sample));
+    ASSERT_TRUE(
+      sample_stop(*built.reference, *stopping.stop, stopping.stop->duration_s * n / 200.0, sample));
     expect_coherent(model, sample);
     EXPECT_NEAR(sample.wheel_speed[0], 0.0, 1e-12);
     EXPECT_NEAR(sample.steering_angle[0], 0.25, 1e-12);
@@ -239,8 +238,7 @@ TEST(CoordinatedReference, AStationaryICRWheelDoesNotInvalidateOtherWheelMotion)
 TEST(CoordinatedReference, LeavingAnICRRequiresCompatibleHeldSteering)
 {
   const auto model = geometry();
-  auto start = seed_for(
-    model, {model.locations[0].y * 0.2, -model.locations[0].x * 0.2, 0.2});
+  auto start = seed_for(model, {model.locations[0].y * 0.2, -model.locations[0].x * 0.2, 0.2});
   BodyVector target = start.velocity;
   target[0] += 0.1;
   start.steering_angle[0] = 0.0;
@@ -340,8 +338,7 @@ TEST(CoordinatedReference, ExhaustedGeometryCannotInventAStopTrajectory)
   const auto built = generate_common_reference(model, start, start.velocity, 8.0, limits());
   ASSERT_EQ(built.status, BuildStatus::ready);
   ASSERT_TRUE(built.reference);
-  const auto stopping = begin_stop(
-    *built.reference, built.reference->duration_s - 0.001, limits());
+  const auto stopping = begin_stop(*built.reference, built.reference->duration_s - 0.001, limits());
   EXPECT_EQ(stopping.status, StopStatus::outside_stop_domain);
   EXPECT_FALSE(stopping.stop);
   EXPECT_LT(built.reference->track_end_s, built.reference->duration_s);
@@ -385,15 +382,17 @@ TEST(CoordinatedReference, PhaseChainRuleMatchesPhysicalTimeDifferences)
   for (int n = -2; n <= 2; ++n) {
     const double t = static_cast<double>(n) * h;
     const Phase phase{
-      3.0 + 0.7 * t - 0.2 * t * t + 0.05 * t * t * t,
-      0.7 - 0.4 * t + 0.15 * t * t, -0.4 + 0.3 * t, 0.3};
-    ASSERT_TRUE(sample_reference(*built.reference, phase, samples[static_cast<std::size_t>(n + 2)]));
+      3.0 + 0.7 * t - 0.2 * t * t + 0.05 * t * t * t, 0.7 - 0.4 * t + 0.15 * t * t, -0.4 + 0.3 * t,
+      0.3};
+    ASSERT_TRUE(
+      sample_reference(*built.reference, phase, samples[static_cast<std::size_t>(n + 2)]));
   }
   const auto & center = samples[2];
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto angle = [&](std::size_t n) { return samples[n].steering_angle[i]; };
     EXPECT_NEAR(center.steering_rate[i], (angle(3) - angle(1)) / (2.0 * h), 1e-5);
-    EXPECT_NEAR(center.steering_acceleration[i], (angle(3) - 2.0 * angle(2) + angle(1)) / (h * h), 1e-5);
+    EXPECT_NEAR(
+      center.steering_acceleration[i], (angle(3) - 2.0 * angle(2) + angle(1)) / (h * h), 1e-5);
     EXPECT_NEAR(
       center.steering_jerk[i],
       (angle(4) - 2.0 * angle(3) + 2.0 * angle(1) - angle(0)) / (2.0 * h * h * h), 1e-4);
@@ -424,8 +423,8 @@ TEST(CoordinatedReference, TargetIsReachedBeforeItsStoppingReserve)
 {
   const auto model = geometry();
   const BodyVector target{0.0, 0.2, 0.1};
-  const auto built = generate_common_reference(
-    model, seed_for(model, {0.2, 0.0, 0.0}), target, 8.0, limits());
+  const auto built =
+    generate_common_reference(model, seed_for(model, {0.2, 0.0, 0.0}), target, 8.0, limits());
   ASSERT_EQ(built.status, BuildStatus::ready);
   ASSERT_TRUE(built.reference);
   const auto & reference = *built.reference;
@@ -494,8 +493,8 @@ TEST(CoordinatedReference, ZeroSpeedDeparturePreservesExplicitSteeringDerivative
     EXPECT_NEAR(first.steering_acceleration[i], start.steering_acceleration[i], 1e-12);
   }
   start.steering_acceleration.fill(0.0);
-  const auto incompatible = generate_common_reference(
-    model, start, {0.15, 0.04, 0.0}, 8.0, limits());
+  const auto incompatible =
+    generate_common_reference(model, start, {0.15, 0.04, 0.0}, 8.0, limits());
   EXPECT_EQ(incompatible.status, BuildStatus::needs_reorientation);
   EXPECT_FALSE(incompatible.reference);
 }
@@ -516,9 +515,9 @@ TEST(CoordinatedReference, InvalidLimitsCannotAuthorizeGenerationOrStopping)
   const auto built = generate_common_reference(model, start, start.velocity, 8.0, limits());
   ASSERT_EQ(built.status, BuildStatus::ready);
   ASSERT_TRUE(built.reference);
-  for (double value : {0.0, -1.0, std::numeric_limits<double>::infinity(),
-      std::numeric_limits<double>::quiet_NaN()})
-  {
+  for (double value :
+       {0.0, -1.0, std::numeric_limits<double>::infinity(),
+        std::numeric_limits<double>::quiet_NaN()}) {
     auto cap = limits();
     cap.modules[2].wheel_acceleration = value;
     const auto invalid = generate_common_reference(model, start, start.velocity, 8.0, cap);
@@ -551,8 +550,8 @@ TEST(CoordinatedReference, GenerationCannotUseStopLimitsForOrdinaryAcceleration)
   auto cap = limits();
   cap.linear_acceleration = 0.1;
   const auto model = geometry();
-  const auto built = generate_common_reference(model, seed_for(model, {}), {0.4, 0.0, 0.0},
-    2.0, cap);
+  const auto built =
+    generate_common_reference(model, seed_for(model, {}), {0.4, 0.0, 0.0}, 2.0, cap);
   EXPECT_EQ(built.status, BuildStatus::dynamic_limit);
   EXPECT_FALSE(built.reference);
 }
