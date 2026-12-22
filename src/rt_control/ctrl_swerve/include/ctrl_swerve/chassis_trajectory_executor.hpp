@@ -78,7 +78,6 @@ public:
   {
     stop_request_.store(epoch, std::memory_order_release);
   }
-  const ChassisTrajectoryStateView * acquire_state() noexcept { return states_.acquire(); }
   // A bounded single attempt; false means a publication raced this read, so admission retries later.
   bool read_progress(ChassisTrajectoryProgress & progress) const noexcept;
 
@@ -101,7 +100,6 @@ private:
   coordinated::Limits limits_{};
   double handoff_margin_s_{0.0};
   infra_triple_buffer::TripleBuffer<ChassisTrajectoryImage> images_{};
-  infra_triple_buffer::TripleBuffer<ChassisTrajectoryStateView> states_{};
   coordinated::Timeline installed_{};
   bool has_active_{false};
   bool have_time_{false}, has_clock_anchor_{false};

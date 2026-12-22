@@ -38,9 +38,8 @@ void ChassisTrajectoryExecutor::reset(
   std::uint64_t epoch, const std::array<double, kSwerveModuleCount> & angles,
   std::int64_t steady_now_ns) noexcept
 {
-  // Both users are quiescent; retire any old publication and any unread state.
+  // Both users are quiescent. Retire the previous command image.
   (void)images_.acquire();
-  (void)states_.acquire();
   stop_request_.store(0U);
   view_ = {};
   view_.progress.epoch = epoch == 0U ? 1U : epoch;
@@ -260,8 +259,6 @@ void ChassisTrajectoryExecutor::publish_state(std::int64_t steady_now_ns) noexce
   has_pending_.store(view_.progress.has_pending);
   timeline_revision_.store(view_.progress.timeline_revision);
   progress_revision_.fetch_add(1U);
-  states_.writingSlot() = view_;
-  states_.publish();
 }
 
 bool ChassisTrajectoryExecutor::read_progress(ChassisTrajectoryProgress & progress) const noexcept

@@ -30,6 +30,10 @@ public:
     c.refresh();
     return c.observed_.state;
   }
+  static void advance_without_refresh(Controller & c, std::uint64_t now)
+  {
+    c.update_at(rclcpp::Time(static_cast<std::int64_t>(now)), 1'000'000, now);
+  }
   static auto submit(Controller & c, const Whole & m, std::uint64_t now)
   {
     c.accept(m, Controller::Scope::whole, static_cast<std::int64_t>(now), now);
@@ -321,6 +325,54 @@ TEST_F(WholeBodyRollingControllerTest, RejectedEditsDoNotPrimeAndForeignEpochDoe
   EXPECT_TRUE(s.base_measured_stopped);
   EXPECT_EQ(s.timeline_revision, 0U);
   EXPECT_EQ(s.epoch, 2U);
+}
+
+TEST_F(WholeBodyRollingControllerTest, AdmissionUsesTheObservedTickEvenWhenRtPublishesDuringDecode)
+{
+  activate();
+  // The callback already acquired its observation and sampled both clocks. RT publishes a
+  // newer tick while the non-RT owner is decoding the same edit, without changing the plan.
+  // Start with a stationary prefix so the next edit can splice continuously
+  // beyond the upper engine's minimum replacement offset.
+  auto first = message();
+  first.upper_points.back().positions[0] = 0.;
+  first.base_segments.front().vx[2] = 0.;
+  first.base_segments.front().bounds = {};
+  ControllerTestPeer::advance_without_refresh(c, now + ms);
+  ASSERT_EQ(send(first), Base::RESULT_STAGED);
+  now += ms;
+  tick();
+  ASSERT_EQ(s.timeline_revision, 1U);
+  auto second = message(2);
+  second.replace_from = rclcpp::Time(first.replace_from) + rclcpp::Duration::from_seconds(.05);
+  ControllerTestPeer::advance_without_refresh(c, now + ms);
+  ASSERT_EQ(send(second), Base::RESULT_STAGED);
+  now += ms;
+  tick();
+  EXPECT_EQ(s.timeline_revision, 2U);
+  // Revision 2 retains the first prefix until the second splice becomes active.
+  EXPECT_EQ(s.upper_staged_sequence, 1U);
+  EXPECT_EQ(s.base_staged_sequence, 1U);
+  tick(100);
+  EXPECT_EQ(s.upper_active_sequence, 1U);
+  EXPECT_EQ(s.base_active_sequence, 1U);
+  EXPECT_EQ(s.upper_staged_sequence, 2U);
+  EXPECT_EQ(s.base_staged_sequence, 2U);
+  tick(50);
+  EXPECT_EQ(s.upper_active_sequence, 2U);
+  EXPECT_EQ(s.base_active_sequence, 2U);
+}
+
+TEST_F(WholeBodyRollingControllerTest, IndependentBaseUsesTheObservedTickDuringAdmission)
+{
+  activate();
+  auto command = message();
+  ControllerTestPeer::advance_without_refresh(c, now + ms);
+  ASSERT_EQ(ControllerTestPeer::independent(c, command, now, false), Base::RESULT_STAGED);
+  now += ms;
+  tick();
+  EXPECT_EQ(s.base_staged_sequence, 1U);
+  EXPECT_EQ(s.upper_staged_sequence, 0U);
 }
 
 TEST_F(WholeBodyRollingControllerTest, StopFencesPendingEditAndDoesNotRestart)

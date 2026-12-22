@@ -92,9 +92,10 @@ public:
   ChassisTrajectoryAdmission(
     ChassisTrajectoryExecutor & executor, const ChassisAdmissionConfig & config) noexcept;
   // All methods are called by the single serialized non-RT owner.
+  // The caller owns the immutable observation captured before sampling both clocks.
   AdmissionResult replace(
     const ChassisTrajectoryRequest & request, const ChassisAdmissionContext & context,
-    bool publish = true) noexcept;
+    const ChassisTrajectoryStateView & state, bool publish = true) noexcept;
   const ChassisTrajectoryImage & proposed_image() const noexcept { return proposed_; }
   void cancel_proposed() noexcept { awaiting_install_ = false; }
   AdmissionResult stop(
@@ -106,12 +107,16 @@ public:
 
 private:
   friend class ChassisAdmissionTestPeer;
-  AdmissionResult commit(const ChassisTrajectoryRequest & request, bool publish = true) noexcept;
+  AdmissionResult commit(
+    const ChassisTrajectoryRequest & request, const ChassisTrajectoryProgress & expected,
+    bool publish) noexcept;
   AdmissionResult consume(
     const ChassisSession & session, std::uint64_t epoch, std::uint64_t sequence,
     std::uint64_t command_epoch = 0, bool combined = false) noexcept;
-  bool refresh() noexcept;
-  AdmissionResult continuity(const ChassisTrajectoryRequest & request) const noexcept;
+  bool reconcile_install(const ChassisTrajectoryStateView & state) noexcept;
+  AdmissionResult continuity(
+    const ChassisTrajectoryRequest & request,
+    const ChassisTrajectoryStateView & state) const noexcept;
   AdmissionResult check_bounds(const ChassisTrajectoryRequest & request) const noexcept;
 
   ChassisTrajectoryExecutor & executor_;
@@ -122,10 +127,9 @@ private:
   };
   std::array<SequenceCursor, 2> cursors_{};
   std::uint64_t limits_version_{0U}, epoch_{0U}, high_water_{0U}, generation_{0U};
-  ChassisTrajectoryStateView state_{};
   std::int64_t anchor_ros_ns_{0}, anchor_steady_ns_{0};
   std::int64_t candidate_anchor_ros_ns_{0}, candidate_anchor_steady_ns_{0};
-  bool has_anchor_{false}, have_state_{false}, valid_config_{false};
+  bool has_anchor_{false}, valid_config_{false};
   coordinated::Timeline saved_{};
   ChassisTrajectoryImage proposed_{};
   bool awaiting_install_{};

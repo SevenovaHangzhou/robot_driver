@@ -64,7 +64,17 @@ private:
   Configuration configuration_{};
   ChassisSession session_seed_{};
   std::uint64_t activation_{0U}, state_sequence_{0U};
-  std::atomic<bool> active_{false}, clock_valid_{false}, measured_stopped_{false};
+  std::atomic<bool> active_{false}, clock_valid_{false};
+  // Standalone equivalent of the controller's combined observation. Both fields
+  // come from the same step, even if another tick runs during admission.
+  struct Observation
+  {
+    ChassisTrajectoryStateView chassis{};
+    bool measured_stopped{};
+  };
+  infra_triple_buffer::TripleBuffer<Observation> observations_{};
+  Observation observed_{};
+  bool measured_stopped_{};  // RT step and publisher only
 
 public:
   struct Decision

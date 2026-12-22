@@ -498,11 +498,13 @@ void Controller::accept(
         ? -1
         : static_cast<std::int64_t>(m.replace_from.sec) * 1'000'000'000LL + m.replace_from.nanosec;
     Transport::decode_segments(m.base_segments, m.base_track_end_s, request);
+    // refresh() pinned both engines before the shared clock sample. Only the
+    // progress fences may consult subsequent RT ticks during this transaction.
     const auto result = base_admission_->replace(
       request,
       {ros, static_cast<std::int64_t>(now), timing_.synchronized, state.base_measured_stopped,
        m.epoch, whole},
-      false);
+      observed_.chassis, false);
     const Transport::Decision decision{session_,      request.epoch,
                                        m.sequence,    receipt.consumed,
                                        request.epoch, base_admission_->publication_generation(),
