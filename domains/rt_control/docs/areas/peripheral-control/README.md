@@ -15,6 +15,7 @@
 | 历史来源坐标 | 事实 | 原始记录 | 原验证状态 |
 | --- | --- | --- | --- |
 | peripheral-control-20261220-01 | 电池 Key 改为保持型电平，DO=1 停止放电 | [电平 Key 裁决](records/2026-12-20-battery-key-level-control.md) | UNVERIFIED（离线改造待验证） |
+| peripheral-control-20261222-01 | 双泵 AO 每 500 ms 读取，手动单次写入后延迟校验，重连不重放 | [双泵寄存器回读](records/2026-12-22-vacuum-ao-feedback.md) | UNVERIFIED（模拟模块验证，实机待验） |
 | peripheral-control-20261219-01 | 研华双泵模拟量调速接入 AO00/AO01 | [双泵模拟量调速](records/2026-12-19-vacuum-speed-output.md) | UNVERIFIED（离线验证；实机实验待用户） |
 | peripheral-control-20261110-01#F1-F3 | PLC可选直连网卡绑定由infra_modbus实现；空值沿用路由，绑定失败不回退；台架只读138条状态有效。 | [PLC直连绑定](records/2026-11-10-plc-interface-binding.md) | PARTIAL（T0回归；现场候选T2；真实拔线恢复未验） |
 | canopen-chassis/F5 | LPMS-NAV3 已迁入当前 main 源码基线并纳入构建；默认静态启动、私有 topic、只接收 CAN；不启用三代机共线或正式导航融合 | [LPMS-NAV3 源码接入](../../areas-archive/canopen-chassis/records/2026-09-17-lpms-nav3-main-source-integration.md)#F1-F4 | PARTIAL（T1 无接口/解码测试；连接路径、跨进程 DDS 与实机待验） |
