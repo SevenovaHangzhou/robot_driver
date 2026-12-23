@@ -1,8 +1,9 @@
 # Advantech PLC IO: digital module 192.168.1.12 (coil addresses 8/9 pumps, 5 left valve, 4 right
 # valve: swapped after the user found them reversed on site 2026-12-08, ELECTRI-267),
 # analog module 192.168.1.13 (AI0 left, AI1 right pressure).
-# Battery Key DO outputs are level-controlled. DO=1 stops discharge and DO=0 permits discharge.
-# The latch file records the target stop-discharge state. Only one pack may be latched at a time.
+# Battery Key outputs are changed only by the guarded power_off and replaced services.
+# DO=1 stops discharge and DO=0 permits discharge. The latch file records the requested state.
+# Only one pack may be latched at a time. Polling does not rewrite these outputs.
 plc_io_modbus:
   ros__parameters:
     digital:

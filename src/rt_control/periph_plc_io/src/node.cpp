@@ -495,22 +495,6 @@ private:
       throw std::runtime_error("coil write echo mismatch");
     }
   }
-  void sync_battery_keys()
-  {
-    for (size_t side = 0; side < kBatterySides.size(); ++side) {
-      const bool expected_stop_discharge = battery_latched_[side];
-      const bool actual =
-        read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side]));
-      if (actual != expected_stop_discharge) {
-        write_battery_key(side, expected_stop_discharge);
-        if (
-          read_single_bit(kReadCoils, static_cast<uint16_t>(battery_key_address_[side])) !=
-          expected_stop_discharge) {
-          throw std::runtime_error("battery Key level readback mismatch");
-        }
-      }
-    }
-  }
   void on_battery_power_off(size_t side, std_srvs::srv::Trigger::Response & response)
   {
     const size_t other = 1U - side;
@@ -600,9 +584,6 @@ private:
       return;
     }
     try {
-      if (battery_keys_enabled_) {
-        sync_battery_keys();
-      }
       if (infrared_configured_) {
         read_and_publish_laser();
       } else {

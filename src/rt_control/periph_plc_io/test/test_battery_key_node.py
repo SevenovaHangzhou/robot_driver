@@ -123,19 +123,12 @@ def keys(request, tmp_path_factory):
         node.wait(timeout=10)
 
 
-def test_start_synchronizes_levels_to_persisted_latch(keys):
-    case, fake, _, spin, states, _ = keys
+def test_start_does_not_synchronize_levels_to_persisted_latch(keys):
+    case, fake, _, spin, _, _ = keys
     spin(0.3)
-    expected_left = case == "persisted_left"
-    assert fake.coils[LEFT_KEY] is expected_left
-    assert fake.coils[RIGHT_KEY] is False
-    if case == "persisted_left":
-        assert [(a, on) for _, a, on in fake.writes] == [(LEFT_KEY, True)]
-    elif case == "stuck_right":
-        assert [(a, on) for _, a, on in fake.writes] == [(RIGHT_KEY, False)]
-    else:
-        assert fake.writes == []
-    assert states[-1] == {"left_powered_off": expected_left, "right_powered_off": False}
+    assert fake.coils[LEFT_KEY] is False
+    assert fake.coils[RIGHT_KEY] is (case == "stuck_right")
+    assert fake.writes == []
 
 
 def test_power_off_holds_level_then_latches_until_replaced(keys):
@@ -146,7 +139,6 @@ def test_power_off_holds_level_then_latches_until_replaced(keys):
             refused = call(side, "power_off")
             assert not refused.success and "left battery" in refused.message
         assert call("left", "replaced").success
-    before = len(fake.writes)
 
     reply = call("left", "power_off")
     assert reply.success, reply.message
@@ -156,6 +148,8 @@ def test_power_off_holds_level_then_latches_until_replaced(keys):
     assert states[-1]["left_powered_off"] is True
 
     writes = len(fake.writes)
+    spin(0.2)
+    assert len(fake.writes) == writes
     again = call("left", "power_off")  # a second level request must not change the state
     assert not again.success and "already powered off" in again.message
     right = call("right", "power_off")
