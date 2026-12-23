@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import math
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -29,13 +30,38 @@ class TfContractTest(unittest.TestCase):
         self.assertEqual(base_joint.find("origin").attrib["xyz"], "0.07478297093 0 0.37")
         self.assertEqual(base_joint.find("origin").attrib["rpy"], "0 0 0")
 
+    def test_rear_camera_is_fixed_to_base_link(self):
+        robot = ET.parse(MOBILE_URDF).getroot()
+        self.assertIsNotNone(robot.find("link[@name='rear_camera']"))
+        (joint,) = robot.findall("joint/child[@link='rear_camera']/..")
+        self.assertEqual(joint.get("name"), "rear_camera_fixed")
+        self.assertEqual(joint.get("type"), "fixed")
+        self.assertEqual(joint.find("parent").get("link"), "base_link")
+        origin = joint.find("origin")
+        self.assertEqual(list(map(float, origin.get("xyz").split())), [-0.20136, -0.06, 0.702888])
+        roll, pitch, yaw = map(float, origin.get("rpy").split())
+        self.assertAlmostEqual(roll, 0.0, places=12)
+        self.assertAlmostEqual(pitch, math.radians(16), places=9)
+        self.assertAlmostEqual(yaw, math.pi, places=12)
+
     def test_ten_cup_tcp_depth_and_orientation(self):
         robot = ET.parse(MOBILE_URDF).getroot()
         for side in ("left", "right"):
+            mount = robot.find(f"joint[@name='{side}_ft_sensor_fixed']")
             joint = robot.find(f"joint[@name='{side}_tool0_fixed']")
-            self.assertEqual(joint.find("parent").get("link"), f"{side}_link7")
+            self.assertEqual(mount.get("type"), "fixed")
+            self.assertEqual(mount.find("parent").get("link"), f"{side}_link7")
+            self.assertEqual(mount.find("child").get("link"), f"{side}_ft_sensor_link")
+            self.assertEqual(mount.find("origin").get("rpy"), "0 0 0")
+            self.assertEqual(joint.get("type"), "fixed")
+            self.assertEqual(joint.find("parent").get("link"), f"{side}_ft_sensor_link")
             self.assertEqual(joint.find("child").get("link"), f"{side}_tool0")
-            self.assertEqual(joint.find("origin").get("xyz"), "0 0 0.2087")
+            x, y, z = map(float, mount.find("origin").get("xyz").split())
+            self.assertEqual((x, y), (0.0, 0.0))
+            self.assertAlmostEqual(z, 0.0915, places=12)
+            tcp = list(map(float, joint.find("origin").get("xyz").split()))
+            self.assertEqual(tcp, [0.0, 0.0, 0.1172])
+            self.assertAlmostEqual(z + tcp[2], 0.2087, places=12)
             self.assertEqual(joint.find("origin").get("rpy"), "0 0 -1.5707963267948966")
 
     def test_v3_control_joint_names_are_present_in_the_model_sources(self):

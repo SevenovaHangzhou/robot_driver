@@ -2,8 +2,8 @@ schema_version: 1
 package: robot_description
 repository: https://github.com/SevenovaHangzhou/robot_description.git
 source_branch: main
-source_revision: 103c5c094aa114497894bab5bc715d470fe5e11c
-source_tree: 3078e564ad2ce0bbf4e2f7a256aef9ad27df63d3
+source_revision: 111d7fce2c1073ef1834796ada69bb7dd63647f2
+source_tree: 4c38565dd55ea4aaea518cc92ca9e54fe8012bbe
 imported_path: src/description/robot_description
 model_family: alfa_v3
 default_end_effector: mobile_proxy

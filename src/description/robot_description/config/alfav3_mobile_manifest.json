@@ -49,7 +49,7 @@
         "j6_axis_distance_m": 0.2087
       }
     },
-    "tool_link_geometry_inertia_and_ft_sensors": "robot_v3.5.2 dual-circuit ten-cup visual and collision meshes; tool inertia included in link7 per robot_v3.5.3; FT sensor transforms retained",
+    "tool_link_geometry_inertia_and_ft_sensors": "robot_v3.5.2 dual-circuit ten-cup visual and collision meshes; tool inertia included in link7 per robot_v3.5.3; link7 -> FT sensor -> tool and TCP (#43)",
     "radars": {
       "lidar_main": {
         "reference_frame": "base_footprint",
@@ -232,9 +232,24 @@
         "right_tool_link": "right_link7"
       }
     },
-    "external_shells": "15 v6 visual covers; both link7 visuals and collision restored from the current production model"
+    "external_shells": "15 v6 visual covers; both link7 visuals and collision restored from the current production model",
+    "rear_camera": {
+      "parent": "base_link",
+      "xyz_m": [
+        -0.20136,
+        -0.06,
+        0.702888
+      ],
+      "quaternion_xyzw": [
+        -0.139173101,
+        0.0,
+        0.990268069,
+        0.0
+      ],
+      "physical_mesh": null
+    }
   },
-  "link_count": 49,
+  "link_count": 50,
   "movable_joint_count": 26,
   "sphere_count": 239,
   "fixed_box_count": 4,
@@ -3126,7 +3141,13 @@
   },
   "joint_reparents": {
     "steer3_joint": "suspension_link",
-    "steer4_joint": "suspension_link"
+    "steer4_joint": "suspension_link",
+    "left_ft_sensor_fixed": "left_link7",
+    "left_tool_fixed": "left_ft_sensor_link",
+    "left_tool0_fixed": "left_ft_sensor_link",
+    "right_ft_sensor_fixed": "right_link7",
+    "right_tool_fixed": "right_ft_sensor_link",
+    "right_tool0_fixed": "right_ft_sensor_link"
   },
   "arm_module_limits": {
     "source": "config/alfav3_arm_module_specs.json",
@@ -3879,20 +3900,30 @@
       "package": "v6_20261208",
       "path": "meshes/shells/left_link6.stl",
       "sha256": "9b206009969d667fe9abb112c3c82e6794a0b227f64d1d77c1dc5832173fd1a5"
+    },
+    "mesh/tools/dual_10cup/left_ft_sensor_link.stl": {
+      "commit": "8be3b8d5254af0ec64a82a453c11bb722ac9d491",
+      "path": "mesh/tools/dual_10cup/left_ft_sensor_link.stl",
+      "sha256": "3ee3a474e11c3503c315eed1bbe7bdede221897e702cacf1d61498c706bb61cd"
+    },
+    "mesh/tools/dual_10cup/right_ft_sensor_link.stl": {
+      "commit": "8be3b8d5254af0ec64a82a453c11bb722ac9d491",
+      "path": "mesh/tools/dual_10cup/right_ft_sensor_link.stl",
+      "sha256": "164b5cd70f13ea0dec6d933d09aee0d5d37f1ce0ab120dc896cd9aa2ba1d8524"
     }
   },
   "artifacts": {
     "canonical_urdf": {
       "path": "urdf/robot_alfav3_mobile.urdf",
-      "sha256": "b3f311aedc10b1308467e42dd319110a51ce94169273b159c623bf3518ab1a04"
+      "sha256": "d1929f85cd336537dbd5a8eea6b7693623508c88727c0fe66f14af56ed3dcac6"
     },
     "visual_urdf": {
       "path": "urdf/variants/robot_visual.urdf",
-      "sha256": "e8dda2b9a6951a454684b264c4a33b06c10d03fff24605bd5292129f53887e79"
+      "sha256": "a881fd67c374c09d125608f5ee2fa0cddd529117139fa36d5eb570fb3117785c"
     },
     "collision_urdf": {
       "path": "urdf/variants/robot_collision.urdf",
-      "sha256": "807a5823c6ce7be797878f1a95dc1b5ef13b9bc437c8e338f4b0434016473311"
+      "sha256": "4f94ed5150565d84f1bc628d4ec7d80434fe10f01152107c0b4f2528afb72279"
     },
     "curobo_config": {
       "path": "config/curobo/robot.yaml",

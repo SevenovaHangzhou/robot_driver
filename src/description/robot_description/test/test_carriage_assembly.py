@@ -80,7 +80,7 @@ def test_approved_v6_body_boxes():
 def test_original_frame_vocabulary_has_no_cad_auxiliary_frames():
     source=ET.parse(ROOT/'config/carriage_assembly/assembled_reference.urdf').getroot()
     robot=model()
-    assert {l.get('name') for l in robot.findall('link')} == {l.get('name') for l in source.findall('link')} - {'up_and_down','point_arm_carriage'} | {'chest_camera_left'}
+    assert {l.get('name') for l in robot.findall('link')} == {l.get('name') for l in source.findall('link')} - {'up_and_down','point_arm_carriage'} | {'chest_camera_left', 'rear_camera'}
     names={j.get('name') for j in robot.findall('joint')}
     assert not names & {'arm_carriage','arm_carriage_fixed','mount_to_arm_carriage','preview_mount_to_arm_carriage'}
     assert 'updown' in names
