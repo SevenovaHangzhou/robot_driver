@@ -33,7 +33,7 @@ def expected_joint_contract(name, original):
 def test_canonical_and_projection_trees():
     m=ET.parse(ENTRY).getroot()
     links=[l.get('name') for l in m.findall('link')]
-    assert len(links)==49  # +8 ultrasonic frames (2026-11-13), +suspension_link (2026-11-18)
+    assert len(links) == MANIFEST['link_count'] == 50
     assert sum(j.get('type')!='fixed' for j in m.findall('joint'))==26
     for key in ('canonical_urdf','visual_urdf','collision_urdf'):
         p=ROOT/VARIANTS[key]
@@ -71,20 +71,25 @@ def test_github_arm_joint_semantics_preserved():
     assert m.find("joint[@name='right_joint6']/axis").get('xyz')=='0 0 1'
 
 def test_complete_github_inventory_and_local_joint_contract():
-    # The approved sensor/chassis update adds only the chest camera to main's tree.
+    # The preview predates the base-mounted rear camera.
     m=ET.parse(ENTRY).getroot()
     source=ET.parse(ROOT/'preview/chassis_head_20261124/urdf/preview_corrected.urdf').getroot()
-    assert {l.get('name') for l in m.findall('link')}=={l.get('name') for l in source.findall('link')}
+    assert {l.get('name') for l in m.findall('link')} == {l.get('name') for l in source.findall('link')} | {'rear_camera'}
     for j in m.findall('joint'):
+        if j.get('name') == 'rear_camera_fixed':
+            continue  # New fixed edge checked independently of the preview below.
         original=source.find(f"joint[@name='{j.get('name')}']")
         assert j.get('type')==original.get('type')
-        assert j.find('parent').attrib==original.find('parent').attrib
         assert j.find('child').attrib==original.find('child').attrib
+        if j.get('name') in {s + suffix for s in ('left', 'right')
+                             for suffix in ('_ft_sensor_fixed', '_tool_fixed', '_tool0_fixed')}:
+            continue  # #43 changed the parent chain; mount, tool and TCP checked below.
+        assert j.find('parent').attrib==original.find('parent').attrib
         if j.get('name') in {f'wheel{i}_joint' for i in range(1, 5)}:
             for tag in ('limit', 'axis'):
                 assert structure(j.find(tag)) == structure(original.find(tag))
             continue
-        if j.get('name') in ('left_tool0_fixed', 'right_tool0_fixed', 'updown'):
+        if j.get('name') == 'updown':
             original.find('origin').set('xyz', j.find('origin').get('xyz'))  # calibrated translation checked below
         if j.get('name') in ('chest_camera_left_fixed', 'mid360_joint'):
             continue  # Parent, child and type above; calibrated pose tested at three lift heights below.
@@ -116,6 +121,27 @@ def test_mid360_to_left_eye_calibration():
         relative = np.linalg.inv(f['mid360_Link']) @ f['Leye_link']
         np.testing.assert_allclose(relative[:3, 3], [-.0441, .0488, .0311], atol=1e-8)
         np.testing.assert_allclose(relative[:3, :3], rotation(np.deg2rad([-.62739871, -20.97007603, 1.1230245])), atol=1e-8)
+
+
+def test_rear_camera_fixed_in_base_link():
+    from scipy.spatial.transform import Rotation
+    xyz = [-0.201360, -0.060000, 0.702888]
+    xyzw = [-0.139173101, 0., 0.990268069, 0.]
+    assert MANIFEST['composition']['rear_camera'] == dict(
+        parent='base_link', xyz_m=xyz, quaternion_xyzw=xyzw, physical_mesh=None)
+    for key in ('canonical_urdf', 'visual_urdf', 'collision_urdf'):
+        model = ET.parse(ROOT/VARIANTS[key]).getroot()
+        joint, = model.findall("joint[@name='rear_camera_fixed']")
+        assert joint.get('type') == 'fixed'
+        assert joint.find('parent').get('link') == 'base_link'
+        assert joint.find('child').get('link') == 'rear_camera'
+        assert len(model.find("link[@name='rear_camera']")) == 0
+        for pose in ({}, {'updown': -1., 'H1_joint': .3, 'H2_joint': -.2, 'suspension': .1}):
+            fk = frames(model, pose)
+            relative = np.linalg.solve(fk['base_link'], fk['rear_camera'])
+            np.testing.assert_allclose(relative[:3, 3], xyz, atol=1e-12, rtol=0)
+            np.testing.assert_allclose(relative[:3, :3], Rotation.from_quat(xyzw).as_matrix(),
+                                       atol=1e-12, rtol=0)
 
 
 def test_chest_camera_pose_from_j1_intersection():
@@ -242,14 +268,23 @@ def test_new_cup_meshes_and_mass_ownership():
 
 def test_ft_sensor_parent_and_mount():
     m=ET.parse(ENTRY).getroot()
-    for side,sign in [('left',-1),('right',1)]:
-        l=m.find(f"link[@name='{side}_ft_sensor_link']")
-        assert l is not None and len(l)==0
-        j=m.find(f"joint[@name='{side}_ft_sensor_fixed']")
-        assert j.find('parent').get('link')==side+'_tool_link'
-        t=transform(j.find('origin'))
-        assert np.allclose(t[:3,3],[0,sign*.0072,0])
-        assert np.allclose(t[:3,:3],rotation([sign*np.pi/2,0,0]))
+    fk = frames(m)
+    for side, sign in [('left', -1), ('right', 1)]:
+        sensor = side+'_ft_sensor_link'
+        for suffix, parent in [('_ft_sensor_fixed', side+'_link7'), ('_tool_fixed', sensor),
+                               ('_tool0_fixed', sensor)]:
+            joint = m.find(f"joint[@name='{side}{suffix}']")
+            assert joint.get('type') == 'fixed' and joint.find('parent').get('link') == parent
+        for kind in ('visual', 'collision'):
+            mesh = m.find(f"link[@name='{sensor}']/{kind}/geometry/mesh")
+            assert mesh.get('filename') == f'package://robot_description/mesh/tools/dual_10cup/{sensor}.stl'
+        mount = np.linalg.solve(fk[side+'_link7'], fk[sensor])
+        np.testing.assert_allclose(mount[:3, 3], [0, 0, .0915], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(mount[:3, :3], np.eye(3), atol=1e-12, rtol=0)
+        # The sensor relative to the tool is unchanged by the reparenting.
+        t = np.linalg.solve(fk[side+'_tool_link'], fk[sensor])
+        np.testing.assert_allclose(t[:3, 3], [0, sign*.0072, 0], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(t[:3, :3], rotation([sign*np.pi/2, 0, 0]), atol=1e-12, rtol=0)
 
 def test_head_travel_bounds():
     model = ET.parse(ENTRY)

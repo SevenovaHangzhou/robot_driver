@@ -339,22 +339,29 @@
     <limit lower="-2.9670597283903604" upper="2.9670597283903604" effort="36" velocity="3.1415926535897927" />
     <dynamics friction="0.0" damping="0.0" />
   </joint>
-  <joint name="left_tool_fixed" type="fixed">
-    <origin xyz="0 0 0.0986999999999811" rpy="1.5707963267949 0 0" />
+  <link name="left_ft_sensor_link">
+    <collision>
+      <geometry>
+        <mesh filename="package://robot_description/mesh/tools/dual_10cup/left_ft_sensor_link.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_ft_sensor_fixed" type="fixed">
+    <!-- F/T sensor is installed between link7 and the tool. -->
+    <origin xyz="0 0 0.0914999999999811" rpy="0 0 0" />
     <parent link="left_link7" />
+    <child link="left_ft_sensor_link" />
+  </joint>
+  <joint name="left_tool_fixed" type="fixed">
+    <origin xyz="0 0 0.0072" rpy="1.5707963267949 0 0" />
+    <parent link="left_ft_sensor_link" />
     <child link="left_tool_link" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="left_ft_sensor_link" />
-  <joint name="left_ft_sensor_fixed" type="fixed">
-    <origin xyz="0 -0.0072 0" rpy="-1.5707963267948966 0 0" />
-    <parent link="left_tool_link" />
-    <child link="left_ft_sensor_link" />
-  </joint>
   <link name="left_tool0" />
   <joint name="left_tool0_fixed" type="fixed">
-    <origin xyz="0 0 0.2087" rpy="0 0 -1.5707963267948966" />
-    <parent link="left_link7" />
+    <origin xyz="0 0 0.1172" rpy="0 0 -1.5707963267948966" />
+    <parent link="left_ft_sensor_link" />
     <child link="left_tool0" />
   </joint>
   <link name="right_link1">
@@ -512,22 +519,29 @@
     <limit lower="-2.9670597283903604" upper="2.9670597283903604" effort="36" velocity="3.1415926535897927" />
     <dynamics friction="0.0" damping="0.0" />
   </joint>
-  <joint name="right_tool_fixed" type="fixed">
-    <origin xyz="0 0 0.0986999999999769" rpy="-1.57079632679489 0 0" />
+  <link name="right_ft_sensor_link">
+    <collision>
+      <geometry>
+        <mesh filename="package://robot_description/mesh/tools/dual_10cup/right_ft_sensor_link.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_ft_sensor_fixed" type="fixed">
+    <!-- F/T sensor is installed between link7 and the tool. -->
+    <origin xyz="0 0 0.0914999999999769" rpy="0 0 0" />
     <parent link="right_link7" />
+    <child link="right_ft_sensor_link" />
+  </joint>
+  <joint name="right_tool_fixed" type="fixed">
+    <origin xyz="0 0 0.0072" rpy="-1.57079632679489 0 0" />
+    <parent link="right_ft_sensor_link" />
     <child link="right_tool_link" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="right_ft_sensor_link" />
-  <joint name="right_ft_sensor_fixed" type="fixed">
-    <origin xyz="0 0.0072 0" rpy="1.5707963267948966 0 0" />
-    <parent link="right_tool_link" />
-    <child link="right_ft_sensor_link" />
-  </joint>
   <link name="right_tool0" />
   <joint name="right_tool0_fixed" type="fixed">
-    <origin xyz="0 0 0.2087" rpy="0 0 -1.5707963267948966" />
-    <parent link="right_link7" />
+    <origin xyz="0 0 0.1172" rpy="0 0 -1.5707963267948966" />
+    <parent link="right_ft_sensor_link" />
     <child link="right_tool0" />
   </joint>
   <link name="H1_Link">
@@ -844,6 +858,12 @@
   <joint name="chest_camera_left_fixed" type="fixed">
     <parent link="arm_carriage" />
     <child link="chest_camera_left" />
-    <origin xyz="0.39207381347299997 -0.060004432534306922 0.52883506403691294" rpy="3.1415925178954276 -1.2217304761524252 1.2751099420400425e-07" />
+    <origin xyz="0.39207381347299997 -0.060004432534306783 0.52883506403691294" rpy="3.1415925178954276 -1.2217304761524252 1.2751099420400425e-07" />
+  </joint>
+  <link name="rear_camera" />
+  <joint name="rear_camera_fixed" type="fixed">
+    <parent link="base_link" />
+    <child link="rear_camera" />
+    <origin xyz="-0.201360 -0.060000 0.702888" rpy="0 0.2792526803262516 3.141592653589793" />
   </joint>
 </robot>

@@ -16,6 +16,7 @@
 
 | 历史来源坐标 | 事实 | 原始记录 | 原验证状态 |
 | --- | --- | --- | --- |
+| hw-config-20261223-01 | 后背相机 `rear_camera` 固定于 `base_link`，不随升降、云台或悬挂运动 | [后背相机静态 TF](records/2026-12-23-rear-camera-fixed.md) | T0 模型与离线静态 TF |
 | hw-config-20261219-01 | 研华整机默认开启左右真空压力采集，沿用 4–20 mA 标定 | [研华压力采集默认值](records/2026-12-19-advantech-pressure-enabled.md) | T0 组合验证 |
 | canopen-chassis/F4 | 四路外置编码器共用 108 齿回转齿圈与 27 齿小齿轮，编码器 4 圈对应舵轴 1 圈；该比例不属于转向电机传动 | [外置编码器齿比确认](../../areas-archive/canopen-chassis/records/2026-09-16-swerve-encoder-gearing-confirmation.md)#F1-F4 | PARTIAL（T1 公式/配置；方向、分辨率和实机待验） |
 | contract/08#F1 | 共享模型新增固定边 `base_link → lidar_main`，位姿为 `xyz=(0.382364228640, 0.133500000000, 0.121820508080)`、`rpy=(0, 0.523598775598, 0)` | [contract-20260902-01](../../areas-archive/contract/records/2026-09-02-lidar-main-tf.md)#F1 | 有效；消费者联合验证待完成 |
