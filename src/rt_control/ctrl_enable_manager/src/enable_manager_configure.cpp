@@ -231,9 +231,9 @@ controller_interface::CallbackReturn EnableManagerController::on_configure(
   reset_callback_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
   worker_callback_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
 
-  // R-IN-18/19/20: public services; each result carries its DREE error.
+  // RT-Control operator services (formerly R-IN-18/19/20); each result carries its DREE error.
   using ErrorCode = robot_system_interfaces::msg::ErrorCode;
-  using RtEnable = robot_rt_control_interfaces::srv::RtEnable;
+  using RtEnable = rt_control_interfaces::srv::RtEnable;
   const auto serve = [this](
                        const char * name, auto handler, std::uint32_t failure_code,
                        rclcpp::CallbackGroup::SharedPtr group) {

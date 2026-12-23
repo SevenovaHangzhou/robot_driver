@@ -44,7 +44,7 @@
 #include "robot_rt_control_interfaces/msg/joint_control_mode.hpp"
 #include "robot_rt_control_interfaces/msg/rolling_joint_control_state.hpp"
 #include "robot_rt_control_interfaces/srv/set_joint_control_mode.hpp"
-#include "robot_rt_control_interfaces/srv/rt_enable.hpp"
+#include "rt_control_interfaces/srv/rt_enable.hpp"
 #include "robot_system_interfaces/msg/error_code.hpp"
 #include "robot_system_interfaces/msg/error_info.hpp"
 
@@ -166,13 +166,13 @@ public:
   // Converts a result slot into the exact response the service would return.
   static void fillResponse(
     const Controller & c, const ResultSlot & slot,
-    robot_rt_control_interfaces::srv::RtEnable::Response & response)
+    rt_control_interfaces::srv::RtEnable::Response & response)
   {
     c.fillResponse(slot, response);
   }
 
   static void reportResult(
-    const Controller & c, robot_rt_control_interfaces::srv::RtEnable::Response & response,
+    const Controller & c, rt_control_interfaces::srv::RtEnable::Response & response,
     std::uint32_t failure_code)
   {
     c.reportResult("/rt/test", response, failure_code);
@@ -185,8 +185,8 @@ public:
   static std::int8_t slotFailedJoint(const ResultSlot & s) { return s.failed_joint.load(); }
   static std::uint16_t slotStatusWord(const ResultSlot & s) { return s.status_word.load(); }
 
-  using Req = std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Request>;
-  using Res = std::shared_ptr<robot_rt_control_interfaces::srv::RtEnable::Response>;
+  using Req = std::shared_ptr<rt_control_interfaces::srv::RtEnable::Request>;
+  using Res = std::shared_ptr<rt_control_interfaces::srv::RtEnable::Response>;
   static void handleEnable(Controller & c, Req q, Res s) { c.handleEnable(q, s); }
   static void handleDisable(Controller & c, Req q, Res s) { c.handleDisable(q, s); }
   static void handleResetFault(Controller & c, Req q, Res s) { c.handleResetFault(q, s); }
@@ -233,7 +233,7 @@ using DriveState = Access::DriveState;
 using SwitchResult = Access::SwitchResult;
 using ControlMode = Access::ControlMode;
 using ModeSwitchState = Access::ModeSwitchState;
-using RtEnable = robot_rt_control_interfaces::srv::RtEnable;
+using RtEnable = rt_control_interfaces::srv::RtEnable;
 using ModeService = robot_rt_control_interfaces::srv::SetJointControlMode;
 
 constexpr std::size_t kAxes = 14U;

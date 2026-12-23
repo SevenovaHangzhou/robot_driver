@@ -164,10 +164,10 @@ ros2 topic echo /joint_states --once
 
 ## 7. 使能、位置话题、清错和退出
 
-三个生命周期服务都是 robot_rt_control_interfaces/srv/RtEnable，空请求，返回ok、failed_batch、failed_joint、status_word、stage。
+三个生命周期服务都是 rt_control_interfaces/srv/RtEnable，空请求，返回ok、failed_batch、failed_joint、status_word、stage。
 
 ```bash
-ros2 service call /rt/enable robot_rt_control_interfaces/srv/RtEnable '{}'
+ros2 service call /rt/enable rt_control_interfaces/srv/RtEnable '{}'
 ```
 
 等待 `ok:true` 后，enable_manager 激活头部位置控制器。研华整机配置了使能回零：每次从失能切到使能，H1 保持，H2 在 −35°～+20°（含边界）内回到已标定的 0°。操作员使能前应确认头部运动空间畅通。回零期间硬件握手阶段为 7，实测位置误差 ≤0.01 rad 且角速度绝对值 ≤0.03 rad/s 后交接。其他台套按各自的 `enable_home` 配置执行。
@@ -191,10 +191,10 @@ ros2 topic echo /joint_states
 ros2 topic echo /diagnostics --once
 
 # 清错：不是话题；停止位置控制、请求失能，再清除并等待失能终态
-ros2 service call /rt/reset_fault robot_rt_control_interfaces/srv/RtEnable '{}'
+ros2 service call /rt/reset_fault rt_control_interfaces/srv/RtEnable '{}'
 
 # 结束控制：先失能，再在启动终端Ctrl+C
-ros2 service call /rt/disable robot_rt_control_interfaces/srv/RtEnable '{}'
+ros2 service call /rt/disable rt_control_interfaces/srv/RtEnable '{}'
 ```
 
 到位后仍使能保持。查看反馈终端的Ctrl+C只停止查看。清错不会自动重新使能，故障根因未消除可能再报错；没有故障时清错直接返回 already_clear。诊断名称为 /robot/rt_control/enable_manager，发布在 /diagnostics；重点查看 `damiao_head_control.phase`（0 失能、2 使能、6 故障锁存）、`damiao_head_control.fault_latched`、`damiao_head_control.motion_allowed` 及两台的 `<joint>/feedback_age_ms`。

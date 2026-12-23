@@ -31,7 +31,7 @@ def reset_once(call, *, deadline_s=60.0, period_s=1.0, clock=time.monotonic, sle
 
 def main(argv=None):
     import rclpy
-    from robot_rt_control_interfaces.srv import RtEnable
+    from rt_control_interfaces.srv import RtEnable
 
     rclpy.init()
     node = rclpy.create_node("rt_startup_fault_reset")

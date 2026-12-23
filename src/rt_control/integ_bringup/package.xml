@@ -32,6 +32,7 @@
   <exec_depend>ctrl_swerve</exec_depend>
   <exec_depend>ctrl_wheel_observation_broadcaster</exec_depend>
   <exec_depend>robot_rt_control_interfaces</exec_depend>
+  <exec_depend>rt_control_interfaces</exec_depend>
   <exec_depend>controller_manager_msgs</exec_depend>
   <exec_depend>hardware_interface</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>

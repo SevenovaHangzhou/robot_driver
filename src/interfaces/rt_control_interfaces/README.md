@@ -3,6 +3,13 @@
 This package is owned and consumed only by RT-Control. Other domains use the public
 `robot_interfaces` packages instead.
 
+## 操作台使能与复位
+
+`enable_manager` 的 `/rt/enable`、`/rt/disable`、`/rt/reset_fault` 保留服务名，类型为
+`rt_control_interfaces/srv/RtEnable`。请求为空，响应保留 `ok`、失败批次、关节、状态字、阶段和错误信息。
+操作台及启动复位客户端必须与服务端同窗升级；旧 `robot_rt_control_interfaces/srv/RtEnable`
+无法匹配新服务。升级或回退均需对齐公共接口 SHA 并重建，不能同时声明两个同名类型。
+
 ## 控制器和硬件明细
 
 `ControlInventory` 是 `/rt/control_inventory` 同机只读快照。`integ_diagnostics` 每秒发起一轮查询，
