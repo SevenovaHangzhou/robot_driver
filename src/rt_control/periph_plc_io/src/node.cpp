@@ -171,8 +171,7 @@ public:
       read_integer_parameter("analog_speed.outputs.right_pump_speed.register", -1, 65535),
       get_parameter("analog_speed.outputs.pump_speed.max_voltage").as_double(),
       static_cast<uint16_t>(
-        read_integer_parameter("analog_speed.outputs.pump_speed.max_raw", 1, 65535)),
-      [this]() { publish_plc_state(); });
+        read_integer_parameter("analog_speed.outputs.pump_speed.max_raw", 1, 65535)));
     if (battery_keys_enabled_) {
       setup_battery_keys();
     }
@@ -875,18 +874,13 @@ private:
     message.right_pressure_raw = right_pressure_.raw;
     message.right_pressure_valid = right_pressure_.valid;
     message.right_pressure_kpa = right_pressure_.pressure_kpa;
-    message.left_pump_speed_valid =
-      speed_outputs_ && speed_outputs_->left() && speed_outputs_->left()->valid;
-    message.left_pump_speed_voltage =
-      speed_outputs_ && speed_outputs_->left() ? speed_outputs_->left()->voltage : 0.0F;
-    message.left_pump_speed_raw =
-      speed_outputs_ && speed_outputs_->left() ? speed_outputs_->left()->raw : 0U;
-    message.right_pump_speed_valid =
-      speed_outputs_ && speed_outputs_->right() && speed_outputs_->right()->valid;
-    message.right_pump_speed_voltage =
-      speed_outputs_ && speed_outputs_->right() ? speed_outputs_->right()->voltage : 0.0F;
-    message.right_pump_speed_raw =
-      speed_outputs_ && speed_outputs_->right() ? speed_outputs_->right()->raw : 0U;
+    const auto speeds = speed_outputs_->snapshot();
+    message.left_pump_speed_valid = speeds[0].valid;
+    message.left_pump_speed_voltage = speeds[0].voltage;
+    message.left_pump_speed_raw = speeds[0].raw;
+    message.right_pump_speed_valid = speeds[1].valid;
+    message.right_pump_speed_voltage = speeds[1].voltage;
+    message.right_pump_speed_raw = speeds[1].raw;
     message.io_alarm = 0;
     plc_record_.update(
       message, digital_error_, analog_error_, left_pressure_.error, right_pressure_.error,
@@ -947,7 +941,11 @@ int main(int argc, char ** argv)
   rclcpp::init(argc, argv);
   int exit_code = 0;
   try {
-    rclcpp::spin(std::make_shared<periph_plc_io::IoModuleNode>());
+    // AO transactions must not block the original, mutually exclusive PLC callbacks.
+    rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), 2);
+    auto node = std::make_shared<periph_plc_io::IoModuleNode>();
+    executor.add_node(node);
+    executor.spin();
   } catch (const std::exception & error) {
     RCLCPP_ERROR(rclcpp::get_logger("plc_io_modbus"), "%s", error.what());
     exit_code = 1;

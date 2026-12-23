@@ -36,6 +36,12 @@ class FakePlc:
         self.samples = []
         self.registers = {LEFT_AI: 1000, RIGHT_AI: 1000}  # 0 kPa
         self.outputs = {0: 0, 1: 0}
+        self.ao_reads = []
+        self.ao_updates = {}
+        self.ao_delay = 0.0
+        self.ao_stuck = False
+        self.disconnect_after_write = False
+        self.ao_read_delay = 0.0
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(4)
@@ -78,14 +84,27 @@ class FakePlc:
                 elif function == 4:
                     body = bytes([4, 2]) + struct.pack(">H", self.registers[address])
                 elif function == 3:
-                    body = bytes([3, 2]) + struct.pack(">H", self.outputs[address])
+                    self.ao_reads.append((time.monotonic(), address, value))
+                    if self.ao_read_delay:
+                        time.sleep(self.ao_read_delay)
+                    for channel, (due, raw) in list(self.ao_updates.items()):
+                        if time.monotonic() >= due:
+                            self.outputs[channel] = raw
+                            del self.ao_updates[channel]
+                    body = bytes([3, 2 * value]) + b''.join(
+                        struct.pack('>H', self.outputs[address + i]) for i in range(value))
                 elif function == 6:
                     self.writes.append(pdu)
-                    self.outputs[address] = value
+                    if not self.ao_stuck:
+                        self.ao_updates[address] = (time.monotonic() + self.ao_delay, value)
                     body = pdu[:5]
                 else:
                     body = bytes([function | 0x80, 1])
                 connection.sendall(struct.pack(">HHHB", tid, 0, len(body) + 1, unit) + body)
+                if function == 6 and self.disconnect_after_write:
+                    self.ao_updates.clear()
+                    self.outputs[address] = 10000  # simulate the module's own fallback
+                    return
 
 
 # One node process for the module: a second DDS participant started right after the first exits
@@ -353,6 +372,90 @@ def test_pressure_is_gauge_pascal_and_invalid_samples_only_reach_the_sensor_stat
     assert by_topic["/rt/vacuum/left/pressure"].measurement_state == SensorStatus.MEASUREMENT_VALID
     outputs = {sensor.sensor_id: sensor for sensor in statuses[-1].sensors}["vacuum_outputs"]
     assert outputs.measurement_state == SensorStatus.MEASUREMENT_VALID
+
+
+def test_ao_idle_poll_and_recovery_never_write(plc):
+    fake, _, spin, _, _ = plc
+    before = list(fake.writes)
+    fake.registers.update({LEFT_AI: 1000, RIGHT_AI: 1000})  # prior fault injection
+    fake.outputs.update({0: 10000, 1: 2500})
+    fake.ao_reads.clear()
+    spin(1.7)
+    reads = list(fake.ao_reads)
+    assert len(reads) >= 3
+    assert all((address, count) == (0, 2) for _, address, count in reads)
+    assert (reads[-1][0] - reads[0][0]) / (len(reads) - 1) == pytest.approx(0.5, abs=0.1)
+    state = fake.samples[-1]
+    assert state.data_fresh
+    assert state.left_pump_speed_valid and state.left_pump_speed_voltage == 5.0
+    assert state.right_pump_speed_valid and state.right_pump_speed_voltage == 1.25
+    fake.exceptions.add(3)
+    try:
+        spin(0.75)
+        state = fake.samples[-1]
+        assert not state.left_pump_speed_valid and not state.right_pump_speed_valid
+        assert state.data_fresh
+    finally:
+        fake.exceptions.remove(3)
+    fake.outputs.update({0: 10001, 1: 6000})
+    spin(0.75)
+    state = fake.samples[-1]
+    assert not state.left_pump_speed_valid
+    assert state.right_pump_speed_valid and state.right_pump_speed_raw == 6000
+    assert fake.writes == before
+    fake.outputs.update({0: 0, 1: 0})
+
+
+def test_slow_ao_does_not_block_digital_feedback(plc):
+    fake, _, spin, _, _ = plc
+    fake.ao_read_delay = 0.4
+    try:
+        fake.ao_reads.clear()
+        limit = time.monotonic() + 1.5
+        while not fake.ao_reads and time.monotonic() < limit:
+            spin(0.02)
+        assert fake.ao_reads
+        count = len(fake.samples)
+        spin(0.25)
+        assert len(fake.samples) > count and fake.samples[-1].pump_output_valid
+    finally:
+        fake.ao_read_delay = 0.0
+    spin(0.5)
+
+
+def test_ao_delayed_readback_and_mismatch_do_not_replay(plc):
+    fake, _, spin, _, _ = plc
+    before = len(fake.writes)
+    fake.ao_delay = 0.25
+    try:
+        response = fake.set_speed('left', 1.5)
+        assert response.accepted and response.raw == 3000
+        fake.ao_stuck = True
+        response = fake.set_speed('left', 2.0)
+        assert not response.accepted and response.raw == 3000
+        assert 'readback mismatch' in response.error.message
+        assert not response.error.retryable
+        spin(0.7)
+        assert fake.samples[-1].left_pump_speed_raw == 3000
+        assert fake.writes[before:] == [struct.pack('>BHH', 6, 0, v) for v in (3000, 4000)]
+    finally:
+        fake.ao_delay = 0.0
+        fake.ao_stuck = False
+
+
+def test_ao_disconnect_after_echo_reads_fallback_without_rewriting(plc):
+    fake, _, spin, _, _ = plc
+    before = len(fake.writes)
+    fake.disconnect_after_write = True
+    try:
+        response = fake.set_speed('left', 1.0)
+        assert not response.accepted and not response.error.retryable
+    finally:
+        fake.disconnect_after_write = False
+    spin(1.1)
+    assert fake.samples[-1].left_pump_speed_valid
+    assert fake.samples[-1].left_pump_speed_voltage == 5.0
+    assert fake.writes[before:] == [struct.pack('>BHH', 6, 0, 2000)]
 
 
 def test_pump_speed_writes_configured_analog_channels(plc):
