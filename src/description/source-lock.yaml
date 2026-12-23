@@ -1,8 +1,8 @@
 schema_version: 1
 package: robot_description
 repository: https://github.com/SevenovaHangzhou/robot_description.git
-source_branch: feature/rear-camera-fixed
-source_revision: 14797b3d69c91dcd81ef4c02c4d2109d61ee4c21
+source_branch: main
+source_revision: 111d7fce2c1073ef1834796ada69bb7dd63647f2
 source_tree: 4c38565dd55ea4aaea518cc92ca9e54fe8012bbe
 imported_path: src/description/robot_description
 model_family: alfa_v3
