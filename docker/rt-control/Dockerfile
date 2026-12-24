@@ -90,7 +90,9 @@ ENV LD_LIBRARY_PATH="/usr/local/etherlab/lib"
 WORKDIR /opt/rt_control_ws
 COPY . src/robot
 
-RUN python3 -m pip install --no-cache-dir -r src/robot/requirements-runtime.txt \
+RUN python3 -m pip install --no-cache-dir \
+      -r src/robot/requirements-runtime.txt \
+      -r src/robot/src/rt_control/integ_operator_web/requirements-target.txt \
     && mkdir -p /opt/operator-web-runtime/src \
     && vcs import /opt/operator-web-runtime/src < src/robot/runtime.repos \
     && python3 src/robot/tools/build_yomk.py \
