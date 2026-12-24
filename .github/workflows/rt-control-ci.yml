@@ -155,6 +155,7 @@ jobs:
             liburdfdom-tools \
             libtool \
             pkg-config \
+            python3-colcon-common-extensions \
             python3-pip \
             python3-rosdep \
             python3-scipy \
