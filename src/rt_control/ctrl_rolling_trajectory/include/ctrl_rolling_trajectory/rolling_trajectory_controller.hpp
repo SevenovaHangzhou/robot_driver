@@ -47,6 +47,10 @@ public:
   controller_interface::return_type update(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
+  // Future force control (ELECTRI-250) writes the position correction here. The only command
+  // write point adds it to the reference; a stop freezes it.
+  void setJointCorrection(const std::array<double, kAxisCount> & correction) noexcept;
+
 private:
   friend class RollingControllerRtTestPeer;
 
@@ -180,6 +184,8 @@ private:
   const TrajectoryImage * rt_active_trajectory_{nullptr};
   MonotonicTrajectoryCursor rt_sampling_cursor_{};
   JointPoint rt_desired_{};
+  std::array<double, kAxisCount> rt_correction_{};
+  std::atomic_bool rt_correction_frozen_{false};
   StopTrajectory rt_stop_trajectory_{};
 };
 
