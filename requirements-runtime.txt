@@ -1,3 +1,0 @@
-# YomkServerPy 2.6.5 build/runtime; framework source is pinned in runtime.repos.
-Cython==3.3.2
-readerwriterlock==1.0.10

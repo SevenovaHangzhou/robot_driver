@@ -144,12 +144,6 @@ def main(argv=None) -> int:
             port=args.port,
             static_dir=str(share / "web"),
         )
-        from yomk.server import server as yomk_server
-
-        if yomk_server().version() != "2.6.5":
-            raise ValueError(
-                "YomkServerPy 2.6.5 is required; build the pinned runtime.repos source"
-            )
         prepared_meshes = None
         if args.view_mesh_cache is not None:
             from .arm.model import resolve_mesh

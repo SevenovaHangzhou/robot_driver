@@ -91,17 +91,7 @@ WORKDIR /opt/rt_control_ws
 COPY . src/robot
 
 RUN python3 -m pip install --no-cache-dir \
-      -r src/robot/requirements-runtime.txt \
-      -r src/robot/src/rt_control/integ_operator_web/requirements-target.txt \
-    && mkdir -p /opt/operator-web-runtime/src \
-    && vcs import /opt/operator-web-runtime/src < src/robot/runtime.repos \
-    && python3 src/robot/tools/build_yomk.py \
-      --source /opt/operator-web-runtime/src/yomk_server_py \
-      --build /opt/operator-web-runtime/build \
-      --prefix /opt/operator-yomk
-
-ENV CMAKE_PREFIX_PATH="/opt/operator-yomk:${CMAKE_PREFIX_PATH}" \
-    PYTHONPATH="/opt/operator-yomk/lib/python3.10/site-packages:${PYTHONPATH}"
+      -r src/robot/src/rt_control/integ_operator_web/requirements-target.txt
 
 RUN git config --global http.version HTTP/1.1 \
     && vcs import --shallow --retry 5 --workers 1 /opt/rt_control_ws < src/robot/deps.repos \

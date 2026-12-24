@@ -2,7 +2,7 @@
 
 **范围**：启动组合、接口适配与诊断。本区对应一个同名职责agent。
 
-**Owner路径**：integ_composer；integ_bringup；integ_diagnostics；integ_operator_web；src/interfaces/**。操作台源码与构建已于 2026-12-24 迁回本仓库，仍属 integration 区；Yomk 仅作为操作台进程内 Web 运行时保留。
+**Owner路径**：integ_composer；integ_bringup；integ_diagnostics；integ_operator_web；src/interfaces/**。操作台源码与构建已于 2026-12-24 迁回本仓库，仍属 integration 区；Web 请求通过操作台进程内 endpoint 适配。
 
 **不属于本区**：机型事实（hwcfg_machines）归hw-config；控制器实现归control。
 

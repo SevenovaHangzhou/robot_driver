@@ -1,1 +1,1 @@
-"""Application-owned Yomk service runtime; no ROS or hardware imports."""
+"""Application-owned endpoint adapters; no ROS or hardware imports."""

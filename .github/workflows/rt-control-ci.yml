@@ -217,21 +217,9 @@ jobs:
             make install
           )
           ldconfig
-      - name: Build pinned Yomk operator runtime
+      - name: Install operator target runtime dependencies
         shell: bash
-        run: |
-          python3 -m pip install --no-cache-dir \
-            -r requirements-runtime.txt \
-            -r src/rt_control/integ_operator_web/requirements-target.txt
-          runtime_root=/tmp/operator-web-runtime
-          mkdir -p "$runtime_root/src"
-          vcs import "$runtime_root/src" < runtime.repos
-          python3 tools/build_yomk.py \
-            --source "$runtime_root/src/yomk_server_py" \
-            --build "$runtime_root/build" \
-            --prefix /tmp/operator-yomk
-          echo "CMAKE_PREFIX_PATH=/tmp/operator-yomk${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}" >> "$GITHUB_ENV"
-          echo "PYTHONPATH=/tmp/operator-yomk/lib/python3.10/site-packages${PYTHONPATH:+:${PYTHONPATH}}" >> "$GITHUB_ENV"
+        run: python3 -m pip install --no-cache-dir -r src/rt_control/integ_operator_web/requirements-target.txt
       - name: Install package dependencies
         shell: bash
         env:

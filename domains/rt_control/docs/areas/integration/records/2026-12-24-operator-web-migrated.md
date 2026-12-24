@@ -21,7 +21,7 @@ related: [integration-20261116-01, peripheral-control-20261219-01]
 
 ## 迁回范围
 
-- 新增 `src/rt_control/integ_operator_web`，包位于 integration 层，保留 Yomk 作为该 Web 进程内部运行时；Yomk 不进入控制器、外设或实时循环的依赖方向。
+- 新增 `src/rt_control/integ_operator_web`，包位于 integration 层；操作台请求通过进程内直接 endpoint 适配，不再依赖 Yomk。
 - Web 与 RT-Control 使用同一仓库的 `deps.repos`、`src/interfaces/source-lock.yaml` 和 `src/description/source-lock.yaml`。操作台使用域内 `rt_control_interfaces/srv/RtEnable`。
 - 删除后的精简操作台不恢复笛卡尔 Action、Mink、Rolling 发送扩展、位姿库、序列执行或 18141 接收器。
 - 真空写操作仅允许显式 `--vacuum-ros`，不再读取 `~/.local/bin/vacuum` 或 `--vacuum-script`；旧主机文件不因本迁移删除。
@@ -29,12 +29,12 @@ related: [integration-20261116-01, peripheral-control-20261219-01]
 
 ## 构建与验证
 
-- YomkServerPy 2.6.5 由根 `runtime.repos` 固定 SHA，并由 `tools/build_yomk.py` 构建到显式前缀；CI 和 RT-Control Docker 构建在操作台包之前准备该前缀。
+- 操作台包使用现有 Python/ROS 运行时和 `requirements-target.txt` 的可选终点碰撞依赖；CI 和 RT-Control Docker 构建只准备操作台测试/目标检查依赖。
 - `tools/arch_check.py` 通过；操作台 ROS 包构建、CTest、Python 和 Node 离线测试通过；迁移未执行现场部署或实机验证。
 - 原独立仓库 PR #49 的精简提交在最新 Web main 上解决了 #47/#52 序列功能冲突，保持序列和位姿能力删除；PR 更新后的行为以 Web PR 和本仓库提交为准。
 
 ## 结论
 
 F1：操作台源码、构建入口和发布依赖重新归入 `robot_driver`；源码不再在 `robot_operator_web` 独立维护。原 `integration-20261116-02` 保留为历史拆仓证据，不再作为当前架构事实。
-F2：Yomk 删除不属于本迁移范围，后续单独结构 PR 处理。
+F2：Yomk 已在本次后续结构变更中删除；操作台保留进程内 endpoint 适配，Web 请求不再依赖独立服务框架。
 F3：本记录不授权合并以外的现场操作、部署、控制栈重启或设备写入。

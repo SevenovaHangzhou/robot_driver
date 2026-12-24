@@ -2,7 +2,7 @@
 
 RT-Control 操作网页：一个进程、一个端口、多个页面（设计稿 `domains/rt_control/docs/operator-web-and-diagnostics-design.md` §4）。页面：`/` 状态（只读，首页，ELECTRI-200），`/chassis` 底盘（原 `rt_control_operator_web`，ELECTRI-109/127），`/arm` 机械臂与头部（同一页面）。各控制区共用登录会话、审计日志与操作权规则：任一页面的控制权被另一个登录会话持有时，本会话不能取得其他页面的控制权。只给台架与调试使用。
 
-Yomk 服务边界、构建依赖和 `--view-mesh-cache` 显示缓存见 [Yomk 控制台](../docs/yomk-console.md)。
+Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../integration/README.md)。
 
 ## 状态页 `/`
 

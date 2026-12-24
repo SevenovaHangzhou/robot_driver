@@ -5,9 +5,6 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 ament_python_install_package(${PROJECT_NAME})
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-find_package(YomkServerPy 2.6.5 EXACT REQUIRED CONFIG)
-# Export the matching Python runtime when this ROS overlay is sourced.
-ament_environment_hooks(env/yomk_pythonpath.dsv.in)
 
 install(PROGRAMS scripts/integ_operator_web DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY web config DESTINATION share/${PROJECT_NAME})
