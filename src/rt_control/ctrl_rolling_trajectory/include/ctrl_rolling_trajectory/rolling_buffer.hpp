@@ -24,6 +24,7 @@ bool sampleTrajectoryImageMonotonic(
 
 struct BufferConfiguration
 {
+  // Maximum number of retained knots including the splice prefix; must be at least two.
   std::size_t capacity{0U};
   std::uint64_t max_horizon_ns{0U};
   std::array<double, kAxisCount> splice_position_tolerance{};

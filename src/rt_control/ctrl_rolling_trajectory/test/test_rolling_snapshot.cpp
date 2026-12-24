@@ -15,6 +15,7 @@ TrajectoryImage trajectory(std::uint64_t generation)
   TrajectoryImage result;
   result.generation = generation;
   result.point_count = 64U;
+  result.points.resize(result.point_count);
   for (std::size_t i = 0; i < result.point_count; ++i) {
     result.points[i].time_ns = i;
     result.points[i].positions.fill(static_cast<double>(generation));

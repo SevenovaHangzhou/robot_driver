@@ -3,7 +3,6 @@ project(ctrl_rolling_trajectory)
 # Uniform warnings for all owned targets, including ament test targets.
 add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 
-
 find_package(ament_cmake REQUIRED)
 find_package(controller_interface REQUIRED)
 find_package(control_msgs REQUIRED)
@@ -23,6 +22,7 @@ add_library(rolling_trajectory_core
   src/cubic_hermite.cpp
   src/limit_checker.cpp
   src/rolling_buffer.cpp
+  src/rolling_execution.cpp
   src/rolling_snapshot.cpp
   src/session_core.cpp
   src/stop_profile.cpp
@@ -132,6 +132,11 @@ if(BUILD_TESTING)
   )
   target_include_directories(test_rolling_snapshot PRIVATE include)
   target_link_libraries(test_rolling_snapshot rolling_trajectory_core)
+
+  ament_add_gtest(test_rolling_execution test/test_rolling_execution.cpp)
+  target_compile_features(test_rolling_execution PUBLIC cxx_std_17)
+  target_include_directories(test_rolling_execution PRIVATE include)
+  target_link_libraries(test_rolling_execution rolling_trajectory_core)
 
   ament_add_gtest(test_controller_lifecycle
     test/test_controller_lifecycle.cpp

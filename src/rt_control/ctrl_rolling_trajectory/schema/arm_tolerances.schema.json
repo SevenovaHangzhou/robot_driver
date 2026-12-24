@@ -108,7 +108,7 @@
         "buffer_capacity": {
           "type": "integer",
           "minimum": 2,
-          "maximum": 256
+          "description": "Maximum retained points, including the prefix preserved across a replacement."
         },
         "max_horizon_ms": {
           "type": "integer",

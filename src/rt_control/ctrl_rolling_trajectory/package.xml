@@ -2,7 +2,7 @@
 <package format="3">
   <name>ctrl_rolling_trajectory</name>
   <version>0.1.0</version>
-  <description>Fixed-capacity rolling joint trajectory control for rt-control.</description>
+  <description>Capacity-bounded rolling joint trajectory control for rt-control.</description>
   <maintainer email="kkozia188@gmail.com">kkozia</maintainer>
   <license>Apache-2.0</license>
 

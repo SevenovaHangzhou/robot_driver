@@ -19,8 +19,7 @@ void RollingTrajectoryController::queryHeldState(
     return;
   }
   const auto & view = readRtStateView();
-  const auto live_state =
-    static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire));
+  const auto live_state = sessionState();
   const bool empty_priming =
     live_state == SessionState::kPriming && buffer_.image().point_count == 0U;
   if (
@@ -29,7 +28,7 @@ void RollingTrajectoryController::queryHeldState(
     view.session_state != live_state ||
     elapsedExceeds(
       steadyNowNs(), view.published_at_ns, runtime_configuration_.maximum_controller_period_ns) ||
-    !desiredIsValid(view.desired) ||
+    !execution_.desiredIsValid(view.desired) ||
     (view.session_state != SessionState::kNone && view.session_state != SessionState::kHolding &&
      !(view.session_state == SessionState::kPriming && empty_priming)) ||
     !std::all_of(
@@ -51,61 +50,23 @@ void RollingTrajectoryController::queryHeldState(
 const RollingTrajectoryController::RtStateView &
 RollingTrajectoryController::readRtStateView() noexcept
 {
-  if (const auto * latest = rt_state_exchange_.acquire()) {
-    confirmed_rt_state_ = *latest;
-  }
-  return confirmed_rt_state_;
+  return execution_.readPublishedState();
 }
 
 bool RollingTrajectoryController::buildAdmissionContext(
   AdmissionContext & context, const char ** failure) noexcept
 {
-  context = AdmissionContext{};
-  if (failure != nullptr) {
-    *failure = "none";
-  }
-  if (
-    static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire)) ==
-      SessionState::kPriming &&
-    active_generation_.load(std::memory_order_acquire) == 0U) {
+  // Admission of the initial window may precede the execution-thread handoff. It is still
+  // anchored to the held command and must retain the old protocol's priming semantics.
+  if (session_epoch_.load(std::memory_order_acquire) != execution_.sessionEpoch()) {
+    context = AdmissionContext{};
     context.priming = true;
+    if (failure != nullptr) {
+      *failure = "none";
+    }
     return true;
   }
-
-  const auto & view = readRtStateView();
-  if (view.session_epoch != session_epoch_.load(std::memory_order_acquire)) {
-    if (failure != nullptr) {
-      *failure = "epoch_changed";
-    }
-    return false;
-  }
-  if (
-    view.session_state != SessionState::kRunning ||
-    static_cast<SessionState>(rt_session_state_.load(std::memory_order_acquire)) !=
-      SessionState::kRunning) {
-    if (failure != nullptr) {
-      *failure = "state_not_running";
-    }
-    return false;
-  }
-  if (elapsedExceeds(
-        steadyNowNs(), view.published_at_ns, runtime_configuration_.maximum_controller_period_ns)) {
-    if (failure != nullptr) {
-      *failure = "snapshot_stale";
-    }
-    return false;
-  }
-
-  context.execution_time_ns =
-    std::max(view.execution_time_ns, execution_time_ns_.load(std::memory_order_acquire));
-  // A completed summary can lag the update currently in progress. This live monotonic fence
-  // prevents commit from replacing a boundary already advanced by that update.
-  context.replaceable_from_ns =
-    std::max(view.replaceable_from_ns, replaceable_from_ns_.load(std::memory_order_acquire));
-  // Consumption acknowledges an older replacement even before its summary is published.
-  context.active_generation =
-    std::max(view.active_generation, active_generation_.load(std::memory_order_acquire));
-  return true;
+  return execution_.readAdmissionContext(steadyNowNs(), context, failure);
 }
 
 bool RollingTrajectoryController::buildPublicState(StateMessage & state)
@@ -157,6 +118,9 @@ std::uint8_t RollingTrajectoryController::publicStopReason(StopReason reason) no
       return StateMessage::STOP_DEACTIVATED;
     case StopReason::kCompleted:
       return StateMessage::STOP_COMPLETED;
+    case StopReason::kVelocityGuard:
+      // The pinned wire contract reserves STOP_POSITION_GUARD for position excursions.
+      return StateMessage::STOP_INTERNAL;
     default:
       return StateMessage::STOP_INTERNAL;
   }

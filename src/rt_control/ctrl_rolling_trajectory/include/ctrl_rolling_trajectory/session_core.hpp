@@ -23,6 +23,8 @@ class StopTrajectory
 {
 public:
   bool configure(const DynamicEnvelope & envelope, const StopEnvelope & stop_envelope) noexcept;
+  // Preview and begin use the same synchronized profiles and continuous limits.
+  [[nodiscard]] StopReason check(const JointPoint & desired) const noexcept;
   bool begin(const JointPoint & desired) noexcept;
   bool sample(std::uint64_t elapsed_ns, JointPoint & desired) noexcept;
 
@@ -33,6 +35,10 @@ public:
   [[nodiscard]] const std::array<double, kAxisCount> & terminalPositions() const noexcept;
 
 private:
+  StopReason plan(
+    const JointPoint & desired, std::array<StopProfile, kAxisCount> & profiles,
+    std::array<double, kAxisCount> & terminal_positions, double & duration_seconds,
+    std::uint64_t & duration_ns) const noexcept;
   LimitChecker limit_checker_{};
   StopEnvelope stop_envelope_{};
   JointPoint start_{};

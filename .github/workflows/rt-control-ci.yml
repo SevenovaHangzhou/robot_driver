@@ -157,18 +157,19 @@ jobs:
             pkg-config \
             python3-colcon-common-extensions \
             python3-rosdep \
-            python3-scipy \
             python3-vcstool \
             python3-yaml \
             python3-jsonschema \
             ccache
           mkdir -p "${GITHUB_WORKSPACE}/.ci/apt" "${CCACHE_DIR}"
-      - name: Install and verify Draft 7 validator
+      - name: Install and verify test dependencies
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3-jsonschema
+          # The frozen description package omits SciPy from its test dependencies.
+          apt-get install -y --no-install-recommends python3-jsonschema python3-scipy
           python3 -c "import jsonschema; assert jsonschema.__version__.startswith('3.2.')"
+          python3 -c "from scipy.spatial.transform import Rotation"
       - name: Resolve build and test selection
         id: selection
         shell: bash
@@ -320,6 +321,31 @@ jobs:
             --base-paths src "${RT_CONTROL_NATIVE_WS}/src/vendor" \
             --packages-select joint_trajectory_controller
           colcon test-result --verbose
+      - name: Publish test failure annotations
+        if: failure()
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          result_file="${RUNNER_TEMP}/rt-control-test-results.txt"
+          colcon test-result --verbose > "${result_file}" || result_status=$?
+          if [[ "${result_status:-0}" == 0 ]]; then exit 0; fi
+          python3 - "${result_file}" <<'PY'
+          import sys
+          from pathlib import Path
+
+          report = Path(sys.argv[1]).read_text()
+          parts = report.split("<<< failure message")
+          messages = []
+          for before, after in zip(parts, parts[1:]):
+              name = before.rsplit(">>>", 1)[-1].strip()
+              detail = after.split(">>>", 1)[0].strip()
+              messages.append(f"{name}\n{detail}")
+          for index, message in enumerate(messages or [report], 1):
+              message = message[:12000]
+              for char, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+                  message = message.replace(char, escaped)
+              print(f"::error title=Failed test {index}::{message}")
+          PY
       - name: Validate shared robot description
         if: steps.selection.outputs.mode == 'full'
         shell: bash
