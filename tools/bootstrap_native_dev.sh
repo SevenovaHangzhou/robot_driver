@@ -13,7 +13,6 @@ etherlab_prefix="${RT_CONTROL_ETHERLAB_PREFIX:-/usr/local/etherlab}"
 
 readonly repository_root workspace_root dependency_manifest etherlab_prefix
 readonly build_base install_base log_base vendor_root
-
 readonly -a runtime_packages=(
   robot_rt_control_interfaces
   robot_system_interfaces

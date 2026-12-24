@@ -28,6 +28,7 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
       libtool \
       pkg-config \
       python3-colcon-common-extensions \
+      python3-pip \
       python3-rosdep \
       python3-jsonschema \
       python3-vcstool \
@@ -88,6 +89,9 @@ ENV LD_LIBRARY_PATH="/usr/local/etherlab/lib"
 
 WORKDIR /opt/rt_control_ws
 COPY . src/robot
+
+RUN python3 -m pip install --no-cache-dir \
+      -r src/robot/src/rt_control/integ_operator_web/requirements-target.txt
 
 RUN git config --global http.version HTTP/1.1 \
     && vcs import --shallow --retry 5 --workers 1 /opt/rt_control_ws < src/robot/deps.repos \
@@ -242,6 +246,7 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
       canopen_master_driver \
       canopen_ros2_control \
       integ_diagnostics \
+      integ_operator_web \
       integ_head_move \
       ethercat_driver \
       ethercat_generic_cia402_drive \

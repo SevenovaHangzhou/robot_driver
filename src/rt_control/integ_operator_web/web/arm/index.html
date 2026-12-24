@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>机械臂与头部</title>
+  <link rel="stylesheet" href="/static/common/base.css">
+  <link rel="stylesheet" href="/static/arm/style.css">
+  <link rel="stylesheet" href="/static/head/style.css">
+</head>
+<body data-state="down">
+  <header class="glass bar">
+    <div class="brand"><span class="brand-name">机械臂与头部</span><span class="lbl warn-text" id="mock-chip" hidden>Mock · 非实机</span></div>
+    <div class="status-pill" role="status" aria-live="polite">
+      <span class="dot"></span><span class="status-word" id="enable-chip">未连接</span><span class="status-note" id="ctrl-chip"></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="facts">
+      <span id="conn-chip" class="tag bad">未连接</span>
+      <div id="vacuum-pressure" class="vacuum-pressure" role="group" aria-label="真空压力，表压">
+        <span class="pressure-reading" data-pressure="left" title="AI0 · 左侧真空表压">左真空 <strong class="pressure-value">—</strong><span class="pressure-unit"> kPa</span> <small class="pressure-status">等待数据</small></span>
+        <span class="pressure-reading" data-pressure="right" title="AI1 · 右侧真空表压">右真空 <strong class="pressure-value">—</strong><span class="pressure-unit"> kPa</span> <small class="pressure-status">等待数据</small></span>
+      </div>
+    </div>
+    <nav class="nav" aria-label="页面">
+      <a href="/">状态</a><a href="/chassis">底盘操作</a><a class="on" href="/arm" aria-current="page">机械臂与头部</a>
+    </nav>
+  </header>
+
+  <div id="controller-mode" class="controller-mode" role="group" aria-label="控制器手动切换">
+    <span>控制器</span>
+    <button type="button" data-controller-mode="jtc" aria-pressed="false" disabled>JTC</button>
+    <button type="button" data-controller-mode="rolling" aria-pressed="false" disabled>Rolling</button>
+    <span class="tag" data-controller="current">模式待确认</span>
+    <span class="controller-mode-note" data-controller="note" role="status"></span>
+  </div>
+
+  <main class="arm-layout">
+    <section class="glass card viewer-card" aria-label="整机模型">
+      <div class="head viewer-head"><b>整机模型</b><span class="legend"><i class="sw measured"></i>实测<span class="joint-legend"><i class="sw ghost"></i>目标预览</span></span></div>
+      <div id="target-distance" role="alert" hidden></div>
+      <div id="viewer" class="viewer"></div>
+      <p id="model-msg" class="overlay-msg">等待机器人模型</p>
+    </section>
+
+    <div class="side" id="joint-side">
+
+      <section class="glass card controls" aria-label="机械臂控制">
+        <div class="head"><b>机械臂</b><div id="gears" class="gears"></div></div>
+        <div class="row control-buttons">
+          <button id="lease-btn" type="button">获取控制权</button>
+          <span id="control-holders" role="status">控制权待查询</span>
+          <button id="enable-btn" type="button" class="go">使能</button>
+          <button id="disable-btn" type="button">失能</button>
+          <button id="reset-btn" type="button" class="warn" title="清除驱动故障，回到禁止合闸；不会使能">故障复位</button>
+        </div>
+      </section>
+
+
+
+      <details open id="battery-key-panel" class="glass card vacuum-panel battery-key-panel" aria-labelledby="battery-key-title">
+        <summary class="head"><b id="battery-key-title">电池 Key</b><span id="battery-key-chip" class="tag">等待读取</span></summary>
+        <div class="battery-keys">
+          <div class="battery-key"><span>左电池</span><strong data-battery-state="left">未知</strong>
+            <button type="button" class="warn" data-battery-off="left" disabled>断开</button>
+            <button type="button" data-battery-replaced="left" hidden disabled>已更换</button></div>
+          <div class="battery-key"><span>右电池</span><strong data-battery-state="right">未知</strong>
+            <button type="button" class="warn" data-battery-off="right" disabled>断开</button>
+            <button type="button" data-battery-replaced="right" hidden disabled>已更换</button></div>
+        </div>
+        <p id="battery-key-message" class="hint" role="status" aria-live="polite">登录后读取状态</p>
+        <p class="hint">状态为软件记录，不代表实测供电；仅提供断开，换上的新电池自动上电。</p>
+      </details>
+
+      <section class="glass card" aria-label="关节目标">
+        <div class="head"><b>关节目标</b><button id="sync-btn" type="button" class="small">目标 = 当前位置</button></div>
+        <div id="joints" class="joints"></div>
+        <p id="ready-msg" class="hint"></p>
+        <p id="request-wait" class="hint" role="status"></p>
+        <div class="row">
+          <button id="send-btn" type="button" class="primary wide">发送到目标…</button>
+          <button id="stop-btn" type="button" class="danger wide">停止</button>
+        </div>
+        <div id="progress" class="progress" hidden><i></i><span></span></div>
+        <p id="result-msg" class="hint"></p>
+      </section>
+
+      <details id="head-controls" class="glass card head-controls" aria-labelledby="head-title">
+        <summary class="head"><b id="head-title">头部</b>
+          <span class="tags"><span data-head="lease" class="tag">无控制权</span><span data-head="conn" class="tag bad">未连接</span></span></summary>
+        <p data-head="state" class="hint">等待头部运行栈</p>
+        <div class="row">
+          <button data-head="lease-op" type="button" disabled>获取头部控制权</button>
+          <button data-head="enable-op" type="button" class="go" disabled>使能</button>
+          <button data-head="disable-op" type="button" disabled>失能</button>
+          <button data-head="reset-op" type="button" class="warn" disabled>故障复位</button>
+        </div>
+        <div data-head="joints" class="joints"><p class="hint">等待头部控制器与机器人模型</p></div>
+        <button data-head="sync-op" type="button" class="small" disabled>目标 = 当前实测</button>
+        <div class="row">
+          <button data-head="move-op" type="button" class="primary wide" disabled>发送头部目标</button>
+          <button data-head="hold-op" type="button" class="danger wide" disabled>停止</button>
+        </div>
+        <p data-head="result" class="hint" role="status"></p>
+        <p data-head="execution" class="hint" role="status"></p>
+        <p data-head="wait" class="hint" role="status"></p>
+        <p class="hint">正方向与机械行程尚未确认，目标按机器人模型限位检查。请在已确认的行程内操作。</p>
+      </details>
+
+      <details id="vacuum-panel" class="glass card vacuum-panel" aria-labelledby="vacuum-title">
+        <summary class="head"><b id="vacuum-title">真空</b><span id="vacuum-chip" class="tag">等待读取</span></summary>
+        <div class="vacuum-buttons pump-starts">
+          <button type="button" data-vacuum="left_pump" disabled><span>左泵</span><strong>未知</strong><small>等待读取</small></button>
+          <button type="button" data-vacuum="right_pump" disabled><span>右泵</span><strong>未知</strong><small>等待读取</small></button>
+          <button type="button" data-vacuum="pump" disabled><span>双泵总控</span><strong>未知</strong><small>等待读取</small></button>
+        </div>
+        <div class="vacuum-buttons valve-switches">
+          <button type="button" data-vacuum="left" disabled><span>左臂阀</span><strong>未知</strong><small>等待读取</small></button>
+          <button type="button" data-vacuum="right" disabled><span>右臂阀</span><strong>未知</strong><small>等待读取</small></button>
+        </div>
+        <p id="vacuum-message" class="hint" role="status" aria-live="polite">登录后读取开关状态</p>
+        <div id="vacuum-speed-controls" class="vacuum-speed-controls" hidden>
+          <fieldset>
+            <legend>左泵调速</legend>
+            <span data-confirmed="left">回读 —</span>
+            <label for="vacuum-speed-left">设定</label>
+            <input id="vacuum-speed-left" data-speed="left" type="range" name="left_pump_voltage" min="0" max="5" step="0.1" value="0" aria-describedby="vacuum-speed-left-value">
+            <output id="vacuum-speed-left-value" data-speed-value="left" for="vacuum-speed-left">0.0 V</output>
+            <button type="button" data-speed-apply="left" disabled>应用左泵</button>
+            <p data-result="left" class="hint" role="status"></p>
+          </fieldset>
+          <fieldset>
+            <legend>右泵调速</legend>
+            <span data-confirmed="right">回读 —</span>
+            <label for="vacuum-speed-right">设定</label>
+            <input id="vacuum-speed-right" data-speed="right" type="range" name="right_pump_voltage" min="0" max="5" step="0.1" value="0" aria-describedby="vacuum-speed-right-value">
+            <output id="vacuum-speed-right-value" data-speed-value="right" for="vacuum-speed-right">0.0 V</output>
+            <button type="button" data-speed-apply="right" disabled>应用右泵</button>
+            <p data-result="right" class="hint" role="status"></p>
+          </fieldset>
+        </div>
+        <dl id="vacuum-health" hidden>
+          <div><dt>ROS 2 订阅</dt><dd data-channel="subscription"></dd></div>
+          <div><dt>数字量</dt><dd data-channel="digital"></dd></div>
+          <div><dt>压力采集</dt><dd data-channel="analog"></dd></div>
+          <div><dt>左压力</dt><dd data-channel="left"></dd></div>
+          <div><dt>右压力</dt><dd data-channel="right"></dd></div>
+          <div><dt>上次有效接收</dt><dd id="vacuum-last-valid"></dd></div>
+        </dl>
+        <p class="hint">单泵只能启动，停泵请用双泵总控。线圈开启不代表已吸附。</p>
+      </details>
+    </div>
+  </main>
+
+  <div id="login" class="login glass">
+    <form id="login-form">
+      <b>登录</b>
+      <label>令牌 <input class="field" id="token" type="password" autocomplete="current-password" required></label>
+      <div class="login-row"><span id="login-error"></span><button class="btn primary" type="submit">登录</button></div>
+    </form>
+  </div>
+
+  <dialog id="confirm" class="glass" aria-labelledby="confirm-title" aria-describedby="confirm-collision confirm-body">
+    <form method="dialog">
+      <b id="confirm-title">确认运动</b>
+      <p id="confirm-collision" role="alert"></p>
+      <p id="confirm-body"></p>
+      <table id="confirm-table" class="confirm-table"></table>
+      <div class="row">
+        <button value="cancel" type="submit" autofocus>取消</button>
+        <button id="confirm-ok" value="ok" type="submit" class="primary">确认执行</button>
+      </div>
+    </form>
+  </dialog>
+  <p id="toast" class="toast" hidden></p>
+  <script type="module" src="/static/arm/app.js"></script>
+</body>
+</html>
