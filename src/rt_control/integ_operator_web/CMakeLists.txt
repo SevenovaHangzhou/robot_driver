@@ -11,7 +11,7 @@ ament_environment_hooks(env/yomk_pythonpath.dsv.in)
 
 install(PROGRAMS scripts/integ_operator_web DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY web config DESTINATION share/${PROJECT_NAME})
-install(FILES README.md DESTINATION share/${PROJECT_NAME})
+install(FILES README.md requirements-target.txt DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)

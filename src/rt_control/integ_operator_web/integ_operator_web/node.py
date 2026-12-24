@@ -53,7 +53,7 @@ class OperatorWebNode(Node):
         self.declare_parameter("status_log_public_url", "")
         # Status page: joint names for the pose readouts, as deployed (empty means not shown).
         for role in (
-            "status_joint_updown",
+            "status_joint_lift",
             "status_joint_head_yaw",
             "status_joint_head_pitch",
             "status_joint_steer1",
@@ -276,7 +276,7 @@ def main(argv=None, *, software_test_only=False, audit_path=None, arm=None, head
         log_public_url=node.get_parameter("status_log_public_url").value,
         roles={
             key: node.get_parameter(f"status_joint_{key}").value
-            for key in ("updown", "head_yaw", "head_pitch", "steer1", "steer2", "steer3", "steer4")
+            for key in ("lift", "head_yaw", "head_pitch", "steer1", "steer2", "steer3", "steer4")
         },
         model_file=model_file,
         mesh_lookup=mesh_lookup,

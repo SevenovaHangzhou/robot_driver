@@ -9,10 +9,13 @@ build_base="${workspace_root}/build"
 install_base="${workspace_root}/install"
 log_base="${workspace_root}/log"
 vendor_root="${workspace_root}/src/vendor"
-etherlab_prefix="${RT_CONTROL_ETHERLAB_PREFIX:-/usr/local/etherlab}"
+runtime_root="${RT_CONTROL_OPERATOR_RUNTIME_WS:-${workspace_root}/operator-runtime}"
+operator_runtime_source="${runtime_root}/src/yomk_server_py"
+operator_runtime_build="${runtime_root}/build"
+operator_runtime_install="${runtime_root}/install"
 
 readonly repository_root workspace_root dependency_manifest etherlab_prefix
-readonly build_base install_base log_base vendor_root
+readonly runtime_root operator_runtime_source operator_runtime_build operator_runtime_install
 
 readonly -a runtime_packages=(
   robot_rt_control_interfaces
@@ -24,6 +27,7 @@ readonly -a runtime_packages=(
   canopen_master_driver
   canopen_ros2_control
   integ_diagnostics
+  integ_operator_web
   integ_head_move
   ethercat_driver
   ethercat_generic_cia402_drive
@@ -451,6 +455,24 @@ verify_runtime_install()
   info "PASS: full native runtime package and QoS Python closure is installed"
 }
 
+build_operator_runtime()
+{
+  require_commands python3 pip3 vcs
+  mkdir -p "${runtime_root}/src"
+  if [[ ! -d "${operator_runtime_source}/.git" ]]; then
+    info "importing pinned YomkServerPy into ${runtime_root}"
+    vcs import "${runtime_root}/src" < "${repository_root}/runtime.repos"
+  fi
+  python3 -m pip install --user --no-warn-script-location \
+    -r "${repository_root}/requirements-runtime.txt"
+  python3 "${repository_root}/tools/build_yomk.py" \
+    --source "${operator_runtime_source}" \
+    --build "${operator_runtime_build}" \
+    --prefix "${operator_runtime_install}"
+  export CMAKE_PREFIX_PATH="${operator_runtime_install}:${CMAKE_PREFIX_PATH:-}"
+  export PYTHONPATH="${operator_runtime_install}/lib/python3.10/site-packages:${PYTHONPATH:-}"
+}
+
 build_workspace()
 {
   local -a selection
@@ -467,6 +489,22 @@ build_workspace()
   else
     selection=(--packages-up-to "${runtime_packages[@]}" --cmake-clean-cache)
     verify_full_runtime=1
+  fi
+
+  local operator_requested=0
+  if (( $# == 0 )); then
+    operator_requested=1
+  else
+    local argument
+    for argument in "$@"; do
+      if [[ "${argument}" == "integ_operator_web" ]]; then
+        operator_requested=1
+        break
+      fi
+    done
+  fi
+  if (( operator_requested == 1 )); then
+    build_operator_runtime
   fi
 
   colcon --log-base "${log_base}" build \

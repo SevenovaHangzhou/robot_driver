@@ -29,10 +29,8 @@ def battery(present=True, soc=82.0, current=6.1, temperature=31.0, at=0.0):
         },
         at,
     )
-
-
 ROLES = {
-    "updown": "updown",
+    "lift": "updown",
     "head_yaw": "yaw_joint",
     "head_pitch": "pitch_joint",
     "steer1": "steer_a",
@@ -91,7 +89,7 @@ def feed_with(base=None):
 def test_document_reports_fresh_values_and_alarms():
     document = status_feed.document(feed_with(100.0), state_period_s=1.0, roles=ROLES, now=100.0)
     assert document["state"] == "fault"
-    assert document["pose"]["updown_m"] == 0.34
+    assert document["pose"]["lift_m"] == 0.34
     assert abs(document["pose"]["head_yaw_deg"] - 11.5) < 0.1
     assert document["batteries"][0]["soc_pct"] == 82.0
     # A battery frame older than the timeout reports no values, not its last ones.
@@ -114,7 +112,7 @@ def test_stale_joints_make_the_page_offline():
     document = status_feed.document(feed, state_period_s=1.0, roles=ROLES, now=100.0)
     assert document["state"] == "offline"
     assert document["joints"] == {}
-    assert document["pose"]["updown_m"] is None
+    assert document["pose"]["lift_m"] is None
 
 
 def test_without_readiness_and_diagnostics_nothing_is_reported_as_healthy_or_broken():

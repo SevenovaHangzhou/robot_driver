@@ -26,9 +26,9 @@ def test_cpu_uses_interval_counters_caches_and_handles_counter_reset():
 def test_missing_optional_data_is_distinct_from_missing_health_sources():
     feed = Feed(clock=lambda: 10)
     feed.joints = Sample({'axis': 0.1}, 10)
-    result = document(feed, state_period_s=1, roles={'updown': 'axis'}, now=10)
+    result = document(feed, state_period_s=1, roles={'lift': 'axis'}, now=10)
     assert result['state'] == 'unknown'
-    assert result['data_quality']['roles']['updown']['state'] == 'valid'
+    assert result['data_quality']['roles']['lift']['state'] == 'valid'
     assert result['data_quality']['roles']['head_yaw']['state'] == 'unconfigured'
     assert result['data_quality']['sources']['battery1']['state'] == 'missing'
     feed.readiness = Sample({'ready': True}, 10)

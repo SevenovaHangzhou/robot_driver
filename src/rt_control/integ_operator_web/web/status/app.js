@@ -69,7 +69,7 @@ function loadModel(s) {
 }
 function renderPose(s) {
   stage.set(s.joints);
-  $("updown").textContent = `${fix(s.pose.updown_m, 3)} m`;
+  $("lift").textContent = `${fix(s.pose.lift_m, 3)} m`;
   $("pitch").textContent = `${fix(s.pose.head_pitch_deg, 1)}°`;
   $("yaw").textContent = `${fix(s.pose.head_yaw_deg, 1)}°`;
 }

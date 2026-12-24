@@ -32,7 +32,7 @@ BATTERY_STALE_S = 15.0  # Hold the last valid battery reading across short query
 STALE_S = 3.0  # a topic silent for longer than this is shown as missing, not as its last value
 # Joint names come from the deployment (node parameters), never from this module: the machine
 # configuration owns them.
-ROLE_KEYS = ("updown", "head_yaw", "head_pitch", "steer1", "steer2", "steer3", "steer4")
+ROLE_KEYS = ("lift", "head_yaw", "head_pitch", "steer1", "steer2", "steer3", "steer4")
 LEVEL = {0: "OK", 1: "WARN", 2: "ERROR", 3: "STALE"}
 
 
@@ -407,7 +407,7 @@ def document(
         "data_quality": {"sources": sources, "roles": mapping},
         "joints": {name: joints[name] for name in joints if _finite(joints[name])},
         "pose": {
-            "updown_m": _role_value(joints, roles.get("updown")),
+            "lift_m": _role_value(joints, roles.get("lift")),
             "head_pitch_deg": _degrees(joints, roles.get("head_pitch")),
             "head_yaw_deg": _degrees(joints, roles.get("head_yaw")),
         },

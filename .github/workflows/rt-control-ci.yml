@@ -155,7 +155,7 @@ jobs:
             liburdfdom-tools \
             libtool \
             pkg-config \
-            python3-colcon-common-extensions \
+            python3-pip \
             python3-rosdep \
             python3-scipy \
             python3-vcstool \
@@ -217,6 +217,19 @@ jobs:
             make install
           )
           ldconfig
+      - name: Build pinned Yomk operator runtime
+        shell: bash
+        run: |
+          python3 -m pip install --no-cache-dir -r requirements-runtime.txt
+          runtime_root=/tmp/operator-web-runtime
+          mkdir -p "$runtime_root/src"
+          vcs import "$runtime_root/src" < runtime.repos
+          python3 tools/build_yomk.py \
+            --source "$runtime_root/src/yomk_server_py" \
+            --build "$runtime_root/build" \
+            --prefix /tmp/operator-yomk
+          echo "CMAKE_PREFIX_PATH=/tmp/operator-yomk${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=/tmp/operator-yomk/lib/python3.10/site-packages${PYTHONPATH:+:${PYTHONPATH}}" >> "$GITHUB_ENV"
       - name: Install package dependencies
         shell: bash
         env:
