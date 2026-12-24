@@ -96,8 +96,10 @@ class ArmConsole(ArmLease):
         result = {}
         for side in ("left", "right"):
             sample = self._vacuum_pressure.get(side)
-            error = "waiting" if sample is None else (
-                "stale" if now - sample["received_at"] > 1.0 else sample["error"]
+            error = (
+                "waiting"
+                if sample is None
+                else ("stale" if now - sample["received_at"] > 1.0 else sample["error"])
             )
             result[side] = {
                 "pressure_kpa": sample["pressure_kpa"] if not error else None,
@@ -138,7 +140,8 @@ class ArmConsole(ArmLease):
         bounds = []
         for joint in self.model.joints:
             margin = (
-                self.config.prismatic_limit_margin if joint.prismatic else self.config.limit_margin)
+                self.config.prismatic_limit_margin if joint.prismatic else self.config.limit_margin
+            )
             bounds.append((joint.lower + margin, joint.upper - margin))
         return bounds
 
@@ -167,20 +170,24 @@ class ArmConsole(ArmLease):
         """Gear limits, capped by the Robot Model velocity of every moving joint."""
         velocity = gear.limits.velocity
         acceleration, jerk = gear.limits.acceleration, gear.limits.jerk
-        distance = max(abs(goal-origin) for origin, goal in zip(start, target))
+        distance = max(abs(goal - origin) for origin, goal in zip(start, target))
         for joint, origin, goal in zip(self.model.joints, start, target):
-            delta = abs(goal-origin)
+            delta = abs(goal - origin)
             if delta <= 1e-9:
                 continue
             if joint.prismatic:
                 if gear.prismatic_limits is None:
-                    raise ConsoleError("missing_prismatic_limits", "移动关节需要明确配置米制速度、加速度和 jerk")
+                    raise ConsoleError(
+                        "missing_prismatic_limits", "移动关节需要明确配置米制速度、加速度和 jerk"
+                    )
                 # The path uses the largest numerical displacement. Divide by
                 # this axis's direction to obtain consistent path-unit bounds.
                 ratio = distance / delta
-                velocity = min(velocity, min(joint.velocity, gear.prismatic_limits.velocity)*ratio)
-                acceleration = min(acceleration, gear.prismatic_limits.acceleration*ratio)
-                jerk = min(jerk, gear.prismatic_limits.jerk*ratio)
+                velocity = min(
+                    velocity, min(joint.velocity, gear.prismatic_limits.velocity) * ratio
+                )
+                acceleration = min(acceleration, gear.prismatic_limits.acceleration * ratio)
+                jerk = min(jerk, gear.prismatic_limits.jerk * ratio)
             else:
                 velocity = min(velocity, joint.velocity)
         return Limits(velocity, acceleration, jerk)
@@ -195,11 +202,21 @@ class ArmConsole(ArmLease):
             return {
                 "duration_s": plan.duration,
                 "max_delta_deg": max(
-                    [math.degrees(abs(g - s)) for j, s, g in zip(self.model.joints, start, goal)
-                     if not j.prismatic] or [0.0]),
+                    [
+                        math.degrees(abs(g - s))
+                        for j, s, g in zip(self.model.joints, start, goal)
+                        if not j.prismatic
+                    ]
+                    or [0.0]
+                ),
                 "max_delta_mm": max(
-                    [1000.0 * abs(g - s) for j, s, g in zip(self.model.joints, start, goal)
-                     if j.prismatic] or [0.0]),
+                    [
+                        1000.0 * abs(g - s)
+                        for j, s, g in zip(self.model.joints, start, goal)
+                        if j.prismatic
+                    ]
+                    or [0.0]
+                ),
                 "gear": gear.name,
             }
 
@@ -215,13 +232,22 @@ class ArmConsole(ArmLease):
             if self.model.source_sha256 != model.source_sha256:
                 raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
         # Small feedback jitter on a held arm must not invalidate an unchanged warning.
-        review = [model.source_sha256, goal, gear_name, collision['status'], collision.get('links')]
+        review = [model.source_sha256, goal, gear_name, collision["status"], collision.get("links")]
         review_id = hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
-        return dict(preview, collision=collision, target_review_id=review_id, model_sha256=model.source_sha256)
+        return dict(
+            preview,
+            collision=collision,
+            target_review_id=review_id,
+            model_sha256=model.source_sha256,
+        )
 
     def execute(
-        self, session: str, target: Mapping[str, float], gear_name: str,
-        *, target_review_id=None,
+        self,
+        session: str,
+        target: Mapping[str, float],
+        gear_name: str,
+        *,
+        target_review_id=None,
     ) -> dict:
         if target_review_id is not None:
             checked = self.preview_target(target, gear_name)
@@ -240,7 +266,10 @@ class ArmConsole(ArmLease):
         with self._select_mode(session, "jtc"):
             with self._lock:
                 self._require_lease(session)
-                if target_review_id is not None and checked["model_sha256"] != self.model.source_sha256:
+                if (
+                    target_review_id is not None
+                    and checked["model_sha256"] != self.model.source_sha256
+                ):
                     raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
                 if self._execution is not None:
                     raise ConsoleError("busy", "上一段运动尚未结束")
@@ -276,8 +305,11 @@ class ArmConsole(ArmLease):
             now = execution.plan_time(self._clock())
             try:
                 stop, cut, points = stopping_points(
-                    execution.plan, now, self.config.stop_lead, period,
-                    self._limits(execution.gear, execution.plan.origin, execution.plan.target)
+                    execution.plan,
+                    now,
+                    self.config.stop_lead,
+                    period,
+                    self._limits(execution.gear, execution.plan.origin, execution.plan.target),
                 )
                 stopping = _Execution("stop", stop, execution.gear, execution.started, cut)
                 stopping.operation = CURRENT_OPERATION.get()
@@ -296,7 +328,9 @@ class ArmConsole(ArmLease):
                 try:
                     self._driver.cancel()
                 except Exception as cancel_error:
-                    raise ConsoleError("stop_cancel_unconfirmed", self._last_result) from cancel_error
+                    raise ConsoleError(
+                        "stop_cancel_unconfirmed", self._last_result
+                    ) from cancel_error
                 raise ConsoleError("stop_unrepresentable", self._last_result) from error
             self._execution = stopping
         self._send(stopping, points)
@@ -310,7 +344,9 @@ class ArmConsole(ArmLease):
                 if execution.operation:
                     execution.operation.finish("succeeded" if success else "failed", message)
                 for op in execution.interrupted:
-                    op.finish("cancelled" if success else "unknown", "已停止" if success else message)
+                    op.finish(
+                        "cancelled" if success else "unknown", "已停止" if success else message
+                    )
                 self._execution = None
                 self._authority_outcome_at = self._clock()
                 if execution.kind == "stop":
@@ -331,7 +367,10 @@ class ArmConsole(ArmLease):
                 if execution.kind == "stop":
                     send_options["takeover_deadline"] = execution.started + execution.time_offset
                 execution.started = self._driver.send(
-                    self.joint_names, points, done, execution.started,
+                    self.joint_names,
+                    points,
+                    done,
+                    execution.started,
                     start_delay=self.config.start_delay if execution.kind == "move" else 0.0,
                     **send_options,
                 )
@@ -408,8 +447,13 @@ class ArmConsole(ArmLease):
             return {
                 "controller": self.controller,
                 "joints": [
-                    {"name": j.name, "lower": lo, "upper": hi, "model_velocity": j.velocity,
-                     "kind": j.kind}
+                    {
+                        "name": j.name,
+                        "lower": lo,
+                        "upper": hi,
+                        "model_velocity": j.velocity,
+                        "kind": j.kind,
+                    }
                     for j, (lo, hi) in zip(self.model.joints, self.bounds())
                 ]
                 if self.model

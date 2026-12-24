@@ -136,7 +136,10 @@ class OperatorServer:
         if self._sessions.session_of(request) is None:
             raise web.HTTPUnauthorized()
         from .diagnostics import console_diagnostics
-        return web.json_response(console_diagnostics(self._pages, request.transport.get_extra_info('sockname')))
+
+        return web.json_response(
+            console_diagnostics(self._pages, request.transport.get_extra_info("sockname"))
+        )
 
     async def _on_shutdown(self, _app: web.Application) -> None:
         self._arbiter.soft_stop("server_shutdown")
@@ -240,8 +243,9 @@ class OperatorServer:
         permit = None
         if self._arm_control is not None:
             from .arm.console_types import ConsoleError
+
             try:
-                permit = self._arm_control.begin_scope_operation('chassis', session)
+                permit = self._arm_control.begin_scope_operation("chassis", session)
             except ConsoleError as exc:
                 raise TeleopError(exc.code, exc.message) from exc
 
@@ -249,7 +253,7 @@ class OperatorServer:
             confirmed = False
             try:
                 result = dict(await self._module_operation(op, tuple(modules)))
-                confirmed = result.pop('response_received', False)
+                confirmed = result.pop("response_received", False)
             except TeleopError as exc:
                 result = {"ok": False, "stage": exc.message, "modules": []}
             except Exception as exc:  # noqa: BLE001 - reported to the operator

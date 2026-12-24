@@ -68,6 +68,7 @@ def frames(urdf_text: str) -> dict:
 @lru_cache(maxsize=4)
 def _cached_geometry(path, modified_ns, size):
     from pathlib import Path
+
     return frames(Path(path).read_text(encoding="utf-8"))
 
 

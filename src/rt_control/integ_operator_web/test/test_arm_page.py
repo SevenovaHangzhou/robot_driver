@@ -198,40 +198,58 @@ def test_everything_requires_login_and_same_origin(setup):
 
 def test_removed_endpoints_and_commands_cannot_submit_motion(setup, tmp_path, monkeypatch):
     # Upgrading a site with the old optional receiver must not attach routes or read poses.
-    monkeypatch.setenv('ROBOT_EXPERIMENT_RECEIVER_CONFIG', str(tmp_path / 'receiver.json'))
-    monkeypatch.setenv('HOME', str(tmp_path))
-    poses = tmp_path / '.local/state/rt-control/arm_console_poses.json'
+    monkeypatch.setenv("ROBOT_EXPERIMENT_RECEIVER_CONFIG", str(tmp_path / "receiver.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    poses = tmp_path / ".local/state/rt-control/arm_console_poses.json"
     poses.parent.mkdir(parents=True)
-    poses.write_text('legacy data')
+    poses.write_text("legacy data")
     console, driver, _ = setup
-    console.release('s1')
+    console.release("s1")
     app, _ = build(console)
-    app.router.add_static('/static/', WEB.parent)
+    app.router.add_static("/static/", WEB.parent)
 
     async def scenario(client):
         assert await login(client) == 200
         ws, status = await connect(client)
-        assert (await command(ws, 'acquire'))['ok']
-        info = await (await client.get('/api/arm/info')).json()
+        assert (await command(ws, "acquire"))["ok"]
+        info = await (await client.get("/api/arm/info")).json()
         for payload in (info, status):
-            assert not {'poses', 'pose_identity', 'sequence', 'cartesian', 'jog'} & payload.keys()
-        for path in ('/jog', '/arm/cartesian', '/ws/jog', '/api/jog/config', '/api/jog/model',
-                     '/api/jog/exits', '/api/arm/experiment-packages', '/static/jog/index.html',
-                     '/static/arm/sequence-presets.json'):
+            assert not {"poses", "pose_identity", "sequence", "cartesian", "jog"} & payload.keys()
+        for path in (
+            "/jog",
+            "/arm/cartesian",
+            "/ws/jog",
+            "/api/jog/config",
+            "/api/jog/model",
+            "/api/jog/exits",
+            "/api/arm/experiment-packages",
+            "/static/jog/index.html",
+            "/static/arm/sequence-presets.json",
+        ):
             assert (await client.get(path)).status == 404, path
-        assert (await client.post('/api/jog/reach')).status == 404
-        for kind in ('save_pose', 'delete_pose', 'review_pose', 'goto_pose', 'preview_sequence',
-                     'run_sequence', 'run_experiment_package', 'begin_motion', 'window', 'move_pose'):
-            assert (await client.post('/api/' + kind)).status == 404
-            reply = await command(ws, kind, name='old', **TARGET)
-            assert not reply['ok'] and reply['error'] == 'not_found', kind
+        assert (await client.post("/api/jog/reach")).status == 404
+        for kind in (
+            "save_pose",
+            "delete_pose",
+            "review_pose",
+            "goto_pose",
+            "preview_sequence",
+            "run_sequence",
+            "run_experiment_package",
+            "begin_motion",
+            "window",
+            "move_pose",
+        ):
+            assert (await client.post("/api/" + kind)).status == 404
+            reply = await command(ws, kind, name="old", **TARGET)
+            assert not reply["ok"] and reply["error"] == "not_found", kind
         assert not driver.sent and not driver.cancelled
-        assert (await command(ws, 'preview', **TARGET))['ok']
-        assert (await command(ws, 'execute', **TARGET))['ok'] and len(driver.sent) == 1
-        assert (await command(ws, 'stop'))['ok']
+        assert (await command(ws, "preview", **TARGET))["ok"]
+        assert (await command(ws, "execute", **TARGET))["ok"] and len(driver.sent) == 1
+        assert (await command(ws, "stop"))["ok"]
 
     run(app, scenario)
-    assert poses.read_text() == 'legacy data'
+    assert poses.read_text() == "legacy data"
 
 
 def test_status_stream_lease_and_execute(setup):
@@ -272,11 +290,11 @@ def test_closing_socket_retains_resource_until_stop_completion(setup):
                 break
             await asyncio.sleep(0.01)
         assert len(driver.sent) == 2  # the move, then its smooth stop
-        assert console.authority.poll()['phase'] == 'stopping'
+        assert console.authority.poll()["phase"] == "stopping"
         assert console.lease_holder is not None
-        driver.sent[0][2](False, 'superseded')
+        driver.sent[0][2](False, "superseded")
         assert console.lease_holder is not None
-        driver.sent[1][2](True, '')
+        driver.sent[1][2](True, "")
         assert console.lease_holder is None  # fixture supplies controller-idle evidence
 
     run(app, scenario)
@@ -500,7 +518,15 @@ def test_mode_wait_does_not_block_stop_release_or_disconnect(setup, cancel, kind
         assert await login(client) == 200
         ws, _ = await connect(client)
         assert (await command(ws, "acquire"))["ok"]
-        await ws.send_json({"type": kind, "id": "waiting-mode", "target": mode_target, "gear": "leisure", "mode": "jtc"})
+        await ws.send_json(
+            {
+                "type": kind,
+                "id": "waiting-mode",
+                "target": mode_target,
+                "gear": "leisure",
+                "mode": "jtc",
+            }
+        )
         assert await asyncio.to_thread(entered.wait, 2)
         try:
             assert not driver.sent
@@ -511,7 +537,7 @@ def test_mode_wait_does_not_block_stop_release_or_disconnect(setup, cancel, kind
                 for _ in range(100):
                     if console.authority.poll()["phase"] == "stopping":
                         break
-                    await asyncio.sleep(.005)
+                    await asyncio.sleep(0.005)
             else:
                 assert (await command(ws, cancel))["ok"]
             assert console.authority.poll()["phase"] == "stopping"
@@ -526,7 +552,7 @@ def test_mode_wait_does_not_block_stop_release_or_disconnect(setup, cancel, kind
         for _ in range(100):
             if not console._mode_busy:
                 break
-            await asyncio.sleep(.005)
+            await asyncio.sleep(0.005)
         assert not console._mode_busy and not driver.sent
 
     run(app, scenario)
@@ -538,7 +564,7 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
     import threading
 
     console, _, _ = setup
-    console.release('s1')
+    console.release("s1")
     handlers = []
     original = ArmPage._websocket
 
@@ -546,7 +572,7 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
         handlers.append(asyncio.current_task())
         return await original(page, request)
 
-    monkeypatch.setattr(ArmPage, '_websocket', websocket)
+    monkeypatch.setattr(ArmPage, "_websocket", websocket)
     app, _ = build(console)
 
     async def scenario(client):
@@ -554,7 +580,7 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
         loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
         await login(client)
         ws, _ = await connect(client)
-        assert (await command(ws, 'acquire'))['ok']
+        assert (await command(ws, "acquire"))["ok"]
         gate = threading.Event()
         blocker = loop.run_in_executor(None, gate.wait, 3)
         queued = asyncio.Event()
@@ -566,7 +592,7 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
                 queued.set()
             return future
 
-        monkeypatch.setattr(loop, 'run_in_executor', submit)
+        monkeypatch.setattr(loop, "run_in_executor", submit)
         try:
             await ws.close()
             await asyncio.wait_for(queued.wait(), 2)
@@ -578,7 +604,7 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
         for _ in range(100):
             if console.authority.owner() is None:
                 break
-            await asyncio.sleep(.01)
+            await asyncio.sleep(0.01)
         assert console.authority.owner() is None
 
     run(app, scenario)
@@ -586,47 +612,51 @@ def test_request_cancellation_cannot_cancel_queued_disconnect(setup, monkeypatch
 
 def test_manual_mode_websocket_requires_lease_and_never_publishes_a_trajectory(setup):
     from test_arm_modes import arm_rig
+
     console, driver, _, feedback = arm_rig(setup)
-    console.release('s1')
+    console.release("s1")
     app, _ = build(console)
+
     async def scenario(client):
         await login(client)
         ws, _ = await connect(client)
-        assert (await command(ws, 'set_control_mode', mode='jtc'))['error'] == 'lease_required'
-        await command(ws, 'acquire')
-        assert (await command(ws, 'set_control_mode', mode='off'))['error'] == 'bad_mode'
-        result = await command(ws, 'set_control_mode', mode='jtc')
-        assert result['ok'] and result['control_mode']['current'] == 'jtc'
-        assert feedback.calls == ['jtc'] and not driver.sent
+        assert (await command(ws, "set_control_mode", mode="jtc"))["error"] == "lease_required"
+        await command(ws, "acquire")
+        assert (await command(ws, "set_control_mode", mode="off"))["error"] == "bad_mode"
+        result = await command(ws, "set_control_mode", mode="jtc")
+        assert result["ok"] and result["control_mode"]["current"] == "jtc"
+        assert feedback.calls == ["jtc"] and not driver.sent
         feedback.feed()
-        await command(ws, 'release')
+        await command(ws, "release")
         await ws.close()
+
     run(app, scenario)
 
 
 def test_joint_target_review_bound_to_values_and_model(setup):
     from dataclasses import replace
+
     console, driver, _ = setup
     app, _ = build(console)
 
     async def scenario(client):
         await login(client)
         ws, _ = await connect(client)
-        assert 'collision' not in await command(ws, 'preview', **TARGET)
-        review = await command(ws, 'preview', check_collision=True, **TARGET)
-        assert review['collision']['status'] == 'unconfigured' and not driver.sent
-        checked = dict(TARGET, target_review_id=review['target_review_id'])
-        assert (await command(ws, 'execute', **checked))['error'] == 'lease_required'
-        console.release('s1')
-        assert (await command(ws, 'acquire'))['ok']
-        for change in (dict(gear='sport'), dict(target=TARGET['target'] | {'left_joint1': .3})):
-            assert (await command(ws, 'execute', **(checked | change)))['error'] == 'target_changed'
-        console.set_model(replace(console.model, source_sha256='different'))
-        assert (await command(ws, 'execute', **checked))['error'] == 'target_changed'
+        assert "collision" not in await command(ws, "preview", **TARGET)
+        review = await command(ws, "preview", check_collision=True, **TARGET)
+        assert review["collision"]["status"] == "unconfigured" and not driver.sent
+        checked = dict(TARGET, target_review_id=review["target_review_id"])
+        assert (await command(ws, "execute", **checked))["error"] == "lease_required"
+        console.release("s1")
+        assert (await command(ws, "acquire"))["ok"]
+        for change in (dict(gear="sport"), dict(target=TARGET["target"] | {"left_joint1": 0.3})):
+            assert (await command(ws, "execute", **(checked | change)))["error"] == "target_changed"
+        console.set_model(replace(console.model, source_sha256="different"))
+        assert (await command(ws, "execute", **checked))["error"] == "target_changed"
         assert not driver.sent
-        review = await command(ws, 'preview', check_collision=True, **TARGET)
-        checked['target_review_id'] = review['target_review_id']
-        assert (await command(ws, 'execute', **checked))['ok']
+        review = await command(ws, "preview", check_collision=True, **TARGET)
+        checked["target_review_id"] = review["target_review_id"]
+        assert (await command(ws, "execute", **checked))["ok"]
         assert len(driver.sent) == 1
 
     run(app, scenario)
@@ -634,17 +664,17 @@ def test_joint_target_review_bound_to_values_and_model(setup):
 
 def test_joint_target_policy_rejects_unreviewed_legacy_execute(setup):
     console, driver, _ = setup
-    console.target_collision.settings = {'collision': {}}
+    console.target_collision.settings = {"collision": {}}
     app, _ = build(console)
 
     async def scenario(client):
         await login(client)
         ws, _ = await connect(client)
-        console.release('s1')
-        assert (await command(ws, 'acquire'))['ok']
-        for fields in ({}, {'target_review_id': None}, {'target_review_id': ''}):
-            result = await command(ws, 'execute', **TARGET, **fields)
-            assert result['error'] == 'target_review_required'
+        console.release("s1")
+        assert (await command(ws, "acquire"))["ok"]
+        for fields in ({}, {"target_review_id": None}, {"target_review_id": ""}):
+            result = await command(ws, "execute", **TARGET, **fields)
+            assert result["error"] == "target_review_required"
         assert not driver.sent
 
     run(app, scenario)

@@ -57,9 +57,11 @@ def config_from_mapping(document: Mapping) -> ConsoleConfig:
                 radians(float(item["acceleration_deg_s2"])),
                 radians(float(item["jerk_deg_s3"])),
             ),
-            Limits(*(float(item[key]) for key in
-                     ("velocity_m_s", "acceleration_m_s2", "jerk_m_s3")))
-            if any(key in item for key in ("velocity_m_s", "acceleration_m_s2", "jerk_m_s3")) else None,
+            Limits(
+                *(float(item[key]) for key in ("velocity_m_s", "acceleration_m_s2", "jerk_m_s3"))
+            )
+            if any(key in item for key in ("velocity_m_s", "acceleration_m_s2", "jerk_m_s3"))
+            else None,
         )
         for name, item in document["gears"].items()
     )

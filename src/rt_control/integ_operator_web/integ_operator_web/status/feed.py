@@ -164,24 +164,30 @@ class CpuSampler:
             if self.cached is not None and now - self.at < self.period:
                 return self.cached
             rows, total = self.reader()
-            current = {row['id']: row for row in rows}
+            current = {row["id"]: row for row in rows}
             if total is not None:
-                current['all'] = total
+                current["all"] = total
             result = []
             for key, row in current.items():
                 before = self.previous.get(key)
-                used = row['busy'] - before['busy'] if before else -1
-                ticks = row['total'] - before['total'] if before else 0
+                used = row["busy"] - before["busy"] if before else -1
+                ticks = row["total"] - before["total"] if before else 0
                 valid = ticks > 0 and 0 <= used <= ticks
-                result.append({'id': key, 'busy': used if valid else None,
-                               'total': ticks if valid else None,
-                               'usage_pct': round(100 * used / ticks, 1) if valid else None})
+                result.append(
+                    {
+                        "id": key,
+                        "busy": used if valid else None,
+                        "total": ticks if valid else None,
+                        "usage_pct": round(100 * used / ticks, 1) if valid else None,
+                    }
+                )
             self.cached = {
-                'usage_pct': next((r['usage_pct'] for r in result if r['id'] == 'all'), None),
-                'cores': [r for r in result if r['id'] != 'all'],
-                'count': len(rows), 'isolated': _isolated_cores(),
-                'temperature_c': _cpu_temperature(),
-                'sample_period_s': None if self.at is None else round(now - self.at, 3),
+                "usage_pct": next((r["usage_pct"] for r in result if r["id"] == "all"), None),
+                "cores": [r for r in result if r["id"] != "all"],
+                "count": len(rows),
+                "isolated": _isolated_cores(),
+                "temperature_c": _cpu_temperature(),
+                "sample_period_s": None if self.at is None else round(now - self.at, 3),
             }
             self.previous, self.at = current, now
             return self.cached
@@ -208,7 +214,7 @@ def _proc_stat() -> tuple[list[dict], Optional[dict]]:
                 rows.append({"id": int(fields[0][3:]), "busy": busy, "total": sum(values)})
     except (OSError, ValueError):
         return [], None
-    return rows, (None if not total_all else {'busy': total_used, 'total': total_all})
+    return rows, (None if not total_all else {"busy": total_used, "total": total_all})
 
 
 _CPU = CpuSampler()
@@ -392,16 +398,42 @@ def document(
         state = "ok"
 
     roles = {key: name for key, name in (roles or {}).items() if name}
+
     def quality(sample, stale=STALE_S):
-        return {'state': 'missing' if sample is None else 'stale' if now - sample.at > stale else 'valid',
-                'age_s': _age(sample, now)}
-    sources = {name: quality(snapshot[name]) for name in ('joints', 'readiness', 'diagnostics', 'odometry')}
-    sources.update({f'battery{index + 1}': quality(sample, BATTERY_STALE_S)
-                    for index, sample in enumerate(snapshot['batteries'])})
-    sources.update({f'sonar{index + 1}': quality(sample) for index, sample in enumerate(snapshot['sonar'])})
-    mapping = {role: {'joint': roles.get(role), 'state': 'unconfigured' if role not in roles else
-                     'stale' if not joints_fresh else 'missing_joint' if roles[role] not in joints else 'valid'}
-               for role in ROLE_KEYS}
+        return {
+            "state": "missing"
+            if sample is None
+            else "stale"
+            if now - sample.at > stale
+            else "valid",
+            "age_s": _age(sample, now),
+        }
+
+    sources = {
+        name: quality(snapshot[name]) for name in ("joints", "readiness", "diagnostics", "odometry")
+    }
+    sources.update(
+        {
+            f"battery{index + 1}": quality(sample, BATTERY_STALE_S)
+            for index, sample in enumerate(snapshot["batteries"])
+        }
+    )
+    sources.update(
+        {f"sonar{index + 1}": quality(sample) for index, sample in enumerate(snapshot["sonar"])}
+    )
+    mapping = {
+        role: {
+            "joint": roles.get(role),
+            "state": "unconfigured"
+            if role not in roles
+            else "stale"
+            if not joints_fresh
+            else "missing_joint"
+            if roles[role] not in joints
+            else "valid",
+        }
+        for role in ROLE_KEYS
+    }
     return {
         "state": state,
         "data_quality": {"sources": sources, "roles": mapping},
@@ -426,7 +458,7 @@ def document(
         "ages": {
             "joints_s": _age(joints_sample, now),
             "readiness_s": _age(readiness_sample, now),
-            "diagnostics_s": _age(snapshot['diagnostics'], now),
+            "diagnostics_s": _age(snapshot["diagnostics"], now),
             "state_period_s": state_period_s,
         },
     }

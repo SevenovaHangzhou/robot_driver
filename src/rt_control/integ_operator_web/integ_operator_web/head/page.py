@@ -54,8 +54,9 @@ class HeadPage:
         operators.register_page(PAGE, lambda: console.lease_holder)
 
     def add_routes(self, app: web.Application) -> None:
-        self._endpoint = bind(app, "/OperatorHead", command=self._commands.command,
-                              snapshot=self.console.status)
+        self._endpoint = bind(
+            app, "/OperatorHead", command=self._commands.command, snapshot=self.console.status
+        )
         app.on_shutdown.append(self._on_shutdown)
         app.router.add_get("/head", self._index)
         app.router.add_get("/ws/head", self._websocket)
@@ -110,5 +111,6 @@ class HeadPage:
             await asyncio.sleep(self._status_period)
 
     async def _handle(self, ws, connection, raw, login, client) -> None:
-        await command_reply(ws, self._endpoint, raw, connection, login, client,
-                            self._audit, "head_", (HeadError,))
+        await command_reply(
+            ws, self._endpoint, raw, connection, login, client, self._audit, "head_", (HeadError,)
+        )

@@ -112,7 +112,7 @@ def brake(velocity: float, limits: Limits, acceleration: float = 0.0) -> Profile
         raise ValueError("initial acceleration exceeds the braking limit")
     if acceleration < 0.0 and velocity < acceleration**2 / (2.0 * j) - EPSILON:
         raise ValueError("braking state cannot reach rest without reversing")
-    peak_velocity = velocity + max(acceleration, 0.0)**2 / (2.0 * j)
+    peak_velocity = velocity + max(acceleration, 0.0) ** 2 / (2.0 * j)
     if peak_velocity > limits.velocity + EPSILON:
         raise ValueError("braking state cannot respect the velocity limit")
     if velocity <= EPSILON and abs(acceleration) <= EPSILON:
@@ -121,9 +121,7 @@ def brake(velocity: float, limits: Limits, acceleration: float = 0.0) -> Profile
     ramp_down = max((acceleration + peak) / j, 0.0)
     ramp_up = peak / j
     hold = max((velocity + (acceleration**2 - 2.0 * peak**2) / (2.0 * j)) / peak, 0.0)
-    profile = Profile(
-        _segments((ramp_down, -j), (hold, 0.0), (ramp_up, j)), velocity, acceleration
-    )
+    profile = Profile(_segments((ramp_down, -j), (hold, 0.0), (ramp_up, j)), velocity, acceleration)
     _, final_velocity, final_acceleration = profile.integrate(profile.duration)
     if abs(final_velocity) > 1e-10 or abs(final_acceleration) > 1e-10:
         raise ValueError("braking integration does not finish at rest")
@@ -183,10 +181,9 @@ class Plan:
         phase_end = 0.0
         for duration, _ in self.profile.segments:
             phase_end += duration
-            endpoint_roundoff = (
-                abs(phase_end - start) <= 4.0 * max(math.ulp(phase_end), math.ulp(start))
-                or round(phase_end * 1e9) == round(end * 1e9)
-            )
+            endpoint_roundoff = abs(phase_end - start) <= 4.0 * max(
+                math.ulp(phase_end), math.ulp(start)
+            ) or round(phase_end * 1e9) == round(end * 1e9)
             if start < phase_end < end and not endpoint_roundoff:
                 boundaries.append(phase_end)
         if end > start:
@@ -214,15 +211,20 @@ class Plan:
         for tick in ticks:
             time = tick / 1e9
             state = self.state(self.duration if tick == terminal_tick else time)
-            points.append(TrajectoryPoint(time, state.positions, state.velocities, state.accelerations))
+            points.append(
+                TrajectoryPoint(time, state.positions, state.velocities, state.accelerations)
+            )
         for p0, p1 in zip(points, points[1:]):
             h = p1.time - p0.time
             # Hermite jerk amplifies endpoint-position roundoff by at most 60/h^3.
             # Reject unresolvable short phases instead of widening the frozen
             # 1e-4 rad/s^3 encoding-error budget or emitting an unchecked stop.
             for axis, (q0, q1) in enumerate(zip(p0.positions, p1.positions)):
-                if (q0 == q1 and p0.velocities[axis] == p1.velocities[axis] == 0.0
-                        and p0.accelerations[axis] == p1.accelerations[axis] == 0.0):
+                if (
+                    q0 == q1
+                    and p0.velocities[axis] == p1.velocities[axis] == 0.0
+                    and p0.accelerations[axis] == p1.accelerations[axis] == 0.0
+                ):
                     continue
                 if 60.0 * (math.ulp(q0) + math.ulp(q1)) / h**3 > 1e-4:
                     raise ValueError("phase precision cannot satisfy the jerk encoding budget")
@@ -304,7 +306,9 @@ def stopping_points(plan: Plan, now: float, lead: float, period: float, limits: 
             # tiny initial interval without moving the first point into the future.
             start = phase_end
     nominal = now + lead
-    cuts = (nominal, min(nominal + period, plan.duration)) if nominal < plan.duration else (nominal,)
+    cuts = (
+        (nominal, min(nominal + period, plan.duration)) if nominal < plan.duration else (nominal,)
+    )
     error = None
     for candidate in cuts:
         tick = round(candidate * 1e9)
@@ -316,8 +320,9 @@ def stopping_points(plan: Plan, now: float, lead: float, period: float, limits: 
             stop = plan_stop(plan, cut, limits)
             prefix = plan.window_points(start, cut, period)
             points = prefix[:-1] + [
-                TrajectoryPoint(round((p.time + cut) * 1e9) / 1e9,
-                                p.positions, p.velocities, p.accelerations)
+                TrajectoryPoint(
+                    round((p.time + cut) * 1e9) / 1e9, p.positions, p.velocities, p.accelerations
+                )
                 for p in stop.points(period)
             ]
             if any(b.time <= a.time for a, b in zip(points, points[1:])):

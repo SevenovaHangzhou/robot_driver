@@ -15,9 +15,14 @@ class HeadExecution:
         operation = CURRENT_OPERATION.get()
         if operation:
             operation.defer()
-        record = {"id": operation.id if operation else uuid.uuid4().hex,
-                  "kind": kind, "state": "submitting", "message": "正在提交",
-                  "target": dict(target), "started_at": self.clock()}
+        record = {
+            "id": operation.id if operation else uuid.uuid4().hex,
+            "kind": kind,
+            "state": "submitting",
+            "message": "正在提交",
+            "target": dict(target),
+            "started_at": self.clock(),
+        }
         with self.lock:
             self.current = record
 
@@ -31,7 +36,12 @@ class HeadExecution:
             future = publish(positions)
         except Exception as exc:
             code = getattr(exc, "code", "")
-            finish("unknown" if not code or any(word in code for word in ("timeout", "unknown", "unconfirmed")) else "failed", str(exc))
+            finish(
+                "unknown"
+                if not code or any(word in code for word in ("timeout", "unknown", "unconfirmed"))
+                else "failed",
+                str(exc),
+            )
             raise
         with self.lock:
             record.update(state="executing", message="请求已接受，等待执行结果")
@@ -45,6 +55,7 @@ class HeadExecution:
                 finish(outcome["state"], outcome["message"])
             except Exception as exc:
                 finish("unknown", f"执行结果待确认：{exc}")
+
         future.add_done_callback(result)
 
     def snapshot(self):

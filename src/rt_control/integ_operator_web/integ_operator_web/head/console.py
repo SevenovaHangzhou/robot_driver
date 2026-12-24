@@ -145,7 +145,9 @@ class HeadConsole:
             positions = self._fresh_positions()
             if positions is None:
                 raise HeadError("feedback_stale", "头部关节反馈超时，无法原地保持")
-            self.execution.submit(self._publish, positions, dict(zip(self.joints, positions)), "hold")
+            self.execution.submit(
+                self._publish, positions, dict(zip(self.joints, positions)), "hold"
+            )
             self.target = dict(zip(self.joints, positions))
             return {"target": self.target}
 

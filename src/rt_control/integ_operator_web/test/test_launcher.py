@@ -24,12 +24,13 @@ LOOPBACK = """<?xml version="1.0"?>
 </profiles>"""
 
 
-@pytest.mark.parametrize('legacy', [['--jog-config', 'old.yaml'], ['--jog-motion-enabled'],
-                                    ['--poses', 'old.json']])
+@pytest.mark.parametrize(
+    "legacy", [["--jog-config", "old.yaml"], ["--jog-motion-enabled"], ["--poses", "old.json"]]
+)
 def test_removed_arguments_rejected_before_ros_startup(legacy, monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(launcher, 'get_package_share_directory', lambda _: str(tmp_path))
+    monkeypatch.setattr(launcher, "get_package_share_directory", lambda _: str(tmp_path))
     with pytest.raises(SystemExit) as exc:
-        launcher.main(['--cpus', '0', *legacy])
+        launcher.main(["--cpus", "0", *legacy])
     assert exc.value.code == 2 and legacy[0] in capsys.readouterr().err
 
 
@@ -43,14 +44,14 @@ def test_cpu_list_must_be_allowed_and_well_formed():
 
 def test_entry_script_does_not_restart_web_in_spawn_child(monkeypatch):
     calls = []
-    monkeypatch.setattr(launcher, 'main', lambda: calls.append('web') or 0)
-    entry = Path(__file__).resolve().parents[1] / 'scripts/integ_operator_web'
-    runpy.run_path(str(entry), run_name='__mp_main__')
+    monkeypatch.setattr(launcher, "main", lambda: calls.append("web") or 0)
+    entry = Path(__file__).resolve().parents[1] / "scripts/integ_operator_web"
+    runpy.run_path(str(entry), run_name="__mp_main__")
     assert not calls
     with pytest.raises(SystemExit) as result:
-        runpy.run_path(str(entry), run_name='__main__')
+        runpy.run_path(str(entry), run_name="__main__")
     assert result.value.code == 0
-    assert calls == ['web']
+    assert calls == ["web"]
 
 
 def test_ros_domain_must_be_explicit():

@@ -54,11 +54,11 @@ class StatusPage:
         self._model_file = model_file
         self._mesh_lookup = mesh_lookup
         self._view_meshes = view_meshes
-        self._mesh_prefix = (view_meshes.prefix.rstrip("/") if view_meshes else "/status-mesh")
+        self._mesh_prefix = view_meshes.prefix.rstrip("/") if view_meshes else "/status-mesh"
         self._sockets = set()
         self._snapshot_cache = None
         self._snapshot_lock = threading.Lock()
-        self._snapshot_at = -float('inf')
+        self._snapshot_at = -float("inf")
         self._status_period = status_period
 
     def start_background(self) -> None:

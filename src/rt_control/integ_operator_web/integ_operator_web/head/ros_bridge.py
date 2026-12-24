@@ -87,19 +87,32 @@ class HeadBridge(Node):
         with self._lock:
             self._goal = handle
         from concurrent.futures import Future
+
         completion = Future()
 
         def finished(response):
             try:
                 wrapped = response.result()
                 error = wrapped.result.error
-                state = "succeeded" if wrapped.status == 4 and error.code == 0 else (
-                    "cancelled" if wrapped.status == 5 else "failed")
-                completion.set_result({"state": state, "message": error.message or {
-                    "succeeded": "头部执行完成", "cancelled": "头部执行已取消",
-                    "failed": "头部执行失败"}[state]})
+                state = (
+                    "succeeded"
+                    if wrapped.status == 4 and error.code == 0
+                    else ("cancelled" if wrapped.status == 5 else "failed")
+                )
+                completion.set_result(
+                    {
+                        "state": state,
+                        "message": error.message
+                        or {
+                            "succeeded": "头部执行完成",
+                            "cancelled": "头部执行已取消",
+                            "failed": "头部执行失败",
+                        }[state],
+                    }
+                )
             except Exception as exc:
                 completion.set_exception(exc)
+
         handle.get_result_async().add_done_callback(finished)
         return completion
 

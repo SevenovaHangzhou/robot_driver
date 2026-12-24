@@ -86,124 +86,143 @@ def test_stop_near_the_end_never_passes_the_target():
     assert stop.target[0] <= DEG(30) + 1e-12
     assert stop.target[0] == pytest.approx(DEG(30))
     assert plan_stop(plan, plan.duration + 1.0, SPORT).duration == 0.0
+
+
 import math
 import pytest
-from integ_operator_web.arm.trajectory import Limits,plan_move
+from integ_operator_web.arm.trajectory import Limits, plan_move
 
-@pytest.mark.parametrize('speed',[2,5,10])
-@pytest.mark.parametrize('angle',[-170,-90,30,90,170])
-@pytest.mark.parametrize('budget',[32,2000])
-def test_bounded_spline_preserves_path_and_phase_boundaries(speed,angle,budget):
-    plan=plan_move([0.,.1],[math.radians(angle),.2],Limits(*map(math.radians,[speed,2*speed,8*speed])))
-    points=plan.bounded_points(.01,budget)
-    assert len(points)<=budget
-    assert points[0]==plan.state(0)
+
+@pytest.mark.parametrize("speed", [2, 5, 10])
+@pytest.mark.parametrize("angle", [-170, -90, 30, 90, 170])
+@pytest.mark.parametrize("budget", [32, 2000])
+def test_bounded_spline_preserves_path_and_phase_boundaries(speed, angle, budget):
+    plan = plan_move(
+        [0.0, 0.1],
+        [math.radians(angle), 0.2],
+        Limits(*map(math.radians, [speed, 2 * speed, 8 * speed])),
+    )
+    points = plan.bounded_points(0.01, budget)
+    assert len(points) <= budget
+    assert points[0] == plan.state(0)
     assert points[-1].time == round(plan.duration * 1e9) / 1e9
     assert points[-1].positions == plan.state(plan.duration).positions
     assert points[-1].velocities == plan.state(plan.duration).velocities
     assert points[-1].accelerations == plan.state(plan.duration).accelerations
-    assert all(a.time<b.time for a,b in zip(points,points[1:]))
-    original_count=math.ceil(plan.duration/.01-1e-9)+1
-    if original_count<=budget:
-        assert points==plan.points(.01)
+    assert all(a.time < b.time for a, b in zip(points, points[1:]))
+    original_count = math.ceil(plan.duration / 0.01 - 1e-9) + 1
+    if original_count <= budget:
+        assert points == plan.points(0.01)
         return
-    t=0
-    for duration,_ in plan.profile.segments:
-        t+=duration
-        assert any(abs(p.time-t)<1e-10 for p in points)
+    t = 0
+    for duration, _ in plan.profile.segments:
+        t += duration
+        assert any(abs(p.time - t) < 1e-10 for p in points)
     # Hermite quintic reconstruction from q/v/a endpoints, as used by JTC.
-    for a,b in zip(points,points[1:]):
-        h=b.time-a.time
+    for a, b in zip(points, points[1:]):
+        h = b.time - a.time
         for joint in range(2):
-            c0=a.positions[joint];c1=h*a.velocities[joint];c2=h*h*a.accelerations[joint]/2
-            x=b.positions[joint]-c0-c1-c2
-            y=h*b.velocities[joint]-c1-2*c2
-            z=h*h*b.accelerations[joint]-2*c2
-            c3=10*x-4*y+z/2;c4=-15*x+7*y-z;c5=6*x-3*y+z/2
-            for u in [.25,.5,.75]:
-                q=c0+c1*u+c2*u**2+c3*u**3+c4*u**4+c5*u**5
-                assert q==pytest.approx(plan.state(a.time+h*u).positions[joint],abs=2e-12)
+            c0 = a.positions[joint]
+            c1 = h * a.velocities[joint]
+            c2 = h * h * a.accelerations[joint] / 2
+            x = b.positions[joint] - c0 - c1 - c2
+            y = h * b.velocities[joint] - c1 - 2 * c2
+            z = h * h * b.accelerations[joint] - 2 * c2
+            c3 = 10 * x - 4 * y + z / 2
+            c4 = -15 * x + 7 * y - z
+            c5 = 6 * x - 3 * y + z / 2
+            for u in [0.25, 0.5, 0.75]:
+                q = c0 + c1 * u + c2 * u**2 + c3 * u**3 + c4 * u**4 + c5 * u**5
+                assert q == pytest.approx(plan.state(a.time + h * u).positions[joint], abs=2e-12)
+
 
 def test_j4_low2_regression():
-    plan=plan_move([0.],[math.radians(-90)],Limits(*map(math.radians,[2,4,16])))
-    assert len(plan.points(.01))>4500
-    assert len(plan.bounded_points(.01,2000))<=2000
-
+    plan = plan_move([0.0], [math.radians(-90)], Limits(*map(math.radians, [2, 4, 16])))
+    assert len(plan.points(0.01)) > 4500
+    assert len(plan.bounded_points(0.01, 2000)) <= 2000
 
 
 from integ_operator_web.arm.trajectory import brake, Profile, Plan, stopping_points
 
 
-@pytest.mark.parametrize("velocity,acceleration", [(2., 5.), (2., -5.), (5., 0.), (.3125, -5.)])
+@pytest.mark.parametrize(
+    "velocity,acceleration", [(2.0, 5.0), (2.0, -5.0), (5.0, 0.0), (0.3125, -5.0)]
+)
 def test_s01_full_state_brake(velocity, acceleration):
     limits = Limits(*map(DEG, [5, 10, 40]))
     profile = brake(DEG(velocity), limits, DEG(acceleration))
     assert profile.initial_velocity == DEG(velocity)
     assert profile.initial_acceleration == DEG(acceleration)
     raw_terminal(profile)
-    check_points(Plan((0.,), (1.,), profile).points(.01), limits)
+    check_points(Plan((0.0,), (1.0,), profile).points(0.01), limits)
 
 
-@pytest.mark.parametrize("velocity,acceleration", [(.01, -10.), (5., 1.), (1., 11.), (-1., 0.), (float('nan'), 0.)])
+@pytest.mark.parametrize(
+    "velocity,acceleration",
+    [(0.01, -10.0), (5.0, 1.0), (1.0, 11.0), (-1.0, 0.0), (float("nan"), 0.0)],
+)
 def test_s01_unreachable_braking_state_is_rejected(velocity, acceleration):
     with pytest.raises(ValueError):
         brake(DEG(velocity), Limits(*map(DEG, [5, 10, 40])), DEG(acceleration))
 
 
-@pytest.mark.parametrize("angle", [.2, -3., 15., -170.])
-@pytest.mark.parametrize("speed", [2., 5., 10., 30.])
+@pytest.mark.parametrize("angle", [0.2, -3.0, 15.0, -170.0])
+@pytest.mark.parametrize("speed", [2.0, 5.0, 10.0, 30.0])
 def test_s01_normal_and_stop_phase_boundaries_and_raw_rest(angle, speed):
-    limits = Limits(*map(DEG, [speed, 2*speed, 8*speed]))
-    plan = plan_move((.13, -.2, .3), (.13+DEG(angle), -.2-DEG(angle)/2, .3), limits)
-    check_points(plan.bounded_points(.01, 32), limits)
+    limits = Limits(*map(DEG, [speed, 2 * speed, 8 * speed]))
+    plan = plan_move((0.13, -0.2, 0.3), (0.13 + DEG(angle), -0.2 - DEG(angle) / 2, 0.3), limits)
+    check_points(plan.bounded_points(0.01, 32), limits)
     raw_terminal(plan.profile)
-    phase = 0.; cuts = [0., plan.duration/3, plan.duration-0.0001, plan.duration]
+    phase = 0.0
+    cuts = [0.0, plan.duration / 3, plan.duration - 0.0001, plan.duration]
     for duration, _ in plan.profile.segments:
         phase += duration
-        cuts.extend(t for t in (phase-.005, phase, phase+.005) if 0 <= t <= plan.duration)
+        cuts.extend(t for t in (phase - 0.005, phase, phase + 0.005) if 0 <= t <= plan.duration)
     for cut in cuts:
         stop = plan_stop(plan, cut, limits)
-        a, b = plan.state(cut), stop.state(0.)
+        a, b = plan.state(cut), stop.state(0.0)
         assert b.positions == pytest.approx(a.positions, abs=1e-10)
         assert b.velocities == pytest.approx(a.velocities, abs=1e-10)
         assert b.accelerations == pytest.approx(a.accelerations, abs=1e-10)
         raw_terminal(stop.profile)
-        bounds = [(min(x,y),max(x,y)) for x,y in zip(plan.start,plan.target)]
-        if cut == plan.duration-0.0001:
+        bounds = [(min(x, y), max(x, y)) for x, y in zip(plan.start, plan.target)]
+        if cut == plan.duration - 0.0001:
             with pytest.raises(ValueError, match="phase precision"):
-                stop.points(.01)
+                stop.points(0.01)
         else:
-            check_points(stop.points(.01), limits, bounds=bounds)
+            check_points(stop.points(0.01), limits, bounds=bounds)
 
 
 def test_s01_tiny_boundary_cannot_silently_collapse_on_wire():
-    plan = Plan((0.,), (1.,), Profile(((.4e-9, 1.), (.01, -1.))))
+    plan = Plan((0.0,), (1.0,), Profile(((0.4e-9, 1.0), (0.01, -1.0))))
     with pytest.raises(ValueError, match="distinct nanoseconds"):
-        plan.points(.01)
+        plan.points(0.01)
 
 
 def test_s01_missing_phase_budget_is_rejected():
-    plan = plan_move((0.,), (1.,), LEISURE)
+    plan = plan_move((0.0,), (1.0,), LEISURE)
     with pytest.raises(ValueError, match="point budget"):
-        plan.bounded_points(.01, 2)
+        plan.bounded_points(0.01, 2)
 
 
-@pytest.mark.parametrize("speed", [2., 5., 10., 30.])
-@pytest.mark.parametrize("angle", [.2, -3., 15., -170.])
+@pytest.mark.parametrize("speed", [2.0, 5.0, 10.0, 30.0])
+@pytest.mark.parametrize("angle", [0.2, -3.0, 15.0, -170.0])
 def test_stop_splice_near_phase_boundaries_respects_full_interpolation(speed, angle):
-    limits = Limits(*map(DEG, [speed, 2*speed, 8*speed]))
-    plan = plan_move((.13, -.2), (.13+DEG(angle), -.2-DEG(angle)/2), limits)
-    boundary = 0.
-    times = [0., plan.duration / 2, plan.duration-.0201, plan.duration+.01]
+    limits = Limits(*map(DEG, [speed, 2 * speed, 8 * speed]))
+    plan = plan_move((0.13, -0.2), (0.13 + DEG(angle), -0.2 - DEG(angle) / 2), limits)
+    boundary = 0.0
+    times = [0.0, plan.duration / 2, plan.duration - 0.0201, plan.duration + 0.01]
     for duration, _ in plan.profile.segments:
         boundary += duration
-        times.extend(boundary-.02+offset for offset in [-1e-6, 0., 1e-6])
-    for now in (t for t in times if t >= 0.):
-        stop, cut, points = stopping_points(plan, now, .02, .01, limits)
-        assert now <= cut <= now+.03+1e-9
-        assert max(0., now-.01)-1e-9 <= points[0].time <= now+1e-9
-        before, after = plan.state(cut), stop.state(0.)
-        for name in ['positions', 'velocities', 'accelerations']:
+        times.extend(boundary - 0.02 + offset for offset in [-1e-6, 0.0, 1e-6])
+    for now in (t for t in times if t >= 0.0):
+        stop, cut, points = stopping_points(plan, now, 0.02, 0.01, limits)
+        assert now <= cut <= now + 0.03 + 1e-9
+        assert max(0.0, now - 0.01) - 1e-9 <= points[0].time <= now + 1e-9
+        before, after = plan.state(cut), stop.state(0.0)
+        for name in ["positions", "velocities", "accelerations"]:
             assert getattr(after, name) == pytest.approx(getattr(before, name), abs=1e-10)
-        check_points(points, limits, bounds=[(min(a,b),max(a,b)) for a,b in zip(plan.start,plan.target)])
+        check_points(
+            points, limits, bounds=[(min(a, b), max(a, b)) for a, b in zip(plan.start, plan.target)]
+        )
         raw_terminal(stop.profile)

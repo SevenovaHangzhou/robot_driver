@@ -108,8 +108,12 @@ class LogStation:
     """Polls one station; a failed poll keeps the previous answer and marks it stale."""
 
     def __init__(
-        self, base: str, period: float = POLL_PERIOD_S, timeout: float = REQUEST_TIMEOUT_S,
-        *, public_base: str = "",
+        self,
+        base: str,
+        period: float = POLL_PERIOD_S,
+        timeout: float = REQUEST_TIMEOUT_S,
+        *,
+        public_base: str = "",
     ):
         self.base = base.rstrip("/")
         self.public_base = public_base.rstrip("/") or self.base
@@ -154,7 +158,9 @@ class LogStation:
                 "error": "not_configured" if not self.base else self._error or "pending",
             }
         result = dict(self._last, error=self._error)
-        elapsed = max(0.0, time.monotonic() - self._received_at) if self._received_at is not None else 0.0
+        elapsed = (
+            max(0.0, time.monotonic() - self._received_at) if self._received_at is not None else 0.0
+        )
         if result.get("cycle"):
             cycle = dict(result["cycle"])
             age = cycle.get("age_s")

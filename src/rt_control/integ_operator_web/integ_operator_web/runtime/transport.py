@@ -15,8 +15,9 @@ async def command_reply(ws, endpoint, raw, connection, login, client, audit, pre
         await ws.send_json({"type": "result", "id": None, "ok": False, "error": "bad_json"})
         return
     kind, request_id = message.pop("type"), message.pop("id", None)
-    operation = Operation(audit, prefix + kind, message, session=login, client=client,
-                          request_id=request_id)
+    operation = Operation(
+        audit, prefix + kind, message, session=login, client=client, request_id=request_id
+    )
     token = CURRENT_OPERATION.set(operation)
     try:
         result = await asyncio.to_thread(endpoint.command, kind, connection, message)
@@ -27,8 +28,11 @@ async def command_reply(ws, endpoint, raw, connection, login, client, audit, pre
         reply = {"ok": False, "error": "bad_request", "message": f"请求参数无效：{exc}"}
     except Exception:
         logging.getLogger(__name__).exception("operator command failed: %s", operation.id)
-        reply = {"ok": False, "error": "operation_unknown",
-                 "message": "请求异常，结果待确认；请核对设备状态和操作记录，没有自动重试"}
+        reply = {
+            "ok": False,
+            "error": "operation_unknown",
+            "message": "请求异常，结果待确认；请核对设备状态和操作记录，没有自动重试",
+        }
     finally:
         CURRENT_OPERATION.reset(token)
     operation.reply(reply)

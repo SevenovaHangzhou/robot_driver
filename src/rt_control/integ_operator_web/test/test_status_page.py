@@ -29,6 +29,8 @@ def battery(present=True, soc=82.0, current=6.1, temperature=31.0, at=0.0):
         },
         at,
     )
+
+
 ROLES = {
     "lift": "updown",
     "head_yaw": "yaw_joint",

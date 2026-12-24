@@ -127,12 +127,13 @@ def arm_page(arm, sessions, operators, audit, static_dir):
 
     config = config_from_mapping(yaml.safe_load(arm["config"].read_text(encoding="utf-8")))
     bridge = RosBridge(arm["joint_state_topic"], vacuum_ros=arm.get("vacuum_ros", False))
-    console = ArmConsole(config, "", bridge, robot_id=arm.get('robot_id', ''))
+    console = ArmConsole(config, "", bridge, robot_id=arm.get("robot_id", ""))
     bridge.attach_console(console)
     spin_in_background(bridge)
     vacuum = None
     if bridge.pumps is not None:
         from .arm.ros_vacuum import RosVacuum
+
         vacuum = RosVacuum(pumps=bridge.pumps)
     page = ArmPage(
         console,
@@ -150,7 +151,8 @@ def arm_page(arm, sessions, operators, audit, static_dir):
         battery_keys=bridge.battery_keys,
     )
     console.target_collision = TargetCollision(
-        arm.get('target_settings'), lambda path: resolve_mesh(path, page._view_lookup))
+        arm.get("target_settings"), lambda path: resolve_mesh(path, page._view_lookup)
+    )
     return page, bridge
 
 

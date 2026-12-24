@@ -35,8 +35,11 @@ class Operators:
         """Only current page leases; never expose login/session identifiers."""
         held = [(page, holder()) for page, holder in self._holders.items()]
         with self._lock:
-            return [{"page": page, "ip": self._ip_of.get(connection) or None}
-                    for page, connection in held if connection is not None]
+            return [
+                {"page": page, "ip": self._ip_of.get(connection) or None}
+                for page, connection in held
+                if connection is not None
+            ]
 
     def may_acquire(self, page: str, connection: str) -> bool:
         with self._lock:

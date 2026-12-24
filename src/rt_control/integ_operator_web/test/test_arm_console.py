@@ -87,9 +87,7 @@ class Driver:
 @pytest.fixture
 def setup():
     clock, driver = Clock(), Driver()
-    console = ArmConsole(
-        config_from_mapping(CONFIG), "left_arm_jtc", driver, clock=clock
-    )
+    console = ArmConsole(config_from_mapping(CONFIG), "left_arm_jtc", driver, clock=clock)
     console.set_model(load_arm_model(URDF, JOINTS))
     console.update(
         positions={"left_joint1": 0.0, "left_joint2": 0.2},
@@ -120,7 +118,10 @@ def test_vacuum_pressure_is_independent_and_expires_without_motion_effects(setup
     clock.now += 0.3
     readings = console.status("s1")["vacuum_pressure"]
     assert readings["left"] == {
-        "pressure_kpa": None, "valid": False, "error": "stale", "unit": "kPa"
+        "pressure_kpa": None,
+        "valid": False,
+        "error": "stale",
+        "unit": "kPa",
     }
     assert readings["right"]["pressure_kpa"] == -10.0
     console.update_vacuum_pressure("left", 0.0, True)
@@ -129,13 +130,18 @@ def test_vacuum_pressure_is_independent_and_expires_without_motion_effects(setup
     assert driver.cancelled == 0
 
 
-@pytest.mark.parametrize("pressure,valid,error,unit,expected", [
-    (-1.0, False, "modbus_timeout", "kPa", "modbus_timeout"),
-    (float("nan"), True, "", "kPa", "non_finite"),
-    (float("inf"), True, "", "kPa", "non_finite"),
-    (-1.0, True, "", "MPa", "invalid_unit"),
-])
-def test_vacuum_pressure_invalid_samples_hide_previous_number(setup, pressure, valid, error, unit, expected):
+@pytest.mark.parametrize(
+    "pressure,valid,error,unit,expected",
+    [
+        (-1.0, False, "modbus_timeout", "kPa", "modbus_timeout"),
+        (float("nan"), True, "", "kPa", "non_finite"),
+        (float("inf"), True, "", "kPa", "non_finite"),
+        (-1.0, True, "", "MPa", "invalid_unit"),
+    ],
+)
+def test_vacuum_pressure_invalid_samples_hide_previous_number(
+    setup, pressure, valid, error, unit, expected
+):
     console, _, _ = setup
     console.update_vacuum_pressure("left", -50.0, True)
     console.update_vacuum_pressure("left", pressure, valid, error, unit)
@@ -336,13 +342,19 @@ def test_mesh_lookup_accepts_symlink_installed_meshes(tmp_path):
 def test_mixed_joint_units_keep_metres_in_trajectory(setup):
     console, driver, _ = setup
     # Change the second joint to a linear joint, keeping the same controlled names.
-    mixed = URDF.replace('name="left_joint2" type="revolute"',
-                         'name="left_joint2" type="prismatic"')
+    mixed = URDF.replace(
+        'name="left_joint2" type="revolute"', 'name="left_joint2" type="prismatic"'
+    )
     console.model = load_arm_model(mixed, JOINTS)
     from dataclasses import replace
     from integ_operator_web.arm.trajectory import Limits
-    console.config = replace(console.config, gears=tuple(
-        replace(g, prismatic_limits=Limits(.03, .06, .24)) for g in console.config.gears))
+
+    console.config = replace(
+        console.config,
+        gears=tuple(
+            replace(g, prismatic_limits=Limits(0.03, 0.06, 0.24)) for g in console.config.gears
+        ),
+    )
     info = console.static_info()
     assert [j["kind"] for j in info["joints"]] == ["revolute", "prismatic"]
     target = {"left_joint1": 0.0, "left_joint2": 0.3}
@@ -359,7 +371,8 @@ def test_upstream_lift_is_included_in_preview_with_arms_first():
     model_xml = URDF.replace('name="fix" type="fixed"', 'name="fix" type="prismatic"').replace(
         '<parent link="world"/><child link="mount"/></joint>',
         '<parent link="world"/><child link="mount"/>'
-        '<limit lower="-1.05" upper="0" velocity="0.1666" effort="10"/></joint>')
+        '<limit lower="-1.05" upper="0" velocity="0.1666" effort="10"/></joint>',
+    )
     model = load_arm_model(model_xml, JOINTS + ["fix"])
     assert model.root_link == "world"
     assert set(model.arm_links) == {"mount", "l1", "l2"}
@@ -369,8 +382,12 @@ def test_upstream_lift_is_included_in_preview_with_arms_first():
 
 def test_prismatic_margin_is_millimetres_not_degrees(setup):
     console, _, _ = setup
-    mixed = URDF.replace('name="left_joint2" type="revolute"', 'name="left_joint2" type="prismatic"')
-    mixed = mixed.replace('lower="-0.5" upper="2.0" velocity="0.1"', 'lower="-1.05" upper="0" velocity="0.1"')
+    mixed = URDF.replace(
+        'name="left_joint2" type="revolute"', 'name="left_joint2" type="prismatic"'
+    )
+    mixed = mixed.replace(
+        'lower="-0.5" upper="2.0" velocity="0.1"', 'lower="-1.05" upper="0" velocity="0.1"'
+    )
     console.model = load_arm_model(mixed, JOINTS)
     (r_lo, r_hi), (p_lo, p_hi) = console.bounds()
     assert (r_lo, r_hi) == pytest.approx((-1.0 + math.radians(2.0), 1.0 - math.radians(2.0)))

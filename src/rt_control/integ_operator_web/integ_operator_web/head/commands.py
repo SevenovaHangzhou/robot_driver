@@ -34,12 +34,12 @@ class HeadCommands:
         permit, confirmed = None, False
         try:
             if self._arm_control is not None:
-                permit = self._arm_control.begin_scope_operation('head', connection)
+                permit = self._arm_control.begin_scope_operation("head", connection)
             result = self._exclusive(call)
             confirmed = True
             return result
         except Exception as exc:
-            if hasattr(exc, 'code') and not isinstance(exc, HeadError):
+            if hasattr(exc, "code") and not isinstance(exc, HeadError):
                 raise HeadError(exc.code, str(exc)) from exc
             raise
         finally:

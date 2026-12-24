@@ -44,8 +44,10 @@ class ArmModel:
     root_link: str
     browser_urdf: str
     arm_links: tuple[str, ...] = ()  # links moved by the controlled joints (target preview)
-    source_sha256: str = ''
-    source_xml: str = ''  # Exact live URDF, including collision geometry for the joint target check.
+    source_sha256: str = ""
+    source_xml: str = (
+        ""  # Exact live URDF, including collision geometry for the joint target check.
+    )
 
 
 def load_arm_model(
@@ -58,7 +60,9 @@ def load_arm_model(
     if not joints:
         if not robot.findall("link"):
             raise ModelError("browser model has no links")
-        return ArmModel((), "", _robot_view(robot, mesh_prefix), (), sha256(urdf.encode()).hexdigest(), urdf)
+        return ArmModel(
+            (), "", _robot_view(robot, mesh_prefix), (), sha256(urdf.encode()).hexdigest(), urdf
+        )
     elements = {joint.get("name"): joint for joint in robot.findall("joint")}
     limits = []
     for name in joints:
@@ -91,8 +95,12 @@ def load_arm_model(
         ancestors.append(chain)
     root = next(link for link in ancestors[0] if all(link in chain for chain in ancestors))
     return ArmModel(
-        tuple(limits), root, _robot_view(robot, mesh_prefix), _arm_links(robot, root, set(joints)),
-        sha256(urdf.encode()).hexdigest(), urdf,
+        tuple(limits),
+        root,
+        _robot_view(robot, mesh_prefix),
+        _arm_links(robot, root, set(joints)),
+        sha256(urdf.encode()).hexdigest(),
+        urdf,
     )
 
 

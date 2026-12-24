@@ -34,8 +34,13 @@ KEPT = {
     "jerk_deg_s3",
     "alignment_deg",
     "release_deg",
-    "mode", "output", "expected", "request_id",
-    "model_sha256", "scope", "joint_names",
+    "mode",
+    "output",
+    "expected",
+    "request_id",
+    "model_sha256",
+    "scope",
+    "joint_names",
 }
 
 CURRENT_OPERATION = ContextVar("operator_operation", default=None)
@@ -52,8 +57,16 @@ class Operation:
         self.event("requested")
 
     def event(self, phase, *, ok=True, message="", error=""):
-        self.audit.record(self.action, self.body, ok=ok, message=message, error=error,
-                          operation_id=self.id, phase=phase, **self.identity)
+        self.audit.record(
+            self.action,
+            self.body,
+            ok=ok,
+            message=message,
+            error=error,
+            operation_id=self.id,
+            phase=phase,
+            **self.identity,
+        )
 
     def defer(self):
         with self.lock:
@@ -73,8 +86,13 @@ class Operation:
                 return
             if not reply["ok"]:
                 code = reply.get("error", "")
-                self.finish("unknown" if any(s in code for s in ("timeout", "unknown", "unconfirmed"))
-                            else "failed", reply.get("message", ""), code)
+                self.finish(
+                    "unknown"
+                    if any(s in code for s in ("timeout", "unknown", "unconfirmed"))
+                    else "failed",
+                    reply.get("message", ""),
+                    code,
+                )
             elif self.deferred:
                 self.event("accepted")
             else:

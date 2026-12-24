@@ -21,8 +21,14 @@ class Vacuum:
 def test_speed_command_reuses_operator_lease_and_sends_both_pumps():
     vacuum = Vacuum()
     commands = ArmCommands(Console(), None, None, None, vacuum)
-    assert commands.command("vacuum_speed", "operator", {"pump": "left", "voltage": 2.5})["message"] == "verified"
-    assert commands.command("vacuum_speed", "operator", {"pump": "right", "voltage": 1.0})["message"] == "verified"
+    assert (
+        commands.command("vacuum_speed", "operator", {"pump": "left", "voltage": 2.5})["message"]
+        == "verified"
+    )
+    assert (
+        commands.command("vacuum_speed", "operator", {"pump": "right", "voltage": 1.0})["message"]
+        == "verified"
+    )
     assert vacuum.calls == [("left", 2.5), ("right", 1.0)]
 
 

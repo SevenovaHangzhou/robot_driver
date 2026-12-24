@@ -42,11 +42,15 @@ def test_the_group_with_the_page_joints_provides_the_standstill_service():
     # First answer: only the group names are known.
     receive(b, (), strings("arms", "base"))
     assert b._motion_groups == ("arms", "base") and b._readback.motion_joints == ()
-    receive(b, ("arms", "base"), strings("arms", "base"), strings(*ARMS), strings("steer1", "wheel1"))
+    receive(
+        b, ("arms", "base"), strings("arms", "base"), strings(*ARMS), strings("steer1", "wheel1")
+    )
     assert created == ["/enable_manager/arms/confirm_standstill"]
     assert b._readback.motion_joints == ARMS
     # The same answer again keeps the client.
-    receive(b, ("arms", "base"), strings("arms", "base"), strings(*ARMS), strings("steer1", "wheel1"))
+    receive(
+        b, ("arms", "base"), strings("arms", "base"), strings(*ARMS), strings("steer1", "wheel1")
+    )
     assert created == ["/enable_manager/arms/confirm_standstill"]
 
 

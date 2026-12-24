@@ -33,11 +33,16 @@ class ConsoleService(YomkService):
 
     def init(self):
         if self._command is not None:
-            self.install_func("/command", self.command, Command.TYPE_NAME,
-                              "Execute a validated operator command")
+            self.install_func(
+                "/command", self.command, Command.TYPE_NAME, "Execute a validated operator command"
+            )
         if self._snapshot is not None:
-            self.install_func("/snapshot", self.snapshot, Snapshot.TYPE_NAME,
-                              "Read current state without acquiring control")
+            self.install_func(
+                "/snapshot",
+                self.snapshot,
+                Snapshot.TYPE_NAME,
+                "Read current state without acquiring control",
+            )
         return 0
 
     def command(self, message):
@@ -45,8 +50,9 @@ class ConsoleService(YomkService):
         if not value:
             return Response(ResStatus.Invalid, value.error)
         command = value.msg
-        return Response(ResStatus.Succeeded, data=self._command(
-            command.kind, command.connection, command.body))
+        return Response(
+            ResStatus.Succeeded, data=self._command(command.kind, command.connection, command.body)
+        )
 
     def snapshot(self, message):
         value = unpack(message, Snapshot)

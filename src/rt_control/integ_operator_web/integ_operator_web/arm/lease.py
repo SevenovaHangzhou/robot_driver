@@ -26,12 +26,7 @@ class ArmLease:
     def _sync_authority(self):
         owner = self.authority.owner()
         phase = self.authority.poll()["phase"]
-        if (
-            self._execution is not None
-            or self._enable_busy
-            or self._scope_busy
-            or self._mode_busy
-        ):
+        if self._execution is not None or self._enable_busy or self._scope_busy or self._mode_busy:
             return
         since = max(self.authority.changed_at, self._authority_outcome_at)
         if self._authority_unknown or not self.idle_probe(since):

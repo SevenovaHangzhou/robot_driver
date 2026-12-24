@@ -46,8 +46,13 @@ def _duration(seconds: float) -> Duration:
 class RosBridge(Node):
     """Feeds ``ArmConsole`` and implements its ``Driver`` protocol."""
 
-    def __init__(self, joint_state_topic: str, *, node_name="integ_operator_web_arm",
-                 vacuum_ros: bool = False) -> None:
+    def __init__(
+        self,
+        joint_state_topic: str,
+        *,
+        node_name="integ_operator_web_arm",
+        vacuum_ros: bool = False,
+    ) -> None:
         super().__init__(node_name)
         self.console: Optional[ArmConsole] = None
         self._group = ReentrantCallbackGroup()
@@ -80,9 +85,11 @@ class RosBridge(Node):
         pressure_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         for side in ("left", "right"):
             self.create_subscription(
-                FluidPressure, f"/rt/vacuum/{side}/pressure",
+                FluidPressure,
+                f"/rt/vacuum/{side}/pressure",
                 partial(self._vacuum_pressure, side),
-                pressure_qos, callback_group=self._group,
+                pressure_qos,
+                callback_group=self._group,
             )
         services = EnableServices(self, self._group, ConsoleError)
         self.set_enabled = services.set_enabled
@@ -140,8 +147,9 @@ class RosBridge(Node):
             if capability is not None:
                 self.console.controller = capability["controller"]
             self.console.update(
-                capability=capability, mock=None if capability is None else capability["mock"],
-                scope_has_arms=scope_has_arms
+                capability=capability,
+                mock=None if capability is None else capability["mock"],
+                scope_has_arms=scope_has_arms,
             )
 
     def _request(self, key: str, client, request, callback: Callable) -> None:
@@ -175,9 +183,12 @@ class RosBridge(Node):
         if self._standstill_parameters is not None:
             groups = self._motion_groups
             names = ["motion_groups", *(f"{group}.motion_joints" for group in groups)]
-            self._request("standstill_joints", self._standstill_parameters,
+            self._request(
+                "standstill_joints",
+                self._standstill_parameters,
                 GetParameters.Request(names=names),
-                lambda response: self._received_standstill_joints(groups, response))
+                lambda response: self._received_standstill_joints(groups, response),
+            )
         if self._controller_parameters is not None:
             self._request(
                 "joints",
@@ -197,7 +208,8 @@ class RosBridge(Node):
         elif self._standstill_parameters is None:
             self._manager = managers[0].name
             self._standstill_parameters = self.create_client(
-                GetParameters, f"/{self._manager}/get_parameters", callback_group=self._group)
+                GetParameters, f"/{self._manager}/get_parameters", callback_group=self._group
+            )
         self._readback.evidence.controllers(response.controller, self._controller)
         active = any(
             c.name == self._controller and c.state == "active" for c in response.controller
@@ -210,13 +222,24 @@ class RosBridge(Node):
             self._readback.motion_joints = ()
             return
         self._motion_groups = tuple(values[0].string_array_value)
-        joints = {group: tuple(value.string_array_value) for group, value in zip(groups, values[1:])}
-        group = next((g for g, names in joints.items() if names == tuple(self.console.joint_names)), "")
+        joints = {
+            group: tuple(value.string_array_value) for group, value in zip(groups, values[1:])
+        }
+        group = next(
+            (g for g, names in joints.items() if names == tuple(self.console.joint_names)), ""
+        )
         if group != self._standstill_group:
             self._readback.evidence.confirm_standstill(False, time.monotonic())
             self._readback.pending = None
-            self._readback.standstill_client = None if not group else self.create_client(
-                Trigger, f"/{self._manager}/{group}/confirm_standstill", callback_group=self._group)
+            self._readback.standstill_client = (
+                None
+                if not group
+                else self.create_client(
+                    Trigger,
+                    f"/{self._manager}/{group}/confirm_standstill",
+                    callback_group=self._group,
+                )
+            )
             self._standstill_group = group
         self._readback.motion_joints = joints.get(group, ())
         self._readback.motion_joints_at = time.monotonic()
@@ -249,7 +272,9 @@ class RosBridge(Node):
     def _vacuum_pressure(self, side: str, message: FluidPressure) -> None:
         # R-OUT-05L/R: gauge Pa, negative for vacuum; invalid samples are never published.
         if self.console is not None:
-            self.console.update_vacuum_pressure(side, message.fluid_pressure / 1000.0, True, "", "kPa")
+            self.console.update_vacuum_pressure(
+                side, message.fluid_pressure / 1000.0, True, "", "kPa"
+            )
 
     def _joint_states(self, message: JointState) -> None:
         if self.console is None or len(message.name) != len(message.position):
@@ -304,7 +329,7 @@ class RosBridge(Node):
                 handle = future.result()
             except Exception as exc:
                 self._readback.evidence.resolved(unknown=True)
-                done(False, f'轨迹接收结果未确认：{exc}')
+                done(False, f"轨迹接收结果未确认：{exc}")
                 return
             if not handle.accepted:
                 self._readback.evidence.resolved()
@@ -318,7 +343,7 @@ class RosBridge(Node):
                     wrapped = result_future.result()
                 except Exception as exc:
                     self._readback.evidence.resolved(unknown=True)
-                    done(False, f'轨迹结束结果未确认：{exc}')
+                    done(False, f"轨迹结束结果未确认：{exc}")
                     return
                 result = wrapped.result
                 ok = wrapped.status == 4 and result.error_code == 0  # STATUS_SUCCEEDED
@@ -333,7 +358,7 @@ class RosBridge(Node):
                 handle.get_result_async().add_done_callback(finished)
             except Exception as exc:
                 self._readback.evidence.resolved(unknown=True)
-                done(False, f'轨迹结束请求结果未确认：{exc}')
+                done(False, f"轨迹结束请求结果未确认：{exc}")
 
         if takeover_deadline is not None and time.monotonic() >= takeover_deadline:
             raise RuntimeError("停车发送已超过接管时刻；取消/保持及受限停止未确认")

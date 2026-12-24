@@ -107,9 +107,11 @@ def test_manual_selection_leaves_enable_admission_to_mode_service(setup):
     c, driver, _, io = arm_rig(setup, "jtc")
     c.robot.enable_state = "IDLE"
     calls = []
+
     def reject(target):
         calls.append(target)
         raise ModeError("mode_rejected", "not_enabled")
+
     c.modes.switch = reject
     with pytest.raises(ModeError, match="not_enabled"):
         c.modes.switch_manual("s1", "rolling")
@@ -203,12 +205,14 @@ def test_switch_in_flight_cannot_be_preempted_or_publish_after_cancellation(setu
 
 
 @pytest.mark.parametrize("source,target", [("jtc", "rolling"), ("rolling", "jtc"), ("jtc", "jtc")])
-def test_manual_switch_only_selects_hold_and_waits_for_fresh_handoff_evidence(setup, source, target):
+def test_manual_switch_only_selects_hold_and_waits_for_fresh_handoff_evidence(
+    setup, source, target
+):
     c, driver, _, io = arm_rig(setup, source)
     owner = c.authority.owner()
     result = c.modes.switch_manual("s1", target)
-    assert result['control_mode']['current'] == target
-    assert result['control_mode']['automatic'] and result['control_mode']['manual_supported']
+    assert result["control_mode"]["current"] == target
+    assert result["control_mode"]["automatic"] and result["control_mode"]["manual_supported"]
     assert io.calls == ([] if source == target else [target])
     assert not driver.sent and driver.cancelled == 0 and c._execution is None
     assert not c._mode_busy and c.authority.owner() == owner
@@ -219,51 +223,55 @@ def test_manual_switch_only_selects_hold_and_waits_for_fresh_handoff_evidence(se
     assert c.authority.owner() is None and not driver.sent
 
 
-@pytest.mark.parametrize("bad", ['lease', 'feedback', 'enable_busy',
-    'scope_busy', 'moving', 'unknown', 'service', 'goal'])
+@pytest.mark.parametrize(
+    "bad",
+    ["lease", "feedback", "enable_busy", "scope_busy", "moving", "unknown", "service", "goal"],
+)
 def test_manual_switch_preserves_motion_and_lease_guards(setup, bad):
-    c, driver, clock, io = arm_rig(setup, 'rolling')
-    connection = 's1'
-    if bad == 'lease':
-        connection = 'other'
-    elif bad == 'feedback':
-        clock.now += .3
+    c, driver, clock, io = arm_rig(setup, "rolling")
+    connection = "s1"
+    if bad == "lease":
+        connection = "other"
+    elif bad == "feedback":
+        clock.now += 0.3
         c.robot.enable_at = clock()
-    elif bad == 'enable_busy':
+    elif bad == "enable_busy":
         c._enable_busy = True
-    elif bad == 'scope_busy':
+    elif bad == "scope_busy":
         c._scope_busy = True
-    elif bad == 'moving':
+    elif bad == "moving":
         c._execution = object()
-    elif bad == 'unknown':
+    elif bad == "unknown":
         c._authority_unknown = True
-    elif bad == 'service':
+    elif bad == "service":
         c.modes.available = lambda: False
-    elif bad == 'goal':
+    elif bad == "goal":
         io.e.rolling_state(NS(state=1, HOLDING=0))
     with pytest.raises(ConsoleError):
-        c.modes.switch_manual(connection, 'jtc')
+        c.modes.switch_manual(connection, "jtc")
     assert not io.calls and not driver.sent and not c._mode_busy
 
 
-@pytest.mark.parametrize('target', [None, True, 'off', [], {}])
+@pytest.mark.parametrize("target", [None, True, "off", [], {}])
 def test_invalid_manual_modes_never_call_the_service(setup, target):
     c, driver, _, io = arm_rig(setup)
-    with pytest.raises(ConsoleError, match='仅支持'):
-        c.modes.switch_manual('s1', target)
+    with pytest.raises(ConsoleError, match="仅支持"):
+        c.modes.switch_manual("s1", target)
     assert not io.calls and not driver.sent
 
 
 def test_manual_switch_timeout_retains_the_owner_and_never_retries(setup):
     c, driver, _, io = arm_rig(setup)
     calls = []
+
     def uncertain(target):
         calls.append(target)
-        raise ModeError('mode_timeout', 'no response', uncertain=True)
+        raise ModeError("mode_timeout", "no response", uncertain=True)
+
     c.modes.switch = uncertain
     with pytest.raises(ModeError):
-        c.modes.switch_manual('s1', 'jtc')
+        c.modes.switch_manual("s1", "jtc")
     io.feed()
     c.poll_authority()
-    assert calls == ['jtc'] and not driver.sent
-    assert c._authority_unknown and c.authority.owner() and c.authority.phase == 'stopping'
+    assert calls == ["jtc"] and not driver.sent
+    assert c._authority_unknown and c.authority.owner() and c.authority.phase == "stopping"

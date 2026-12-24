@@ -33,7 +33,7 @@ MESH_CACHE = {"Cache-Control": "private, max-age=3600"}
 
 
 class ArmPage:
-    entry = 'arm'
+    entry = "arm"
 
     def __init__(
         self,
@@ -63,8 +63,9 @@ class ArmPage:
         self._view_meshes = view_meshes
         self._vacuum = vacuum
         self._battery_keys = battery_keys
-        self._commands = ArmCommands(console, operators, set_enabled, reset_fault, vacuum,
-                                     battery_keys=battery_keys)
+        self._commands = ArmCommands(
+            console, operators, set_enabled, reset_fault, vacuum, battery_keys=battery_keys
+        )
         self._status_period = status_period
         self._sockets: set[web.WebSocketResponse] = set()
         self._disconnect_tasks = set()
@@ -87,8 +88,9 @@ class ArmPage:
         operators.register_page(PAGE, lambda: console.lease_holder)
 
     def add_routes(self, app: web.Application) -> None:
-        self._endpoint = bind(app, "/OperatorArm", command=self._commands.command,
-                              snapshot=self.console.status)
+        self._endpoint = bind(
+            app, "/OperatorArm", command=self._commands.command, snapshot=self.console.status
+        )
         app.router.add_get("/arm", self._index)
         app.router.add_get("/api/arm/info", self._info)
         app.router.add_get("/api/arm/vacuum", self._vacuum_status)
@@ -108,6 +110,7 @@ class ArmPage:
             while True:
                 await asyncio.get_running_loop().run_in_executor(None, self.console.poll_authority)
                 await asyncio.sleep(self._status_period)
+
         task = asyncio.create_task(watch())
         yield
         task.cancel()
@@ -199,7 +202,7 @@ class ArmPage:
     # ------------------------------------------------------------------ WebSocket
     async def _on_shutdown(self, _app: web.Application) -> None:
         self.console.stop()
-        if hasattr(self._vacuum, 'close'):
+        if hasattr(self._vacuum, "close"):
             await asyncio.get_running_loop().run_in_executor(None, self._vacuum.close)
         for ws in list(self._sockets):
             await ws.close(code=1001, message=b"server shutdown")
@@ -207,7 +210,10 @@ class ArmPage:
     async def _websocket(self, request: web.Request) -> web.StreamResponse:
         if not same_origin(request):
             raise web.HTTPForbidden(text="cross-origin WebSocket rejected")
-        ws = web.WebSocketResponse(heartbeat=PAGE_WS_HEARTBEAT_S, max_msg_size=getattr(self, "max_message_bytes", MAX_MESSAGE_BYTES))
+        ws = web.WebSocketResponse(
+            heartbeat=PAGE_WS_HEARTBEAT_S,
+            max_msg_size=getattr(self, "max_message_bytes", MAX_MESSAGE_BYTES),
+        )
         await ws.prepare(request)
         login = self._sessions.session_of(request)
         if login is None:
@@ -218,8 +224,9 @@ class ArmPage:
         connection = uuid.uuid4().hex
         self._operators.connect(connection, login, request.remote or "")
         self._sockets.add(ws)
-        await ws.send_json({'type': 'auth_ok', 'entry': self.entry,
-                            'protocol': 'shared_arm_authority_v1'})
+        await ws.send_json(
+            {"type": "auth_ok", "entry": self.entry, "protocol": "shared_arm_authority_v1"}
+        )
         pusher = asyncio.ensure_future(self._push_status(ws, connection, login))
         operation = None
         try:
@@ -227,7 +234,7 @@ class ArmPage:
                 if message.type != WSMsgType.TEXT:
                     break
                 if not self._sessions.active(login):
-                    await ws.close(code=CLOSE_LOGIN_REQUIRED, message=b'login expired')
+                    await ws.close(code=CLOSE_LOGIN_REQUIRED, message=b"login expired")
                     break
                 if operation is not None and operation.done():
                     await operation
@@ -238,18 +245,29 @@ class ArmPage:
                 except ValueError:
                     body, kind = {}, None
                 if operation is not None and kind not in ("stop", "release"):
-                    await ws.send_json({"type": "result", "id": body.get("id") if isinstance(body, dict) else None,
-                                        "ok": False, "error": "busy", "message": "上一条运动请求尚未结束"})
+                    await ws.send_json(
+                        {
+                            "type": "result",
+                            "id": body.get("id") if isinstance(body, dict) else None,
+                            "ok": False,
+                            "error": "busy",
+                            "message": "上一条运动请求尚未结束",
+                        }
+                    )
                 elif kind in ("execute", "set_control_mode"):
                     # One in-flight execution. Stop/release must reach the shared
                     # authority while its worker waits for the mode service.
-                    operation = asyncio.create_task(self._handle(ws, connection, message.data, login, client))
+                    operation = asyncio.create_task(
+                        self._handle(ws, connection, message.data, login, client)
+                    )
                 else:
                     await self._handle(ws, connection, message.data, login, client)
         finally:
             # aiohttp 3.8 cancels request handlers when a peer closes the transport.
             # Keep cleanup alive even if its worker has not started yet.
-            cleanup = asyncio.create_task(self._disconnect(ws, connection, login, pusher, operation))
+            cleanup = asyncio.create_task(
+                self._disconnect(ws, connection, login, pusher, operation)
+            )
             self._disconnect_tasks.add(cleanup)
             cleanup.add_done_callback(self._disconnect_done)
             await asyncio.shield(cleanup)
@@ -259,8 +277,10 @@ class ArmPage:
         self._disconnect_tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             error = task.exception()
-            logging.getLogger(__name__).error("WebSocket disconnect cleanup failed",
-                                               exc_info=(type(error), error, error.__traceback__))
+            logging.getLogger(__name__).error(
+                "WebSocket disconnect cleanup failed",
+                exc_info=(type(error), error, error.__traceback__),
+            )
 
     async def _wait_disconnects(self, _app):
         if self._disconnect_tasks:
@@ -272,7 +292,9 @@ class ArmPage:
             pusher.cancel()
         try:
             # Fence the owner before waiting for network closure or command results.
-            await asyncio.get_running_loop().run_in_executor(None, self.console.disconnect, connection)
+            await asyncio.get_running_loop().run_in_executor(
+                None, self.console.disconnect, connection
+            )
         finally:
             try:
                 try:
@@ -291,7 +313,7 @@ class ArmPage:
     async def _push_status(self, ws: web.WebSocketResponse, connection: str, login=None) -> None:
         while not ws.closed:
             if login is not None and not self._sessions.active(login):
-                await ws.close(code=4401, message=b'login expired')
+                await ws.close(code=4401, message=b"login expired")
                 return
             self.console.touch(connection)
             status = self._endpoint.snapshot(connection)
@@ -300,5 +322,6 @@ class ArmPage:
             await asyncio.sleep(self._status_period)
 
     async def _handle(self, ws, connection, raw, login, client) -> None:
-        await command_reply(ws, self._endpoint, raw, connection, login, client,
-                            self._audit, "", (ConsoleError,))
+        await command_reply(
+            ws, self._endpoint, raw, connection, login, client, self._audit, "", (ConsoleError,)
+        )
