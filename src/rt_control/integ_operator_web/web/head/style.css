@@ -1,0 +1,2 @@
+/* Head card inside the arm page; joint rows reuse the arm .joint slider styles. */
+.head-controls [data-head="state"] { overflow-wrap: anywhere; }
