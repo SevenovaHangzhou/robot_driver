@@ -5,8 +5,7 @@
 
 - `capture`：180 s 只读窗口，采 CPU14 busy 均值/峰值、ros2_control_node RSS、
   blocked/swap、CAN 错误增量、可选 /diagnostics `wc_error_count` 增量（TC-RT-02/03）。
-- `cyclictest`：TC-RT-01。本工具**不自己起 docker**——按 runbook 第 8.1 节
-  （BQ-093/096）只打印一次性诊断容器命令，实际运行由现场人员执行，日志用
+- `cyclictest`：TC-RT-01。只打印已核实 CPU 上的原生命令，实际运行由现场人员执行，日志用
   `--from-log` 回灌解析。判据 BQ-064：任何延迟 > 100 us 即 FAIL。
 - `parse`：把任一采集文本喂给对应纯函数，便于离线复算与证据归档。
 
@@ -348,23 +347,11 @@ def cyclictest_verdict(max_us: float) -> str:
     return "FAIL" if max_us > CYCLICTEST_MAX_LATENCY_US else "PASS"
 
 
-def cyclictest_docker_command(
-    duration_s: int = DEFAULT_CYCLICTEST_DURATION_S,
-    cpu: int = DEFAULT_RT_CPU,
-    image: str = "<frozen-production-image-id>",
-) -> str:
-    """按 runbook 8.1（BQ-093/096）拼一次性诊断容器命令。
-
-    只返回字符串供人工审阅执行；本工具绝不自己调用 docker，也不把 cyclictest
-    装进生产镜像或改冻结 Compose。
-    """
+def cyclictest_command(*, cpu: int, duration_s: int = DEFAULT_CYCLICTEST_DURATION_S) -> str:
+    """Only format the manual T2 command. No implicit CPU, privilege escalation or execution."""
+    if cpu < 0 or duration_s <= 0:
+        raise ValueError("invalid CPU or duration")
     return (
-        "docker run --rm -it --read-only "
-        "--cap-add=SYS_NICE --cap-add=IPC_LOCK --ulimit rtprio=99 --ulimit memlock=-1 "
-        f"--cpuset-cpus {cpu} "
-        "--device /dev/cpu_dma_latency:/dev/cpu_dma_latency "
-        "-v /usr/bin/cyclictest:/usr/bin/cyclictest:ro "
-        f"{image} "
         f"cyclictest --affinity {cpu} --threads 1 "
         f"--priority {CYCLICTEST_PRIORITY} --policy fifo "
         f"--interval {CYCLICTEST_INTERVAL_US} --mlockall --duration {duration_s} "
@@ -437,7 +424,7 @@ def build_metrics_document(
             metrics[key] = cyclictest[key]
     else:
         unverified.append(
-            "cyclictest_*：需按 runbook 8.1 一次性诊断容器单独运行（TC-RT-01），"
+            "cyclictest_*：需经授权在目标机原生环境单独运行（TC-RT-01），"
             "本窗口未包含"
         )
     document = {
@@ -593,10 +580,9 @@ def main(argv=None, runner=None) -> int:
     cap.add_argument("--out", type=Path, default=None)
     cap.add_argument("--dry-run", action="store_true", help="只打印采集计划，不执行命令")
 
-    cyc = sub.add_parser("cyclictest", help="TC-RT-01：打印注入命令或解析既有日志")
+    cyc = sub.add_parser("cyclictest", help="TC-RT-01：打印原生命令或解析既有日志")
     cyc.add_argument("--duration", type=int, default=DEFAULT_CYCLICTEST_DURATION_S)
-    cyc.add_argument("--cpu", type=int, default=DEFAULT_RT_CPU)
-    cyc.add_argument("--image", default="<frozen-production-image-id>")
+    cyc.add_argument("--cpu", type=int, help="目标机已核实的隔离 CPU；生成命令时必填")
     cyc.add_argument("--from-log", type=Path, default=None, help="解析已归档的 cyclictest 输出")
     cyc.add_argument("--merge-into", type=Path, default=None, help="合并进既有 capture 文档")
     cyc.add_argument("--out", type=Path, default=None)
@@ -645,12 +631,11 @@ def main(argv=None, runner=None) -> int:
         return 0
 
     if args.command == "cyclictest":
-        command = cyclictest_docker_command(
-            duration_s=args.duration, cpu=args.cpu, image=args.image
-        )
         if args.from_log is None:
-            print("# 按 runbook 8.1 / BQ-093/096 由现场人员执行，本工具不调用 docker：")
-            print(command)
+            if args.cpu is None or args.cpu < 0 or args.duration <= 0:
+                parser.error("positive --duration and verified --cpu required")
+            print("# 仅供现场人员核实授权和 CPU 隔离后执行，本工具不启动压力测试：")
+            print(cyclictest_command(duration_s=args.duration, cpu=args.cpu))
             print("# 归档输出后回灌：rt_perf_capture.py cyclictest --from-log <log> --out <yaml>")
             return 0
         try:
@@ -678,7 +663,7 @@ def main(argv=None, runner=None) -> int:
             }
         document["cyclictest"] = result
         document["verdict"] = verdict
-        document["injection_command"] = command
+        document["cyclictest_log"] = str(args.from_log)
         _dump(document, args.out)
         if verdict == "FAIL":
             print(

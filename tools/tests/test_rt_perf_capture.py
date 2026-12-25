@@ -366,20 +366,21 @@ class MetricsDocumentTest(unittest.TestCase):
         self.assertNotIn("MISSING", [row["verdict"] for row in rows])
 
 
-class DockerCommandTest(unittest.TestCase):
-    def test_emits_runbook_conformant_diagnostic_container_command(self):
-        command = rpc.cyclictest_docker_command(duration_s=1800, cpu=14, image="rt-control:frozen")
-
-        self.assertIn("--read-only", command)
-        self.assertIn("/usr/bin/cyclictest:/usr/bin/cyclictest:ro", command)
-        self.assertIn("/dev/cpu_dma_latency", command)
+class NativeCommandTest(unittest.TestCase):
+    def test_emits_manual_command_for_selected_cpu(self):
+        command = rpc.cyclictest_command(duration_s=1800, cpu=14)
+        self.assertTrue(command.startswith("cyclictest "))
         self.assertIn("--priority 90", command)
         self.assertIn("--interval 1000", command)
         self.assertIn("--mlockall", command)
         self.assertIn("--duration 1800", command)
         self.assertIn("--affinity 14", command)
-        self.assertIn("rt-control:frozen", command)
-        self.assertNotIn("docker run -d", command)
+        self.assertNotIn("docker", command)
+        self.assertNotIn("sudo", command)
+
+    def test_no_implicit_cpu_for_diagnostic_command(self):
+        with self.assertRaises(SystemExit):
+            rpc.main(["cyclictest", "--print-command"])
 
 
 class CaptureOrchestrationTest(unittest.TestCase):
@@ -507,7 +508,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(rpc.main(["parse", "--kind", kind, "--file", path]), 0, kind)
 
     def test_cyclictest_subcommand_prints_command_when_no_log_given(self):
-        code = rpc.main(["cyclictest", "--duration", "1800", "--print-command"])
+        code = rpc.main(["cyclictest", "--cpu", "14", "--duration", "1800", "--print-command"])
         self.assertEqual(code, 0)
 
     def test_cyclictest_subcommand_writes_metrics_from_log(self):

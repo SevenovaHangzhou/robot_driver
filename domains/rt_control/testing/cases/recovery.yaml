@@ -49,7 +49,7 @@ cases:
     area: protocol
     risk: T3
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/hw_canopen/**"]
     traces: ["BQ-132"]
     preconditions: BQ-132 当前 BLOCKED；本用例在裁决闭环前固定为已知 FAIL 登记项
@@ -68,7 +68,7 @@ cases:
     area: peripheral-control
     risk: T3
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/periph_plc_io/**"]
     # 旧 PLC 实现的来源说明；当前接口以 periph_plc_io 源码与公共契约为准。
     traces:
@@ -90,7 +90,7 @@ cases:
     area: peripheral-control
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/periph_bms/**", "hostsetup/**"]
     traces: ["BQ-121"]
     preconditions: BQ-121 当前 OPEN/DEPLOYMENT

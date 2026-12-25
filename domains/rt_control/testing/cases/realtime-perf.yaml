@@ -3,13 +3,13 @@ category: realtime-perf
 cases:
   - id: TC-RT-01
     title: cyclictest 30 分钟带压门禁
-    purpose: 证明隔离 CPU14 上实时延迟满足冻结判据
+    purpose: 证明目标机已验证隔离核上的实时延迟满足冻结判据
     area: platform
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: docker
-    env_note: 按 BQ-093/096 裁决方式注入宿主 cyclictest（只读 bind /usr/bin/cyclictest，映射 /dev/cpu_dma_latency），与运行中控制栈并行施压
-    covers: ["hostsetup/**", "docker/**"]
+    env: native
+    env_note: D-004；现场复核 CPU、实时权限与负载后人工执行，采集工具只打印命令或解析日志
+    covers: ["hostsetup/**", "tools/rt_perf_capture.py"]
     # 旧 V0.10 性能用例的来源坐标，不是新主机的参数授权。
     traces:
       - https://github.com/SevenovaHangzhou/robot_driver/blob/16fa212ec2b1efd748486e06158e0d364191b755/domains/rt_control/docs/deployment-operations-runbook.md
@@ -17,13 +17,13 @@ cases:
       - BQ-064
     preconditions: 栈运行中（FIFO 80 控制环在线）；宿主装有 rt-tests
     entry: |
-      # 诊断容器内，单线程 FIFO 90、1 ms interval、mlockall，运行 1800 s
-      cyclictest --affinity 14 --threads 1 --priority 90 --policy fifo --interval 1000 --mlockall --duration 1800
+      # 仅打印，不启动测试；执行须按授权与原生权限约束核对
+      python3 tools/rt_perf_capture.py cyclictest --cpu "$VERIFIED_RT_CPU" --duration 1800 --print-command
     pass:
       - 最大延迟 ≤ 100 us（任何一次 > 100 us 即 FAIL，冻结判据）
-      - 期间 controller/容器无退出
+      - 期间控制进程无退出
     evidence: cyclictest 直方图输出存档并登记 max/avg 入 baseline delta
-    cleanup: 结束诊断容器
+    cleanup: 确认压力测试已结束，不改变控制栈状态
     status: manual
     v010_gate: run
 
@@ -33,7 +33,7 @@ cases:
     area: platform
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/**"]
     traces: [domains/rt_control/docs/docker-deployment-performance-summary.md, "BQ-134"]
     preconditions: 栈运行中；窗口 ≥ 180 s（与 baseline 同口径）
@@ -62,7 +62,7 @@ cases:
     area: protocol
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/hw_ethercat/**", "src/rt_control/hw_canopen/**"]
     traces: [domains/rt_control/docs/docker-deployment-performance-summary.md]
     preconditions: 栈运行中；窗口与 TC-RT-02 同步执行
@@ -90,7 +90,7 @@ cases:
     area: platform
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["tools/rt_cpu_contamination_check.sh"]
     traces: [tools/rt_cpu_contamination_check.sh]
     preconditions: 栈运行中

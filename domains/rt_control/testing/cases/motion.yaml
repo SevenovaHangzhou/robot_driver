@@ -7,7 +7,7 @@ cases:
     area: integration
     risk: T4
     writes: { reset: no, enable: yes, motion: yes, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/integ_bringup/config/**", "src/rt_control/hw_ethercat/**"]
     traces: [domains/rt_control/docs/fjt-14axis-low-speed-commissioning-20260727.md]
     preconditions: TC-LC-04 通过；机械空间确认无碰撞风险；现场授权
@@ -28,7 +28,7 @@ cases:
     area: protocol
     risk: T4
     writes: { reset: no, enable: yes, motion: yes, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/hw_canopen/**", "src/rt_control/integ_bringup/config/**"]
     traces: [src/vendor/robot_interfaces/contract/views/rt_control.md]
     preconditions: 整机架高或场地隔离；现场授权
@@ -49,7 +49,7 @@ cases:
     area: peripheral-control
     risk: T4
     writes: { reset: no, enable: no, motion: no, plc: yes }
-    env: both
+    env: native
     covers: ["src/rt_control/periph_plc_io/**"]
     traces: [domains/rt_control/docs/plc-bms-commissioning-20260728.md]
     preconditions: PLC 192.168.1.88:502 可达；现场授权

@@ -71,3 +71,13 @@
 - 完成：#130（6f8bc76）新建 `infra_modbus` 长连接客户端，`periph_plc_io` 改用；#131（23f548b）
   `periph_led_ultrasonic` 改用。用户 2026-11-07 确认关闭。
 - 剩余验证：`periph_plc_io`（真空泵与阀）、`periph_led_ultrasonic` 改用公共库后未在真机运行。
+
+## D-004 — 生产部署改为 Native，保留 CI 容器 [RESOLVED 2026-12-25]
+
+- 问题：退役生产 Docker 后，旧镜像身份和容器验证不能作为原生候选的发布依据。
+- 证据：`governance-20260915-01#F2`（BQ-148）、`platform-20261014-01#F2`、原生产 Compose 与 PID 1 入口。
+- 影响范围：仅取代生产容器专属的封装、身份和验证路径。保留 CI 容器和历史证据。
+- 裁决：用户确认生产部署只用 Native。以选定 main SHA、原生安装清单与哈希、模型及接口锁、
+  IgH 与实际依赖版本（jsonschema 3.2.x）替代镜像身份；以原生无硬件验证、Mock 启停和有序退出
+  证据替代容器验证。保留安装后的 `rt_control_start`、有序失能、CPU 与权限约束、T0–T4、回滚及人工授权；缺证不放行。
+  不授权现场卸载、部署、启停或设备操作。

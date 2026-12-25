@@ -7,7 +7,7 @@ cases:
     area: platform
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/**"]
     traces: [domains/rt_control/docs/docker-deployment-performance-summary.md]
     preconditions: 栈运行中（可与 TC-RT-01/02/03 同窗执行以复用观测）
@@ -28,7 +28,7 @@ cases:
     area: protocol
     risk: T4
     writes: { reset: no, enable: yes, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/ctrl_enable_manager/**", "src/rt_control/hw_ethercat/**"]
     traces: [domains/rt_control/docs/plc-bms-commissioning-20260728.md]
     preconditions: TC-LC-04 通过；静置窗口 ≥ 30 分钟；现场授权并全程值守

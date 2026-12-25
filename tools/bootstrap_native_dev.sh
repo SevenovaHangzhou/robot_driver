@@ -68,6 +68,7 @@ Usage:
   tools/bootstrap_native_dev.sh prepare
   tools/bootstrap_native_dev.sh install-deps
   tools/bootstrap_native_dev.sh build [colcon package-selection arguments]
+  tools/bootstrap_native_dev.sh release-build <verified-main-sha>
   tools/bootstrap_native_dev.sh all
   tools/bootstrap_native_dev.sh env
   tools/bootstrap_native_dev.sh paths
@@ -503,10 +504,14 @@ verify_runtime_install()
 
 build_workspace()
 {
-  local -a selection
-  local -a base_paths
+  local mode="$1"
+  shift
+  local -a selection base_paths layout=(--symlink-install)
   local listing
   local verify_full_runtime=0
+  if [[ "${mode}" == release ]]; then
+    layout=()
+  fi
   verify_workspace_layout
   require_commands colcon git
   verify_vendor_heads
@@ -529,7 +534,7 @@ build_workspace()
     --build-base "${build_base}" \
     --install-base "${install_base}" \
     --merge-install \
-    --symlink-install \
+    "${layout[@]}" \
     "${selection[@]}"
 
   if (( verify_full_runtime == 1 )); then
@@ -567,6 +572,31 @@ doctor()
   info "PASS: native development prerequisites are present"
 }
 
+release_build()
+{
+  local sha="${1:-}"
+  [[ -z "${shared_interfaces}" && -z "${shared_description}" ]] ||
+    fail 'release-build forbids RT_CONTROL_SHARED_INTERFACES and RT_CONTROL_SHARED_DESCRIPTION'
+  [[ $# == 1 && "${sha}" =~ ^[0-9a-f]{40}$ ]] || fail 'supply the selected main commit SHA'
+  [[ "${RT_CONTROL_NATIVE_WS:-}" == /* ]] || fail 'set an absolute RT_CONTROL_NATIVE_WS for release'
+  [[ "$(realpath -m "${workspace_root}")" == "${workspace_root}" ]] || fail 'use a canonical release path'
+  [[ "$(git -C "${repository_root}" rev-parse HEAD)" == "${sha}" ]] || fail 'wrong source SHA'
+  git -C "${repository_root}" merge-base --is-ancestor "${sha}" origin/main ||
+    fail 'selected commit is not on verified origin/main'
+  [[ -z "$(git -C "${repository_root}" status --porcelain)" ]] || fail 'dirty source tree'
+  [[ ! -e "${build_base}" && ! -e "${install_base}" ]] || fail 'use a fresh release workspace'
+  doctor
+  prepare_sources
+  [[ -z "$(git -C "${vendor_root}/robot_interfaces" status --porcelain)" ]] ||
+    fail 'public interfaces differ from the frozen checkout'
+  build_workspace release
+  verify_vendor_heads
+  verify_frozen_vendor_trees
+  [[ "$(git -C "${repository_root}" rev-parse HEAD)" == "${sha}" &&
+    -z "$(git -C "${repository_root}" status --porcelain)" ]] || fail 'source changed during build'
+  printf '%s\n' "${sha}" > "${install_base}/share/integ_bringup/native-source.sha"
+}
+
 print_environment()
 {
   printf 'source /opt/ros/humble/setup.bash\n'
@@ -588,11 +618,15 @@ case "${1:-}" in
     ;;
   build)
     shift
-    build_workspace "$@"
+    build_workspace dev "$@"
+    ;;
+  release-build)
+    shift
+    release_build "$@"
     ;;
   all)
     prepare_sources
-    build_workspace
+    build_workspace dev
     ;;
   env)
     print_environment

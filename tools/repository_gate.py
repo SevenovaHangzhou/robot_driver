@@ -64,6 +64,11 @@ REQUIRED_GOVERNANCE_FILES = (
     "AGENTS.md",
     "ARCHITECTURE.md",
     ".github/CONTRIBUTING.md",
+    "docker/rt-control-ci/Dockerfile",
+    ".github/workflows/rt-control-ci-base.yml",
+    "tools/native_release.py",
+    "src/rt_control/integ_bringup/scripts/rt_control_start",
+    "src/rt_control/integ_bringup/scripts/scope_shutdown",
     ".dockerignore",
     "domains/rt_control/README.md",
     "domains/rt_control/PROGRESS.md",
@@ -82,6 +87,11 @@ def check_path(relative_path: str) -> list[str]:
     findings: list[str] = []
     if any(part in GENERATED_PARTS for part in path.parts) or path.suffix == ".pyc":
         findings.append(f"{relative_path}: generated artifact must not be tracked")
+    if relative_path.startswith("docker/rt-control/") or relative_path in {
+        "docker/compose.yaml", "docker/compose.yml", "tools/rt_control_compose.sh",
+        "tools/build_rt_control_image.sh", "hostsetup/docker-install.sh",
+    }:
+        findings.append(f"{relative_path}: production Docker retired by D-004")
     if relative_path.startswith("src/rt_control/rt_watchdog/"):
         findings.append(f"{relative_path}: retired rt_watchdog must remain absent")
     if relative_path.startswith("docs/"):
@@ -286,68 +296,8 @@ def check_interface_path(relative_path: str) -> list[str]:
     return []
 
 
-def check_compose_policy(compose_text: str) -> list[str]:
-    """Enforce the frozen rt-control container privilege boundary."""
-    try:
-        document = yaml.safe_load(compose_text) or {}
-    except yaml.YAMLError as exc:
-        return [f"docker/compose.yaml: invalid YAML: {exc}"]
-
-    service = (document.get("services") or {}).get("rt-control")
-    if not isinstance(service, dict):
-        return ["docker/compose.yaml: services.rt-control must be defined"]
-
-    findings: list[str] = []
-    if service.get("privileged"):
-        findings.append("docker/compose.yaml: privileged mode is forbidden")
-    cpuset = service.get("cpuset")
-    if not isinstance(cpuset, str) or "${RT_CONTROL_CPUSET:?" not in cpuset:
-        findings.append(
-            "docker/compose.yaml: RT_CONTROL_CPUSET must remain a required input"
-        )
-    allowed_devices = {"/dev/EtherCAT0:/dev/EtherCAT0"}
-    devices = set(service.get("devices") or [])
-    if devices != allowed_devices:
-        findings.append("docker/compose.yaml: approved EtherCAT device mapping must remain exact")
-    allowed_capabilities = {"SYS_NICE", "IPC_LOCK", "NET_RAW"}
-    capabilities = set(service.get("cap_add") or [])
-    if capabilities != allowed_capabilities:
-        findings.append("docker/compose.yaml: approved capabilities must remain exact")
-    allowed_volumes: set[str] = set()
-    volumes = set(service.get("volumes") or [])
-    if volumes != allowed_volumes:
-        findings.append("docker/compose.yaml: no Docker volumes are approved")
-    if "command" in service or "entrypoint" in service:
-        findings.append(
-            "docker/compose.yaml: command/entrypoint must not bypass the image signal gate"
-        )
-    return findings
-
-
-def check_dockerfile_policy(dockerfile_text: str) -> list[str]:
-    """Keep rt_control_start as the direct container command."""
-    findings: list[str] = []
-    entrypoint = 'ENTRYPOINT ["/rt-control-entrypoint.sh"]'
-    command = 'CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]'
-    active_lines = [
-        line.strip()
-        for line in dockerfile_text.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    entrypoints = [line for line in active_lines if line.upper().startswith("ENTRYPOINT ")]
-    commands = [line for line in active_lines if line.upper().startswith("CMD ")]
-    if not entrypoints or entrypoints[-1] != entrypoint:
-        findings.append("docker/rt-control/Dockerfile: approved entrypoint is missing")
-    if not commands or commands[-1] != command:
-        findings.append(
-            "docker/rt-control/Dockerfile: Docker CMD must execute the installed "
-            "rt_control_start directly"
-        )
-    return findings
-
-
 def check_dockerignore_policy(dockerignore_text: str) -> list[str]:
-    """Keep local test artifacts out of reproducible release images."""
+    """Keep local test artifacts out of the CI base image."""
     required_patterns = {
         ".coverage",
         "**/.coverage",
@@ -683,10 +633,6 @@ def collect_findings(repository_root: Path) -> list[str]:
     source_lock_text = texts.get("src/interfaces/source-lock.yaml")
     if deps_text is not None and source_lock_text is not None:
         findings.extend(check_robot_interfaces_pin(deps_text, source_lock_text))
-    if "docker/compose.yaml" in texts:
-        findings.extend(check_compose_policy(texts["docker/compose.yaml"]))
-    if "docker/rt-control/Dockerfile" in texts:
-        findings.extend(check_dockerfile_policy(texts["docker/rt-control/Dockerfile"]))
     if ".dockerignore" in texts:
         findings.extend(check_dockerignore_policy(texts[".dockerignore"]))
     if ".github/workflows/rt-control-ci.yml" in texts:

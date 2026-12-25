@@ -1,7 +1,7 @@
 # ros2_control patches
 
 Vendored at Humble 2.54.2 (`deps.repos`), the release installed on the Advantech IPC. Listed explicitly,
-in order, by `tools/bootstrap_native_dev.sh` and `docker/rt-control/Dockerfile`. Numbers are never reused.
+in order, by `tools/bootstrap_native_dev.sh` (apply and verify). Numbers are never reused.
 
 - `0001-cached-lifecycle-id`: Humble port of ros-controls/ros2_control#2884. Controllers and hardware
   component wrappers cache the lifecycle id so the real-time loop never constructs, destroys or reads

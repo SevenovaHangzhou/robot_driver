@@ -49,8 +49,7 @@ robot_driver/
 │  ├─ interfaces/           # RT-Control 私有接口 + 公共契约 source-lock
 │  ├─ vendor/               # 构建时从 deps.repos 导入，不入库
 │  └─ rt_control/           # 硬件、控制器、诊断和 bringup
-├─ docker/rt-control/       # RT-Control 镜像
-├─ docker/compose.yaml      # RT-Control 部署，不是其他域通用模板
+├─ docker/rt-control-ci/    # 仅 CI 基础镜像，不是生产制品
 ├─ hostsetup/               # 实时域宿主安装与验收
 ├─ patches/                 # 冻结上游窄补丁
 ├─ tools/                   # 构建、启动、门禁、测试 runner 和运维工具
@@ -61,7 +60,7 @@ robot_driver/
 ## 分支
 
 `main` 是唯一长期分支，也是 V3 主线；禁止直接 push，变更经工作分支和 PR 合并。
-普通源码 PR 不要求 Docker 封装，源码稳定后由人工封装（见 [docker/README.md](docker/README.md)）。
+稳定源码与发布分开；生产只用[原生候选制品](domains/rt_control/testing/native-release.md)，CI 容器不得部署。
 流程细则见 [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)。
 
 ## 文档入口
@@ -93,5 +92,5 @@ python3 tools/release_test_runner.py plan --gate v010
 delta 的完整用法见 [发布前测试体系](domains/rt_control/testing/README.md)。接口、硬件包或
 启动路径变更还必须按
 [tools/README.md](tools/README.md) 构建和测试全部受影响包。
-只有 Docker/Compose 变更或人工封装/发布任务需要容器证据；没有目标机或实机证据时
+发布还需原生清单、依赖与启停证据；没有目标机或实机证据时
 仍必须明确记录为未验证，不得从源码检查推导运行结论。

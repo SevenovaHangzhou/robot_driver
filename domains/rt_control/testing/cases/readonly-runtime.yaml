@@ -7,20 +7,20 @@ cases:
     area: integration
     risk: T1
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
-    env_note: mock 不含 CANopen 硬件后端，/wheel/odom 只断言存在与类型，频率归 TC-RO-06
+    env: native
+    env_note: 隔离 Mock 图，只按所选作用域和当前契约核对端点
     covers: ["src/rt_control/ctrl_enable_manager/**", "src/interfaces/**", "src/rt_control/integ_bringup/**"]
     traces: [src/vendor/robot_interfaces/contract/views/rt_control.md, "BQ-132"]
     preconditions: 无硬件；BQ-132 决定无总线路径必须走 mock
     entry: |
-      ros2 launch integ_bringup rt_control.launch.py use_mock_hardware:=true &
+      按 TC-RO-04 使用安装后的 rt_control_start 和配套 Mock 制品，显式 use_mock_hardware:=true
       # 稳定后逐项比对（launch_testing 化为后续子任务）：
       ros2 topic list -t ; ros2 service list -t ; ros2 action list -t
     pass:
       - 契约文档第 2/3 节全部端点存在且类型一致
       - 各状态端点实测频率达到文档标称值（mock 可测项）
     evidence: 三个 list 输出与频率采样存档
-    cleanup: 结束 launch 进程组
+    cleanup: 向主进程发送 SIGTERM 并确认有序退出，见 TC-RO-04
     status: manual
     v010_gate: run
 
@@ -30,7 +30,7 @@ cases:
     area: integration
     risk: T1
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/**"]
     traces: [src/vendor/robot_interfaces/contract/views/rt_control.md]
     preconditions: 与 TC-RO-01 同一次 mock 启动
@@ -52,10 +52,10 @@ cases:
     writes: { reset: no, enable: no, motion: no, plc: no }
     env: native
     covers: ["src/rt_control/integ_bringup/launch/**"]
-    traces: [src/rt_control/integ_bringup/launch/rt_control.launch.py]
+    traces: [src/rt_control/integ_bringup/launch/rt_control_scope_runtime.launch.py]
     preconditions: mock 模式；人为使 JTC spawner 失败（如临时指向不存在控制器配置）
     entry: |
-      ros2 launch integ_bringup rt_control.launch.py use_mock_hardware:=true
+      仅在隔离 Mock 环境，按 TC-RO-04 的原生入口验证启动失败收敛
     pass:
       - JTC spawner 非零退出时 enable_manager 不启动且 launch 整体 Shutdown
     evidence: launch 日志存档
@@ -64,24 +64,23 @@ cases:
     v010_gate: "no"
 
   - id: TC-RO-04
-    title: 容器内接口探测
-    purpose: 证明人工封装的发布镜像可在容器内复现 mock 契约探测
+    title: 原生候选 Mock 契约及有序启停
+    purpose: 验证安装后的主入口、全图与退出顺序，禁止使用真实硬件
     area: platform
     risk: T1
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: docker
-    env_note: 生产镜像 BUILD_TESTING=OFF，容器内只做接口探测不跑包测试
-    covers: ["docker/**"]
-    traces: [docker/README.md]
-    preconditions: 候选镜像已构建；容器以 mock 参数启动，不映射任何总线设备
+    env: native
+    covers: ["tools/native_release.py", "tools/bootstrap_native_dev.sh", "src/rt_control/integ_bringup/**"]
+    traces: [D-004, domains/rt_control/testing/native-release.md]
+    preconditions: T0 已通过，使用同一候选的独立 Mock 制品、本机测试域，硬件与生产 DDS 完全隔离
     entry: |
-      docker run --rm <image> bash -lc 'source /opt/rt_control_ws/install/setup.bash && \
-        ros2 launch integ_bringup rt_control.launch.py use_mock_hardware:=true & sleep 20 && \
-        ros2 topic list -t && ros2 service list -t && ros2 action list -t'
+      按 native-release.md 通过安装后的 rt_control_start 和 use_mock_hardware:=true 运行 Mock；
+      读取 topic/service/action 类型，向主进程发 SIGTERM，等待 scope_shutdown 和子进程退出。
     pass:
-      - 与 TC-RO-01/02 同判据
-    evidence: 容器日志存档
-    cleanup: 容器 --rm 自清理
+      - 与 TC-RO-01/02 同判据，按当前 scope 接口契约复核
+      - 停止运动控制器、失能及退出顺序有证据；退出码 0，无 UNCLEAN_SHUTDOWN、超时、强杀或遗留进程
+    evidence: mock_start.log、mock_shutdown.log、制品选择和契约核对结果
+    cleanup: 等待有序退出并保留证据；未确认退出时不启动下一实例
     status: planned
     v010_gate: run
 
@@ -116,7 +115,7 @@ cases:
     area: integration
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/**"]
     traces: [src/vendor/robot_interfaces/contract/views/rt_control.md]
     preconditions: 栈已启动；仅订阅
@@ -135,7 +134,7 @@ cases:
     area: protocol
     risk: T2
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["src/rt_control/hw_canopen/**"]
     traces: [tools/canopen_heartbeat_watch.sh, src/rt_control/hw_canopen/config/bus.yml]
     preconditions: can0 UP；栈运行中

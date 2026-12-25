@@ -96,12 +96,12 @@ CANopen 生成物从权威 EDS 重建，不手改 `.bin/.dcf`。
 - Python/launch：`python3 -m py_compile <files>`，并做适用的 `use_mock_hardware:=true` 启动检查；
 - Shell：`bash -n <files>`，可用时 `shellcheck`。
 
-容器、Compose 与宿主脚本见 [`docker/README.md`](../docker/README.md)、[`hostsetup/README.md`](../hostsetup/README.md)。
+原生发布执行[候选门禁](../domains/rt_control/testing/native-release.md)。仅 CI 使用[容器](../docker/README.md)；宿主脚本见 [`hostsetup/README.md`](../hostsetup/README.md)。
 
 ## arch_check
 
 `tools/arch_check.py` 执行 `ARCHITECTURE.md` 的架构规则，每次扫描全仓（含未提交、未忽略的文件），
-只读源码树，不访问硬件、网络或构建目录。仓库卫生与策略（固定版本、Docker、CI、CODEOWNERS 等）归
+只读源码树，不访问硬件、网络或构建目录。仓库卫生与策略（固定版本、原生发布、CI、CODEOWNERS 等）归
 `repository_gate.py`，格式归 `style_gate.py`；每条规则只在一个工具里。
 
 ```bash

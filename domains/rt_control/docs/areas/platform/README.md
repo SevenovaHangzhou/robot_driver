@@ -32,25 +32,23 @@
 | governance/F8 | 根 docs 必须为空，协作规范位于仓库根，接口视图来自 vendor | [governance-20260814-01](../../areas-archive/governance/records/2026-08-14-root-docs-and-vendor-governance.md)#F1 | 有效；取代 governance-20260813-04#F1 |
 | governance/F9 | source-lock 发布身份必须与 deps.repos 的 robot_interfaces pin 一致 | [governance-20260814-01](../../areas-archive/governance/records/2026-08-14-root-docs-and-vendor-governance.md)#F2 | 有效 |
 | governance/F10 | 已归档 records 保留旧路径作为历史坐标 | [governance-20260814-01](../../areas-archive/governance/records/2026-08-14-root-docs-and-vendor-governance.md)#F3 | 有效 |
-| governance/F11 | main 是稳定源码基线，普通源码 PR 不强制 Docker；源码稳定后由人工选择 SHA 封装，发布产物仍需完整镜像/容器证据 | [governance-20260915-01](../../areas-archive/governance/records/2026-09-15-main-manual-docker-packaging.md)#F1-F3；BQ-148 | 有效 |
+| governance/F11 | main 是稳定源码基线；普通源码 PR 不封装，生产候选要求见 D-004 | [governance-20260915-01](../../areas-archive/governance/records/2026-09-15-main-manual-docker-packaging.md)#F1-F3；BQ-148 | 仅 F2 生产封装路径由 platform-20261225-01 取代 |
 | governance/F12 | 完整 CI 只由代码相关 PR 事件触发；PR 描述编辑只跑 contract governance；PR 合并后的 main push 不重复全量构建 | [governance-20260917-01](../../areas-archive/governance/records/2026-09-17-pr-ci-trigger-deduplication.md)#F1-F3 | 有效；GitHub main 分支保护待配置 |
 | governance/F13 | Robot Model CI 校验必须 source 当前构建 overlay 后再运行 xacro/check_urdf | [governance-20260919-01](../../areas-archive/governance/records/2026-09-19-v3-description-overlay-ci.md)#F1-F2 | PASS（T0 回归；PR CI 终态待确认） |
 | governance/F14 | ~~head-fast 只提供提前反馈，所有代码 PR 仍无条件执行完整 V3 build~~（用户 2026-10-30 方案 A 取代：PR 只跑 governance，完整 build 每晚/手动/`full-ci` 标签触发，head-fast 删除）；CI 基础镜像使用精确标签且保留公开 ROS 回退 | [governance-20260920-01](../../areas-archive/governance/records/2026-09-20-layered-ci-cache.md)#F1-F4 | PARTIAL（基础镜像发布与变量启用待完成） |
 | governance/STYLE-1 | 固定clang-format14/ruff0.11.13；仅改动范围门禁，自有C++五项警告 | [governance-20261013-01](../../areas-archive/governance/records/2026-10-13-executable-code-style.md)#F1-F3 | UNVERIFIED（T0工具验证通过；构建待验） |
 | governance/CONTRACT-1 | 三档测试、语言分工、任务指派分支授权 | [governance-20261013-02](../../areas-archive/governance/records/2026-10-13-agent-contract-sync.md)#F1-F3 | UNVERIFIED（T0文档） |
 | AREA-1 | 七区owner、历史冻结与目标分层，代码迁移另立任务 | [划分decision](../../areas-archive/governance/records/2026-10-13-seven-agent-areas.md)#F1-F4 | UNVERIFIED（T0文档与索引） |
-| platform-20261014-01 | 四层逐条基线、jsonschema 3.2.x 标签一致性、ADR-17 合并授权；BQ-154 保持 OPEN | [M1 平台记录](records/2026-10-13-m1-layer-gates.md)#F1-F4 | UNVERIFIED（T0；CI schema 安装测试失败，本地最小修复及两包 153 tests 通过；修复后的 CI 待验证，镜像及分支保护未验证） |
+| platform-20261014-01 | 四层逐条基线、jsonschema 3.2.x（F2 镜像标签要求由 D-004 取代）、ADR-17 合并授权；BQ-154 保持 OPEN | [M1 平台记录](records/2026-10-13-m1-layer-gates.md)#F1-F4 | UNVERIFIED（T0；CI schema 安装测试失败，本地最小修复及两包 153 tests 通过；修复后的 CI 待验证，镜像及分支保护未验证） |
 
 | platform-20261014-02#F1–F2 | 后续20PR的bringup触碰率目标≤30%，基线待合并；V2冻结文件哈希例外获批，V3基线清空 | [迁移观察指标](records/2026-10-14-composer-observation-baseline.md) | UNVERIFIED（起点pending_merge，非验收指标） |
 
 | platform-20261014-03#F1–F4 | 四层源码迁移合并main c220e5e；后续20PR观察窗口实际起点，T1/实机缺口保留 | [合并验证证据](records/2026-10-14-composer-merged-evidence.md) | PARTIAL（源码CI全部适用检查通过；无实机/部署） |
 | platform-20261211-01#F1–F5 | IgH 初始时钟偏移写入阈值 1 ms→100 µs 转正式补丁 0004；研华 5 次启动 7.6–10.3 s、无 did-not-sync（基线 7.6–36.5 s） | [IgH 偏移阈值](records/2026-12-11-igh-dc-offset-trigger.md) | PARTIAL（研华失能启动对照；使能下从站重连路径待观察） |
 
-## 人工镜像封装入口（M1）
+| platform-20261225-01#F1–F3 | 生产退役 Docker，原生候选按 D-004 核验；CI 容器保留 | [原生发布裁决](records/2026-12-25-native-release.md) | UNVERIFIED（离线检查，非现场验收） |
 
-选定源码 SHA 并获得封装授权后，运行 `tools/build_rt_control_image.sh APPROVED_TAG`。
-包装器在 Dockerfile 基础镜像内查询当前 apt 候选，不锁 Ubuntu 补丁版本；安装版本必须
-为 3.2.x 并与 `org.sevenova.rt-control.deps.python3-jsonschema` 标签一致。
-直接调用 Dockerfile 时也必须提供 `PYTHON3_JSONSCHEMA_VERSION` build-arg；旧的
-Compose build 没有该参数时会被构建断言拒绝，应改用此包装器完成镜像封装。
-本任务没有执行镜像构建或启动生产容器。
+## 原生发布入口
+
+按[原生制品门禁](../../../testing/native-release.md)冻结构建、记录身份、复核证据。
+[CI 基础镜像](../../../../../docker/README.md)不得部署。

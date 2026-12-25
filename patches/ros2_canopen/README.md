@@ -1,6 +1,6 @@
 # ros2_canopen patches
 
-Listed explicitly, in this order, by `tools/bootstrap_native_dev.sh` and `docker/rt-control/Dockerfile`.
+Listed explicitly, in this order, by `tools/bootstrap_native_dev.sh` (apply and verify).
 Numbers are never reused or renumbered, so existing references stay valid. The gaps are retired patches:
 the previous `0001-rt-control-lifecycle-and-emcy-stop`, `0003-quiesce-callbacks-before-driver-removal`,
 `0004-name-canopen-master-loop-thread` and `0005-derive-motor-topology-from-hardware-info` were
