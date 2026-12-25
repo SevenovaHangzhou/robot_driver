@@ -71,11 +71,30 @@ def test_external_symlinks_and_setuid_rejected(tmp_path):
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize(
+    "variable", ["RT_CONTROL_SHARED_INTERFACES", "RT_CONTROL_SHARED_DESCRIPTION"]
+)
+def test_release_build_rejects_shared_sources_before_preparation(tmp_path, variable):
+    workspace = tmp_path / "ws"
+    result = subprocess.run(
+        ["bash", str(ROOT / "tools/bootstrap_native_dev.sh"), "release-build", "0" * 40],
+        env={
+            "PATH": os.environ["PATH"],
+            "RT_CONTROL_NATIVE_WS": str(workspace),
+            variable: str(tmp_path),
+        },
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0 and variable in result.stderr
+    assert not workspace.exists()
+
+
 def test_release_build_rejects_wrong_source_before_creating_output(tmp_path):
     workspace = tmp_path / "ws"
     result = subprocess.run(
         ["bash", str(ROOT / "tools/bootstrap_native_dev.sh"), "release-build", "0" * 40],
-        env={**os.environ, "RT_CONTROL_NATIVE_WS": str(workspace)},
+        env={"PATH": os.environ["PATH"], "RT_CONTROL_NATIVE_WS": str(workspace)},
         text=True,
         capture_output=True,
     )
