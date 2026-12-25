@@ -21,7 +21,7 @@ def make_case(**overrides):
         "area": "platform",
         "risk": "T0",
         "writes": {"reset": False, "enable": False, "motion": False, "plc": False},
-        "env": "both",
+        "env": "native",
         "covers": ["tools/**"],
         "traces": [],
         "preconditions": "none",
@@ -76,6 +76,10 @@ class CatalogLoadingTest(unittest.TestCase):
         gates = [c["v010_gate"] for c in cases]
         self.assertEqual(gates.count("run"), 16)
         self.assertEqual(gates.count("reference"), 8)
+
+    def test_only_historical_cases_can_reference_old_delivery_environments(self):
+        self.assertTrue(rtr.validate_case(make_case(env="docker"), "test"))
+        self.assertEqual(rtr.validate_case(make_case(env="both", status="retired"), "test"), [])
 
     def test_missing_required_field_is_reported(self):
         case = make_case()
@@ -162,7 +166,7 @@ class ReleaseIdentityTest(unittest.TestCase):
         run("git", "add", "-A")
         run("git", "commit", "-q", "-m", "init")
 
-    def test_identity_collects_six_tuple_fields(self):
+    def test_source_identity_collects_frozen_versions(self):
         import tempfile
 
         with tempfile.TemporaryDirectory() as d:
@@ -178,7 +182,7 @@ class ReleaseIdentityTest(unittest.TestCase):
                 identity["vendor_commits"],
                 {"src/vendor/robot_interfaces": "c" * 40},
             )
-            self.assertIsNone(identity["image_id"])
+            self.assertEqual(identity["igh_version"], "stable-1.6")
             self.assertEqual(findings, [])
 
     def test_short_vendor_sha_and_dirty_tree_produce_findings(self):
@@ -203,11 +207,21 @@ class ReleaseIdentityTest(unittest.TestCase):
 
 
 class ReportTest(unittest.TestCase):
+    def test_identity_findings_and_empty_selections_cannot_pass(self):
+        row = {"status": "PASS", "v010_gate": "run"}
+        report = rtr.build_report([row], {}, ["dirty"], gate="v010")
+        self.assertEqual(report["summary"]["gate_verdict"], "INCOMPLETE")
+        self.assertEqual(rtr.gate_verdict([]), "INCOMPLETE")
+
     def test_run_case_without_result_is_unverified_and_gate_incomplete(self):
         case = make_case(v010_gate="run")
         row = rtr.evaluate_case(case, result=None, auto_outcome=None)
         self.assertEqual(row["status"], "UNVERIFIED")
         self.assertEqual(rtr.gate_verdict([row]), "INCOMPLETE")
+
+    def test_missing_evidence_cannot_be_reported_as_pass(self):
+        row = rtr.evaluate_case(make_case(v010_gate="run"), {"status": "PASS"}, None)
+        self.assertEqual(row["status"], "UNVERIFIED")
 
     def test_reference_case_requires_record_and_commit(self):
         case = make_case(v010_gate="reference")

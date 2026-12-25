@@ -21,7 +21,7 @@
 
 ```text
 hwcfg_machines ──> integ_composer ──> 各 protocol 包 renderer ──> artifact 目录 ──> rt_control_start
-   (manifest/module/unit)       (校验 + 组合，纯函数)     (ros2_control 片段)       (compose_artifact)      (launch + PID 1)
+   (manifest/module/unit)       (校验 + 组合，纯函数)     (ros2_control 片段)       (compose_artifact)      (launch + 有序停机)
 ```
 
 ```bash
@@ -32,13 +32,13 @@ ros2 run integ_composer compose_artifact --output /abs/dir --robot-variant Alfa_
 台套：`Alfa_V3-01`、`Alfa_V3-Advantech-01`、`Alfa_V3-bench-01`。scope 定义在
 `hwcfg_machines/machines/Alfa_V3/manifest.yaml`。
 
-## 启动入口（`rt_control_start`，容器 PID 1）
+## 启动入口（安装后的 `rt_control_start`，原生主进程）
 
 除默认的静态校验外，所有运行入口都是通用分阶段 scope 入口 `rt_control_scope_runtime.launch.py`：
 先加总线锁、跑 owner preflight，再按顺序激活硬件、加载控制器；停机统一走
 `scope_shutdown`（停运动控制器 → `/rt/disable` → 停其余控制器 → 硬件退出）。
 每个入口都必须显式传入 `robot_variant:=` 与 `machine_unit:=`，并与制品记录的选择一致；不传即拒绝启动
-（用户 2026-11-06：不再用代码默认值猜台套，容器默认命令同样需要写明）。
+（用户 2026-11-06：不再用代码默认值猜台套）。
 
 | 参数 | 等同于 | 说明 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ ros2 run integ_composer compose_artifact --output /abs/dir --robot-variant Alfa_
 | `--head-runtime` | `--scope head_only` | 头部云台，使能由 `enable_manager` 负责，见 [达妙头部](../../src/rt_control/hw_can_damiao/docs/damiao_head.md) |
 | `--force-sensors` | `--scope force_bench` | 腕部力传感器台架，实机需 `sync_mode:=sm|dc` |
 
-任何非 mock 启动都会访问真实总线，需按根 `AGENTS.md` 第 5 节单独授权。容器与发布见 [`docker/README.md`](../../docker/README.md)。
+任何非 mock 启动都会访问真实总线，需按根 `AGENTS.md` 第 5 节单独授权。[原生部署与发布](testing/native-release.md)需独立验收。
 
 ## 改什么去哪
 
@@ -73,4 +73,4 @@ ros2 run integ_composer compose_artifact --output /abs/dir --robot-variant Alfa_
 实机记录与能力审查报告仍作为证据保留，例如 [宿主验收记录](docs/host-setup-record.md)、
 [迁移基线报告](docs/baseline_report.md) 和 `docs/` 下带日期的调试/验收记录。
 它们只说明记录时点、对应主机和配置，不能作为当前 V3 操作步骤；当前启动入口见本页，
-构建、部署与授权分别见 `tools/README.md`、`docker/README.md`、`hostsetup/README.md` 和根 `AGENTS.md`。
+构建、部署与授权分别见 `tools/README.md`、`domains/rt_control/testing/native-release.md`、`hostsetup/README.md` 和根 `AGENTS.md`。

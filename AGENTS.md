@@ -5,8 +5,8 @@
 本文件管安全底线、授权和交付。两者冲突时，架构问题以 `ARCHITECTURE.md` 为准，安全与授权问题以本文件为准。
 
 按需查阅：流程（分支、提交、PR、Issue、评审）见 [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md)；
-各类改动的验证命令见 [`tools/README.md`](tools/README.md)；容器、宿主与发布见
-[`docker/README.md`](docker/README.md)、[`hostsetup/README.md`](hostsetup/README.md)。
+各类改动的验证命令见 [`tools/README.md`](tools/README.md)；原生发布与宿主见
+[`domains/rt_control/testing/native-release.md`](domains/rt_control/testing/native-release.md)、[`hostsetup/README.md`](hostsetup/README.md)。
 
 ## 1. 域边界
 
@@ -69,9 +69,9 @@
 授权撤回、人员接管、监护或通信中断、结果异常或状态不明时，Agent 中止后续操作，由现场人员按预案接管。
 停止发指令不代表设备已停稳。不得自动重试或恢复；再次执行须重新核实现场条件并取得授权。
 
-生产容器必须以安装后的 `rt_control_start` 作为 PID 1；Compose 一律通过
-`tools/rt_control_compose.sh` 调用，`RT_CONTROL_CPUSET` 与 `RT_CONTROL_START_CPUSET` 必须来自目标机验证，
-不设仓库默认值。不得扩大 `privileged`、device、capability、网络暴露、宿主写权限或 Docker socket。
+D-004：生产只用原生制品。直接以安装后的 `rt_control_start` 为受管主进程，禁止绕过有序失能或强杀。
+`RT_CONTROL_CPUSET` 与 `RT_CONTROL_START_CPUSET` 必须分别经目标机验证，不设默认值；前者由宿主落实隔离，不能只设置环境变量。
+不得扩大权限、设备访问、网络暴露、宿主写权限或 Docker socket；CI 容器不是生产制品。
 
 ## 6. 验证分级
 
@@ -80,7 +80,7 @@
 
 | 级 | 内容 |
 | --- | --- |
-| T0 | 静态：配置/schema 校验、门禁、构建、包测试；Docker/Compose 变更或人工封装/发布时含容器配置、镜像构建与无硬件启动 |
+| T0 | 静态：配置/schema 校验、门禁、构建、包测试；原生发布核对安装清单、制品身份和无硬件检查。Mock 启停另记 T1 |
 | T1 | `use_mock_hardware:=true` 的加载、生命周期和停机 |
 | T2 | 实机只读：断动力或不使能的现场通信、总线观测、诊断快照 |
 | T3 | 实机生命周期：启动、复位、使能、失能、停机，不产生运动 |

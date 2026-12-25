@@ -222,63 +222,12 @@ vendored_packages:
             [],
         )
 
-    def test_compose_policy_rejects_privilege_and_requires_cpu_gate(self):
-        valid = """services:
-  rt-control:
-    cpuset: "${RT_CONTROL_CPUSET:?required}"
-    devices: ["/dev/EtherCAT0:/dev/EtherCAT0"]
-    cap_add: [SYS_NICE, IPC_LOCK, NET_RAW]
-"""
-        self.assertEqual(repository_gate.check_compose_policy(valid), [])
-
-        unsafe = valid.replace(
-            '    cpuset: "${RT_CONTROL_CPUSET:?required}"\n',
-            "    cpuset: \"0\"\n    privileged: true\n",
-        )
-        findings = repository_gate.check_compose_policy(unsafe)
-        self.assert_has(findings, "privileged mode is forbidden")
-        self.assert_has(findings, "RT_CONTROL_CPUSET must remain a required input")
-
-        incomplete = valid.replace(
-            '    devices: ["/dev/EtherCAT0:/dev/EtherCAT0"]\n', "    devices: []\n"
-        ).replace("    cap_add: [SYS_NICE, IPC_LOCK, NET_RAW]\n", "    cap_add: [SYS_NICE]\n")
-        findings = repository_gate.check_compose_policy(incomplete)
-        self.assert_has(findings, "device mapping must remain exact")
-        self.assert_has(findings, "capabilities must remain exact")
-
-        with_volume = valid + '    volumes: ["./docker/cyclonedds.xml:/etc/cyclonedds.xml:ro"]\n'
-        self.assert_has(
-            repository_gate.check_compose_policy(with_volume),
-            "no Docker volumes are approved",
-        )
-
-    def test_dockerfile_must_keep_the_signal_gate_as_direct_command(self):
-        valid = """FROM ros:humble-ros-base
-ENTRYPOINT ["/rt-control-entrypoint.sh"]
-CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]
-"""
-        self.assertEqual(repository_gate.check_dockerfile_policy(valid), [])
-
-        bypassed = valid.replace(
-            'CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]',
-            'CMD ["ros2", "launch", "integ_bringup", "rt_control.launch.py"]',
-        )
-        self.assert_has(
-            repository_gate.check_dockerfile_policy(bypassed),
-            "Docker CMD must execute the installed rt_control_start directly",
-        )
-
-        commented_bypass = (
-            valid.replace(
-                'CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]',
-                '# CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]',
-            )
-            + 'CMD ["ros2", "launch", "integ_bringup", "rt_control.launch.py"]\n'
-        )
-        self.assert_has(
-            repository_gate.check_dockerfile_policy(commented_bypass),
-            "Docker CMD must execute the installed rt_control_start directly",
-        )
+    def test_production_container_assets_are_retired_but_ci_is_allowed(self):
+        for path in ("docker/compose.yaml", "docker/rt-control/Dockerfile",
+                     "docker/rt-control/entrypoint.sh", "tools/rt_control_compose.sh",
+                     "tools/build_rt_control_image.sh", "hostsetup/docker-install.sh"):
+            self.assert_has(repository_gate.check_path(path), "production Docker retired")
+        self.assertEqual(repository_gate.check_path("docker/rt-control-ci/Dockerfile"), [])
 
     def test_docker_build_context_excludes_local_test_artifacts(self):
         required_patterns = """.coverage
@@ -491,16 +440,11 @@ jobs:
             "versions.env": """IGH_VERSION=stable-1.6
 IGH_COMMIT=89abcdef0123456789abcdef0123456789abcdef
 """,
-            "docker/compose.yaml": """services:
-  rt-control:
-    cpuset: "${RT_CONTROL_CPUSET:?required}"
-    devices: ["/dev/EtherCAT0:/dev/EtherCAT0"]
-    cap_add: [SYS_NICE, IPC_LOCK, NET_RAW]
-""",
-            "docker/rt-control/Dockerfile": """FROM ros:humble-ros-base
-ENTRYPOINT ["/rt-control-entrypoint.sh"]
-CMD ["/opt/rt_control_ws/install/lib/integ_bringup/rt_control_start"]
-""",
+            "docker/rt-control-ci/Dockerfile": "FROM ros:humble-ros-base\n",
+            ".github/workflows/rt-control-ci-base.yml": "name: ci-base\n",
+            "tools/native_release.py": "# candidate verification\n",
+            "src/rt_control/integ_bringup/scripts/rt_control_start": "#!/bin/bash\n",
+            "src/rt_control/integ_bringup/scripts/scope_shutdown": "#!/bin/bash\n",
             "src/description/robot_description/package.xml": """<package format="3">
   <name>robot_description</name>
   <version>0.1.0</version>
@@ -591,7 +535,6 @@ vendored_packages:
             repository_gate.check_robot_description_xml("robot.urdf.xacro", "<robot>"),
             "invalid robot-description XML",
         )
-        self.assert_has(repository_gate.check_compose_policy("services: ["), "invalid YAML")
 
 
 if __name__ == "__main__":
@@ -601,8 +544,8 @@ if __name__ == "__main__":
 @pytest.mark.parametrize("rule,path,accepted,rejected", [
     ("R9", ".github/CODEOWNERS",
      "/src/rt_control/hwcfg_machines/**/safety_policy.yaml kkozia188@gmail.com\n", ""),
-    ("R10", "docker/rt-control/Dockerfile",
-     'RUN apt-get install python3-jsonschema\nLABEL org.sevenova.rt-control.deps.python3-jsonschema="3.2.0"',
+    ("R10", "docker/rt-control-ci/Dockerfile",
+     'RUN apt-get install python3-jsonschema',
      "RUN apt-get install python3-jsonschema=3.2.0-0ubuntu2"),
 ])
 def test_release_rules_accept_valid_input_and_reject_violations(rule, path, accepted, rejected):

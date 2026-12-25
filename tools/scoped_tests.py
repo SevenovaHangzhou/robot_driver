@@ -42,8 +42,7 @@ FULL_FILES = {
     "tools/run_scoped_tests.sh",
     "tools/quality_gate.sh",
     "tools/repository_gate.py",
-    "tools/rt_control_compose.sh",
-    "tools/build_rt_control_image.sh",
+    "tools/native_release.py",
     "tools/check_ecat_sync_shutdown_policy.sh",
 }
 

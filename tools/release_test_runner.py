@@ -2,7 +2,7 @@
 """RT-Control 发布前测试 runner（ELECTRI-76 首版骨架）。
 
 职责：读取 domains/rt_control/testing/cases/*.yaml，校验 schema，按门禁/层级选择
-用例；采集发布身份六元组（TC-ST-04）；执行 T0–T2 且四个授权位全 no 的 auto 用例；
+用例；采集原生发布身份（TC-ST-04）；执行 T0–T2 且四个授权位全 no 的 auto 用例；
 合并人工结果目录；产出 JSON 报告与人类可读摘要；为 T3/T4 生成人工执行卡；
 对照 baseline 输出 delta。
 
@@ -53,6 +53,8 @@ def validate_case(case: dict, source: str) -> list[str]:
         errors.append(f"{source}: {case.get('id', '?')} invalid risk '{case.get('risk')}'")
     if case.get("status") not in VALID_STATUSES:
         errors.append(f"{source}: {case.get('id', '?')} invalid status '{case.get('status')}'")
+    if case.get("status") != "retired" and case.get("env") != "native":
+        errors.append(f"{source}: {case.get('id', '?')} active release cases require native (D-004)")
     if case.get("v010_gate") not in VALID_GATES:
         errors.append(f"{source}: {case.get('id', '?')} invalid v010_gate '{case.get('v010_gate')}'")
     writes = case.get("writes")
@@ -165,7 +167,7 @@ def _git(repo_root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def collect_release_identity(repo_root: Path, image: str | None = None):
+def collect_release_identity(repo_root: Path):
     repo_root = Path(repo_root)
     findings: list[str] = []
     identity = {
@@ -175,10 +177,7 @@ def collect_release_identity(repo_root: Path, image: str | None = None):
         "contract_commit": None,
         "vendor_commits": {},
         "igh_commit": None,
-        "image_tag": image,
-        "image_id": None,
-        "image_digest": None,
-        "image_igh_label": None,
+        "igh_version": None,
     }
     if identity["source_dirty"]:
         findings.append("source working tree is dirty; identity is not release-grade")
@@ -187,7 +186,9 @@ def collect_release_identity(repo_root: Path, image: str | None = None):
     if lock.exists():
         data = yaml.safe_load(lock.read_text())
         identity["contract_commit"] = data.get("commit")
-        identity["contract_version"] = str(data.get("contract_version"))
+        identity["contract_version"] = data.get("contract_version")
+        if not identity["contract_version"]:
+            findings.append("source-lock.yaml contract_version missing")
         if not FULL_SHA.match(str(data.get("commit", ""))):
             findings.append("source-lock.yaml commit is not a full 40-hex SHA")
     else:
@@ -216,29 +217,17 @@ def collect_release_identity(repo_root: Path, image: str | None = None):
     versions = repo_root / "versions.env"
     if versions.exists():
         for line in versions.read_text().splitlines():
+            if line.startswith("IGH_VERSION="):
+                identity["igh_version"] = line.split("=", 1)[1].strip()
             if line.startswith("IGH_COMMIT="):
                 identity["igh_commit"] = line.split("=", 1)[1].strip()
+        if not identity["igh_version"]:
+            findings.append("versions.env IGH_VERSION missing")
         if not FULL_SHA.match(identity["igh_commit"] or ""):
             findings.append("versions.env IGH_COMMIT is not a full 40-hex SHA")
     else:
         findings.append("versions.env missing")
 
-    if image:
-        try:
-            fmt = '{{.Id}}|{{index .Config.Labels "io.rt-control.igh.commit"}}|{{index .RepoDigests 0}}'
-            out = subprocess.run(
-                ["docker", "inspect", "--format", fmt, image],
-                capture_output=True, text=True, check=True,
-            ).stdout.strip()
-            image_id, igh_label, digest = (out.split("|") + [None, None, None])[:3]
-            identity.update(image_id=image_id, image_igh_label=igh_label, image_digest=digest)
-            tag = image.split(":", 1)[1] if ":" in image else image
-            if tag != identity["source_commit"]:
-                findings.append("image tag does not equal the source commit SHA")
-            if igh_label and igh_label != identity["igh_commit"]:
-                findings.append("image IgH label does not match versions.env IGH_COMMIT")
-        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-            findings.append(f"docker inspect failed for '{image}': {exc}")
     return identity, findings
 
 
@@ -290,6 +279,9 @@ def evaluate_case(case: dict, result: dict | None, auto_outcome: dict | None) ->
                 notes=f"reference: {ref['record']} @ {ref['commit']}",
             )
             return row
+        if result["status"] == "PASS" and not result.get("evidence"):
+            row["notes"] = "missing evidence for PASS result"
+            return row
         row.update(
             status=result["status"], source="result",
             evidence=result.get("evidence", []), notes=result.get("notes"),
@@ -306,15 +298,18 @@ def gate_verdict(rows: list[dict]) -> str:
     gated = [r for r in rows if r.get("v010_gate") in ("run", "reference")]
     if any(r["status"] == "FAIL" for r in gated):
         return "FAIL"
-    if any(r["status"] == "UNVERIFIED" for r in gated):
+    if not gated or any(r["status"] == "UNVERIFIED" for r in gated):
         return "INCOMPLETE"
     return "PASS"
 
 
 def build_report(rows, identity, findings, gate=None) -> dict:
     statuses = [r["status"] for r in rows]
+    verdict = gate_verdict(rows)
+    if findings and verdict == "PASS":
+        verdict = "INCOMPLETE"
     return {
-        "schema": "rt-control-release-test-report/v1",
+        "schema": "rt-control-release-test-report/v2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "gate": gate,
         "release_identity": identity,
@@ -325,7 +320,7 @@ def build_report(rows, identity, findings, gate=None) -> dict:
             "pass": statuses.count("PASS"),
             "fail": statuses.count("FAIL"),
             "unverified": statuses.count("UNVERIFIED"),
-            "gate_verdict": gate_verdict(rows),
+            "gate_verdict": verdict,
         },
     }
 
@@ -438,11 +433,16 @@ def main(argv=None) -> int:
     plan = sub.add_parser("plan")
     _add_selection(plan)
     plan.add_argument("--cards", type=Path, default=None)
-    ident = sub.add_parser("identity")
-    ident.add_argument("--image", default=None)
+    sub.add_parser("identity", help="仅核对源码身份，不能替代原生制品验收")
+    native = sub.add_parser("native", help="记录原生制品或核对同一候选的证据，不启动控制栈")
+    native.add_argument("--install", type=Path, required=True)
+    native.add_argument("--artifact", type=Path, required=True)
+    native.add_argument("--manifest", type=Path, required=True)
+    action = native.add_mutually_exclusive_group(required=True)
+    action.add_argument("--record", action="store_true")
+    action.add_argument("--evidence-dir", type=Path)
     run = sub.add_parser("run")
     _add_selection(run)
-    run.add_argument("--image", default=None)
     run.add_argument("--results-dir", type=Path, default=None)
     run.add_argument("--evidence-dir", type=Path, default=Path("test-evidence"))
     run.add_argument("--execute", action="store_true")
@@ -459,8 +459,7 @@ def main(argv=None) -> int:
     if errors:
         for error in errors:
             print(f"CASE-ERROR: {error}", file=sys.stderr)
-        if args.command in ("validate", "inventory"):
-            return 1
+        return 1
     if args.command == "inventory":
         print(json.dumps(inventory(cases), ensure_ascii=False, indent=2))
         return 0
@@ -468,8 +467,12 @@ def main(argv=None) -> int:
         print(f"OK: {len(cases)} cases valid")
         return 0
 
+    if args.command == "native":
+        from native_release import run as check_native
+
+        return check_native(args, *collect_release_identity(args.repo_root))
     if args.command == "identity":
-        identity, findings = collect_release_identity(args.repo_root, image=args.image)
+        identity, findings = collect_release_identity(args.repo_root)
         print(json.dumps({"release_identity": identity, "findings": findings},
                          indent=2, ensure_ascii=False))
         return 1 if findings else 0
@@ -497,8 +500,9 @@ def main(argv=None) -> int:
         return 0
 
     # run
-    identity, findings = collect_release_identity(args.repo_root, image=args.image)
+    identity, findings = collect_release_identity(args.repo_root)
     results, result_errors = load_results(args.results_dir)
+    findings.extend(result_errors)
     for error in result_errors:
         print(f"RESULT-ERROR: {error}", file=sys.stderr)
     rows = []

@@ -16,7 +16,7 @@
 | 实机验证时间线 | [`domains/rt_control/PROGRESS.md`](../domains/rt_control/PROGRESS.md) |
 | 架构规则例外 | [`tools/arch_rules.yaml`](../tools/arch_rules.yaml) |
 | 公共接口变更流程 | `robot_interfaces` 仓库的 `docs/robot_interfaces_ai_change_playbook.md` |
-| 容器、宿主、发布 | [`docker/README.md`](../docker/README.md)、[`hostsetup/README.md`](../hostsetup/README.md) |
+| 原生发布、宿主、CI 镜像 | [原生发布](../domains/rt_control/testing/native-release.md)、[`hostsetup/README.md`](../hostsetup/README.md)、[CI 镜像](../docker/README.md) |
 
 文档之间冲突、或与已裁决问题冲突时：停下相关工作，在 Issue 中写明冲突并请求裁决，不自行取舍。
 
@@ -66,7 +66,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 ### 2.4 跨域接口与上游补丁
 
 - 公共接口：先在 `robot_interfaces` 按 playbook 改契约（changelog 写全原因、提出人、影响域四要素，门禁与全包构建通过），合并后本仓库在同一个 PR 中更新 `deps.repos` 与 `src/interfaces/source-lock.yaml` 的 SHA。禁止在本仓库复制或修改公共 schema。
-- 上游补丁：放 `patches/<上游>/NNNN-<slug>.patch`，一个补丁解决一个问题，对冻结提交能 `git apply --check`；同一 PR 中同步 `tools/bootstrap_native_dev.sh`（应用与校验两处）和 `docker/rt-control/Dockerfile`。
+- 上游补丁：放 `patches/<上游>/NNNN-<slug>.patch`，一个补丁解决一个问题，对冻结提交能 `git apply --check`；同一 PR 中同步 `tools/bootstrap_native_dev.sh`（应用与校验两处）。IgH 补丁另核对宿主安装器及 CI 基础镜像。
 
 ## 3. 编码规则
 
@@ -117,7 +117,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 ```
 
 - `type`：`feat` `fix` `docs` `style` `refactor` `test` `chore` `perf` `ci` `revert`。
-- `scope` 按资产：`rt-control`（`src/rt_control/**`、`docker/rt-control/**`、`hostsetup/**`）、`interfaces`、`description`、`deploy`、`tools`、`ci`、`docs`、`governance`；也可用包名（如 `enable_manager`）。跨 scope 优先拆提交。
+- `scope` 按资产：`rt-control`（`src/rt_control/**`、`hostsetup/**`）、`interfaces`、`description`、`deploy`、`tools`、`ci`、`docs`、`governance`；也可用包名（如 `enable_manager`）。跨 scope 优先拆提交。
 - `[任务号]` 统一写 Linear ID，包括架构规范及门禁工具的提交。
 - 一个提交只做一件可描述、可回滚的事；不夹带无关格式化、生成物、调试代码；禁止 `update`、`fix bug`、`wip` 之类描述。
 - 提交前：`git status --short --branch`、`git diff --check`，逐行审查 `git diff` 与 `git diff --cached`（含未跟踪文件）。
@@ -149,9 +149,9 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 | 普通域内变更 | ≥ 1 approve |
 | Robot Model 构建副本 | ≥ 2 approve，含 1 名核心负责人；全部消费域联合验证 |
 | 公共接口 pin / source-lock | 接口所有者 + 全部消费域 approve；与上游契约同批更新 |
-| `docker/**`、Compose、部署 | 平台/集成 + 受影响域 approve |
+| CI 镜像、原生发布工具、部署 | 平台/集成 + 受影响域 approve |
 | 实时或安全边界（控制频率、CPU 隔离、capability、device） | 核心负责人 approve；附时序或隔离实测 |
-| 人工封装或正式发布 | 记录 source SHA，附镜像构建、容器内启动和镜像身份 |
+| 人工封装或正式发布 | 记录 source SHA、原生清单及哈希，附无硬件、Mock 启停、权限隔离与回滚证据，并完成适用的整机验收 |
 
 Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGENTS.md` §7）。
 
@@ -178,14 +178,14 @@ Agent 只有在用户针对该 PR 明确要求合并时才能执行合并（`AGE
 | PR edited | `pr-metadata-governance`：只校验 PR 契约 |
 | push(main) | 不运行 |
 
-按[选测规则](../tools/README.md#scope)自动确定范围。可以追加测试或用 `full-ci` 升级，不得手动缩减必跑项。上游关节轨迹控制器测试在完整验证中单独串行执行。PR 修改说明不重跑编译。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不构建生产镜像。
+按[选测规则](../tools/README.md#scope)自动确定范围。可以追加测试或用 `full-ci` 升级，不得手动缩减必跑项。上游关节轨迹控制器测试在完整验证中单独串行执行。PR 修改说明不重跑编译。本地通过 `pre-commit install` 调用同一门禁；未安装 hook 不构成豁免。普通源码 CI 不生成生产制品。
 
 ### 6.7 权限
 
 | Team | 范围 |
 | --- | --- |
 | `core-maintainers` | 仓库 maintain/admin；Robot Model、interfaces、部署与安全边界的最终裁决 |
-| `rt-control-team` | `src/rt_control/**`、`docker/rt-control/**`、`hostsetup/**` |
+| `rt-control-team` | `src/rt_control/**`、`hostsetup/**` |
 | `platform-integration` | `docker/**`、`deploy/**`、`tools/**`、`.github/**` |
 | `interns` | write 权限，不得 approve 合并 |
 

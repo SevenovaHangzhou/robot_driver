@@ -13,6 +13,8 @@ Linear 任务：ELECTRI-74。
 
 ## V3 发布前先复核
 
+生产改用[原生候选门禁](native-release.md)（D-004）。`native --record` 只登记清单；`native --evidence-dir` 重算身份并检查证据，不能替代实际 T0–T4 验收。
+
 `python3 tools/release_test_runner.py inventory` 只输出目录元数据和 `traces`，含退役条目，不连接设备、不生成执行卡、不判定验收。`plan --gate v010` 是历史筛选，不是 V3 清单。`covers` 命中只提示复核，不能触发现场操作。
 
 1. 先确认候选版本、机型、台套和作用域。对照 [配置归属](../docs/areas/hw-config/README.md)、[领域记录](../docs/areas/README.md) 与目标台套部署数据，不从旧用例抄参数。
@@ -22,7 +24,7 @@ Linear 任务：ELECTRI-74。
 | 历史条目（省略 `TC-`） | V3 复核重点 |
 | --- | --- |
 | ST-01、02、04、05 | 对照当前[质量门禁与包测试](../../../tools/README.md)、依赖锁和发布身份。ST-02 的历史包数不是现行覆盖标准；ST-03 已退役。 |
-| RO-01～04、06、07 | 对照当前接口、启动作用域和镜像验证全图；RO-03、04 仍为计划项，RO-07 的履带心跳不能证明舵轮链路；RO-05 已退役。 |
+| RO-01～04、06、07 | 对照当前接口、启动作用域和原生候选验证全图；RO-03、04 仍为计划项，RO-07 的履带心跳不能证明舵轮链路；RO-05 已退役。 |
 | LC-01～06 | 核对主机、控制器组合、分组与生命周期。旧 14 轴批次不能套到其他作用域；LC-06 仍为计划项。 |
 | FM-01～04 | 按候选运动组、底盘类型和外设配置复核；旧履带用例 FM-02 不能替代舵轮验证。FM-04 为计划项。 |
 | RT-01～04、LS-01～02 | 核对目标主机、隔离核、负载、观测窗口及台套。旧主机基线不可直接比较，静置与带载结论不可互代。 |
@@ -77,7 +79,7 @@ ID 一经使用不复用；用例作废保留条目并置 `status: retired`。
   area: 七功能区之一        # 与 docs/areas/ 一致，增量执行按此分组
   risk: T0..T4
   writes: { reset: no, enable: no, motion: no, plc: no }   # 四个授权位
-  env: native | docker | both   # 适用环境；有差异时加 env_note 说明
+  env: native   # 当前生产仅原生；历史记录保留原环境
   covers: [路径 glob]       # 改动触发范围（scope resolver 依据）
   traces: [记录坐标/BQ/契约文档]  # 追溯：<记录id>#F<n>、BQ-xxx、权威文档路径
   preconditions: 前置条件与设备状态
@@ -109,8 +111,8 @@ python3 tools/release_test_runner.py validate
 # V0.10 门禁选集 + 生成 T3/T4 人工执行卡
 python3 tools/release_test_runner.py plan --gate v010 --cards cards.md
 
-# 发布身份六元组（TC-ST-04；--image 可选）
-python3 tools/release_test_runner.py identity --image rt-control:<sha>
+# 源码身份预检；制品身份须另走 native 命令
+python3 tools/release_test_runner.py identity
 
 # 仅合并历史结果并产出报告，不执行 auto；缺少证据为 UNVERIFIED
 python3 tools/release_test_runner.py run --gate v010 \
@@ -133,8 +135,8 @@ python3 tools/release_test_runner.py delta \
 候选 commit 上执行通过 + 所有 `v010_gate: reference` 用例给出被引用历史记录的
 坐标及其 commit 与候选的差异说明（差异超出冻结范围则记 UNVERIFIED）。
 
-报告头必须包含发布身份六元组（源码 commit、公共契约 SHA、vendor SHA、IgH
-commit、镜像 label、镜像 digest），见 TC-ST-04。
+历史报告头记录源码、公共契约、vendor 和 IgH 身份；有身份异常或无门禁用例不能 PASS。
+原生候选另外归档 TC-ST-04 清单、哈希、依赖与复核结果，历史报告不能代替原生门禁。
 
 ## Baseline
 

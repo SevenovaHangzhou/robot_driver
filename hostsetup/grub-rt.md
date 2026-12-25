@@ -63,12 +63,8 @@ grep -R . /proc/irq/*/effective_affinity_list | grep -E '(^|,|-)14($|,|-)'
 Expected: realtime kernel, `isolated=14`, `nohz_full=14`, CPU 15 among the SMT
 offline set, and no device IRQ effectively targeting CPU 14.
 
-Run the production wrapper only with:
-
-```bash
-export RT_CONTROL_CPUSET=14
-tools/rt_control_compose.sh up -d rt-control
-```
+This historical topology is not a deployment default. For a native release verify
+both CPU sets against the selected unit and follow the [native gates](../domains/rt_control/testing/native-release.md).
 
 For the final commissioning record, run on CPU 14 after all drivers are stable:
 

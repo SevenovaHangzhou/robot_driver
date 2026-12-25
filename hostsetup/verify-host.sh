@@ -107,7 +107,8 @@ for irq_directory in /proc/irq/[0-9]*; do
   fi
 done
 
-systemctl is-active --quiet apparmor.service docker.service containerd.service ethercat.service
+systemctl is-active --quiet apparmor.service
+systemctl is-active --quiet ethercat.service
 systemctl is-enabled --quiet rt-control-can-names.service &&
   fail "rt-control-can-names.service must not be enabled at boot"
 legacy_can0="$(legacy_unit_problem can0.service)"
@@ -132,10 +133,6 @@ bms_output="$(ip -details -statistics link show can1)"
 grep -Fq 'state UP' <<< "${bms_output}" || fail "can1 is down"
 grep -Fq 'can state ERROR-ACTIVE' <<< "${bms_output}" || fail "can1 is not ERROR-ACTIVE"
 grep -Fq 'bitrate 250000' <<< "${bms_output}" || fail "can1 is not 250 kbit/s"
-[[ "$(dpkg-query -W -f='${Version}' docker-ce)" == \
-  "5:29.6.2-1~ubuntu.22.04~jammy" ]] || fail "Docker CE version drift"
-[[ "$(dpkg-query -W -f='${Version}' containerd.io)" == \
-  "2.2.6-1~ubuntu.22.04~jammy" ]] || fail "containerd version drift"
 
 if journalctl -b -k --no-pager | grep -Eq 'PCIe Bus Error|NVRM: Xid'; then
   fail "current boot contains PCIe Bus Error or NVIDIA Xid"
@@ -146,4 +143,4 @@ printf '%s\n' \
   "PASS: realtime CPU14 isolation; interrupts on online CPUs ${effective_irq_cpus% }" \
   "PASS: IgH 1.6.10 with fixed-PDO verification, master ${ethercat_mac}, 18 slaves, zero lost frames" \
   "PASS: can1 250 kbit/s on serial ${bms_can_serial}" \
-  "PASS: Docker/containerd frozen versions, healthy systemd and GPU boot log"
+  "PASS: AppArmor, healthy systemd and GPU boot log"

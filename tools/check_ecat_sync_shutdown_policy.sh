@@ -98,21 +98,29 @@ if "if results[-1]:" not in sequence:
     raise SystemExit("hardware must stay up while controllers may still claim its interfaces")
 PY
 
-dockerfile="${repo_root}/docker/rt-control/Dockerfile"
-fixed_contains '0003-orderly-master-deactivation.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the orderly-deactivation patch"
-fixed_contains '0004-preserve-fixed-pdo-config.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the ecat fixed-PDO patch"
-fixed_contains '0001-preserve-verified-pdo-config.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the IgH fixed-PDO patch"
-fixed_contains '0001-shared-canopen-lifecycle.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the shared CANopen lifecycle patch"
-fixed_contains '0006-expose-rpdo-receive-hook.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the CANopen RPDO receive hook patch"
-fixed_contains '0005-use-component-parameters-for-ec-modules.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the typed EtherCAT HardwareInfo patch"
-fixed_contains '0006-validate-component-module-parameters.patch' "${dockerfile}" ||
-  fail "Dockerfile must apply the strict EtherCAT module validation patch"
+# Native releases must apply AND verify the safety patches, not merely ship their files.
+bootstrap="${repo_root}/tools/bootstrap_native_dev.sh"
+for patch in \
+  ecat_icube/0003-orderly-master-deactivation.patch \
+  ecat_icube/0004-preserve-fixed-pdo-config.patch \
+  ecat_icube/0005-use-component-parameters-for-ec-modules.patch \
+  ecat_icube/0006-validate-component-module-parameters.patch \
+  ros2_canopen/0001-shared-canopen-lifecycle.patch \
+  ros2_canopen/0006-expose-rpdo-receive-hook.patch; do
+  [[ -f "${repo_root}/patches/${patch}" ]] || fail "missing ${patch}"
+  for function_name in apply_frozen_patches verify_frozen_vendor_trees; do
+    awk -v section="${function_name}()" -v expected="patches/${patch}" '
+      $0 == section { active = 1 }
+      active && $1 == expected { found = 1 }
+      /^}/ { active = 0 }
+      END { exit !found }
+    ' "${bootstrap}" || fail "${function_name} must include ${patch}"
+  done
+done
+fixed_contains '0001-preserve-verified-pdo-config.patch' "${repo_root}/hostsetup/igh-install.sh" ||
+  fail "native IgH installer must include the fixed-PDO patch"
+fixed_contains 'apply "${igh_patch}"' "${repo_root}/hostsetup/igh-install.sh" ||
+  fail "native IgH installer must apply the fixed-PDO patch"
 
 if [[ -n "${ECAT_ICUBE_SOURCE:-}" ]]; then
   [[ -d "${ECAT_ICUBE_SOURCE}/.git" ]] ||

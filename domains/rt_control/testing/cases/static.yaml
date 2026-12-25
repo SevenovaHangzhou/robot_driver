@@ -7,7 +7,7 @@ cases:
     area: platform
     risk: T0
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: both
+    env: native
     covers: ["**"]
     traces: [tools/quality_gate.sh, AGENTS.md]
     preconditions: 干净候选 commit 检出，无未提交改动
@@ -29,7 +29,7 @@ cases:
     risk: T0
     writes: { reset: no, enable: no, motion: no, plc: no }
     env: native
-    env_note: 生产镜像以 -DBUILD_TESTING=OFF 构建，本用例只在 native 工作区执行
+    env_note: 包测试使用测试构建，原生候选另核对制品与启动证据
     covers: ["src/**"]
     traces: [.github/workflows/rt-control-ci.yml]
     preconditions: 冻结 vendor 已按 deps.repos 就位并打补丁
@@ -65,45 +65,39 @@ cases:
     v010_gate: run
 
   - id: TC-ST-04
-    title: 发布身份六元组一致性
-    purpose: 证明源码 commit、公共契约 SHA、vendor SHA、IgH commit、镜像 label 与 digest 互相一致且可追溯
+    title: 原生制品身份和实际版本一致性
+    purpose: 核实源码、安装清单与哈希、组合制品、标定、模型、契约、上游、IgH 及运行依赖
     area: platform
     risk: T0
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: docker
-    covers: ["docker/**", "versions.env", "deps.repos", "src/interfaces/source-lock.yaml"]
-    traces: [src/interfaces/source-lock.yaml, versions.env, deps.repos]
-    preconditions: 候选镜像已按 TC-ST-05 构建
+    env: native
+    covers: ["tools/native_release.py", "tools/release_test_runner.py", "versions.env", "deps.repos", "src/interfaces/source-lock.yaml", "src/description/source-lock.yaml", "src/rt_control/hwcfg_machines/units/**"]
+    traces: [D-004, domains/rt_control/testing/native-release.md]
+    preconditions: TC-ST-05 已通过，安装和正式组合制品在独立目录，不启动设备
     entry: |
-      # 逐项读取并比对（runner 子任务将脚本化）：
-      git rev-parse HEAD
-      grep commit src/interfaces/source-lock.yaml
-      grep version deps.repos
-      grep IGH_COMMIT versions.env
-      docker inspect <image> --format '{{index .Config.Labels "io.rt-control.igh.commit"}} {{.Id}}'
-      docker run --rm --entrypoint cat <image> /usr/local/share/rt-control/dependency-versions.env
+      按 native-release.md 执行 release_test_runner.py native --record，T1 后另用 --evidence-dir 复核
     pass:
-      - 六元组各值非空、互相一致，镜像 tag 等于源码完整 SHA
-    evidence: 六元组值与比对结果写入报告头
+      - 来源与安装身份一致，依赖可追溯；原生清单不变，缺少证据不得放行
+    evidence: 归档原生清单、SHA-256 与核验结果
     cleanup: 无
     status: manual
     v010_gate: run
 
   - id: TC-ST-05
-    title: 干净候选 commit 镜像可复现构建
-    purpose: 证明发布镜像仅由冻结候选构建，构建期校验全部通过
+    title: 干净候选 commit 原生可复现构建
+    purpose: 证明安装仅由冻结候选构建，构建期校验全部通过
     area: platform
     risk: T0
     writes: { reset: no, enable: no, motion: no, plc: no }
-    env: docker
-    covers: ["docker/**", "versions.env", "deps.repos", "patches/**", "src/**"]
-    traces: [docker/rt-control/Dockerfile, tools/rt_control_compose.sh]
-    preconditions: 工作区干净且 HEAD 为冻结候选 commit
+    env: native
+    covers: ["tools/bootstrap_native_dev.sh", "versions.env", "deps.repos", "patches/**", "src/**"]
+    traces: [D-004, tools/bootstrap_native_dev.sh, domains/rt_control/testing/native-release.md]
+    preconditions: 已取得封装授权，独立工作区，干净 main 候选与冻结依赖齐全
     entry: |
-      tools/rt_control_compose.sh build
+      tools/bootstrap_native_dev.sh release-build "$SOURCE_SHA"
     pass:
-      - 构建成功；Dockerfile 内 IgH commit 校验、vendor 目录断言、8 个补丁 apply --check 全部通过
-    evidence: 构建日志与镜像 ID/digest 存档
-    cleanup: 删除本地测试镜像（发布镜像走发布流程）
+      - IgH 与实际补丁集、vendor 身份和补丁、运行包与 QoS 验证通过；完整非 symlink 安装与源 SHA 匹配
+    evidence: 独立保存构建日志、源码 SHA 与安装清单
+    cleanup: 保留候选与上一个已验证版本，不覆盖运行目录
     status: manual
     v010_gate: run
