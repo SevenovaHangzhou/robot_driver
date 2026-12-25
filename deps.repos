@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Rolling P1 with steady timing and 15 axes; RtEnable stays internal (ELECTRI-295).
-    version: c948ee5da70357b7dd6bb28a00ae280cd14e5301
+    # Published P1 base only. Whole-body commands, state and authority still need the candidate IDL (ELECTRI-306).
+    version: ffc8121f56ff62141460486cf9954cd516299c25
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git
