@@ -16,6 +16,9 @@
 - 公共接口的权威源是独立 `robot_interfaces` 仓库，本仓库以 `deps.repos` 固定完整 SHA 导入，
   `src/interfaces/source-lock.yaml` 必须一致；禁止在本仓库复制或修改公共 schema。新跨域命令先改公共契约
   （调用方向、超时、取消、幂等、错误语义），再更新 pin。`rt_control_interfaces` 只供本域使用。
+- 上述固定 SHA 用于正式版本、CI 和回退。现场联调和日常开发可以直接用共用工作树中的 `robot_interfaces` 与
+  `robot_description` 源码（可含未提交改动）增量构建，不要求先更新 pin。用法见 [`tools/README.md`](tools/README.md)；
+  须记录实际使用的提交和改动，不得把这类构建当作正式版本。合入 `main` 前仍按上述规则更新 pin。
 - Robot Model 的权威源是独立 `robot_description` 仓库；`src/description/robot_description` 是构建副本，
   不得形成独立模型分支。link/joint 名称、TF、轴向、零位、限位、mesh 尺寸变更是破坏性公共变更。
 - 删除、重命名或改变公共字段类型、单位、坐标系、终态与错误语义均为破坏性变更；没有消费者迁移和原子发布方案不得合并。

@@ -11,7 +11,11 @@ log_base="${workspace_root}/log"
 vendor_root="${workspace_root}/src/vendor"
 etherlab_prefix="${RT_CONTROL_ETHERLAB_PREFIX:-/usr/local/etherlab}"
 
+shared_interfaces="${RT_CONTROL_SHARED_INTERFACES:-}"
+shared_description="${RT_CONTROL_SHARED_DESCRIPTION:-}"
+
 readonly repository_root workspace_root dependency_manifest etherlab_prefix
+readonly shared_interfaces shared_description
 readonly build_base install_base log_base vendor_root
 readonly -a runtime_packages=(
   robot_rt_control_interfaces
@@ -66,6 +70,7 @@ Usage:
   tools/bootstrap_native_dev.sh build [colcon package-selection arguments]
   tools/bootstrap_native_dev.sh all
   tools/bootstrap_native_dev.sh env
+  tools/bootstrap_native_dev.sh paths
 
 RT_CONTROL_NATIVE_WS defaults to the parent of this repository. The supported
 daily-development layout is /home/user/rt-control-dev/robot with workspace
@@ -75,6 +80,10 @@ with the repository in its robot_driver/ child directory.
 
 RT_CONTROL_ETHERLAB_PREFIX defaults to /usr/local/etherlab and controls the
 EtherLab userspace include/library lookup for this process.
+
+RT_CONTROL_SHARED_INTERFACES and RT_CONTROL_SHARED_DESCRIPTION optionally name
+shared robot_interfaces / robot_description working trees to build instead of
+the pinned copies. For field integration only; never set them for CI or releases.
 
 prepare never resets, checks out, or cleans an existing vendor repository.
 install-deps is the only command that may invoke apt through rosdep/sudo.
@@ -388,10 +397,52 @@ source_build_environment()
   export LD_LIBRARY_PATH="${etherlab_prefix}/lib:${LD_LIBRARY_PATH:-}"
 }
 
+# Source roots given to colcon. A shared tree replaces the pinned copy of the same packages, so no
+# package is discovered twice.
+workspace_base_paths()
+{
+  local entry
+  if [[ -z "${shared_interfaces}" && -z "${shared_description}" ]]; then
+    printf '%s\n' "${repository_root}/src" "${vendor_root}"
+    return
+  fi
+  [[ -z "${shared_interfaces}" ||
+    -f "${shared_interfaces}/robot_rt_control_interfaces/package.xml" ]] ||
+    fail "not a robot_interfaces tree: ${shared_interfaces}"
+  [[ -z "${shared_description}" || -f "${shared_description}/package.xml" ]] ||
+    fail "not a robot_description tree: ${shared_description}"
+  for entry in "${repository_root}"/src/*/; do
+    entry="${entry%/}"
+    [[ -n "${shared_description}" && "${entry}" == "${repository_root}/src/description" ]] ||
+      printf '%s\n' "${entry}"
+  done
+  for entry in "${vendor_root}"/*/; do
+    entry="${entry%/}"
+    [[ -n "${shared_interfaces}" && "${entry}" == "${vendor_root}/robot_interfaces" ]] ||
+      printf '%s\n' "${entry}"
+  done
+  [[ -z "${shared_interfaces}" ]] || printf '%s\n' "${shared_interfaces}"
+  [[ -z "${shared_description}" ]] || printf '%s\n' "${shared_description}"
+}
+
+report_shared_sources()
+{
+  local tree
+  for tree in "${shared_interfaces}" "${shared_description}"; do
+    [[ -n "${tree}" ]] || continue
+    info "NOTICE shared source ${tree} commit=$(git -C "${tree}" rev-parse HEAD)" \
+      "uncommitted_files=$(git -C "${tree}" status --porcelain | wc -l); not a release build"
+  done
+}
+
 dependency_paths()
 {
+  local -a base_paths
+  local listing
+  listing="$(workspace_base_paths)" || return 1
+  mapfile -t base_paths <<< "${listing}"
   colcon list \
-    --base-paths "${repository_root}/src" "${vendor_root}" \
+    --base-paths "${base_paths[@]}" \
     --paths-only \
     --packages-up-to "${runtime_packages[@]}"
 }
@@ -453,6 +504,8 @@ verify_runtime_install()
 build_workspace()
 {
   local -a selection
+  local -a base_paths
+  local listing
   local verify_full_runtime=0
   verify_workspace_layout
   require_commands colcon git
@@ -460,6 +513,9 @@ build_workspace()
   verify_frozen_vendor_trees
   source_build_environment
   mkdir -p "${build_base}" "${install_base}" "${log_base}"
+  listing="$(workspace_base_paths)" || exit 1
+  mapfile -t base_paths <<< "${listing}"
+  report_shared_sources
 
   if (( $# > 0 )); then
     selection=("$@")
@@ -469,7 +525,7 @@ build_workspace()
   fi
 
   colcon --log-base "${log_base}" build \
-    --base-paths "${repository_root}/src" "${vendor_root}" \
+    --base-paths "${base_paths[@]}" \
     --build-base "${build_base}" \
     --install-base "${install_base}" \
     --merge-install \
@@ -540,6 +596,9 @@ case "${1:-}" in
     ;;
   env)
     print_environment
+    ;;
+  paths)
+    workspace_base_paths
     ;;
   -h|--help|help|"")
     usage

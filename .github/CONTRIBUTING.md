@@ -66,6 +66,7 @@ Linear Issue + GitHub Issue → 分支 → worktree → 本地验证 → PR → 
 ### 2.4 跨域接口与上游补丁
 
 - 公共接口：先在 `robot_interfaces` 按 playbook 改契约（changelog 写全原因、提出人、影响域四要素，门禁与全包构建通过），合并后本仓库在同一个 PR 中更新 `deps.repos` 与 `src/interfaces/source-lock.yaml` 的 SHA。禁止在本仓库复制或修改公共 schema。
+- 联调阶段可先用共用工作树中的接口和模型源码（`AGENTS.md` §1），稳定后再按上一条走契约和 pin。修改消息定义后，收发双方都要重新构建并重启。
 - 上游补丁：放 `patches/<上游>/NNNN-<slug>.patch`，一个补丁解决一个问题，对冻结提交能 `git apply --check`；同一 PR 中同步 `tools/bootstrap_native_dev.sh`（应用与校验两处）和 `docker/rt-control/Dockerfile`。
 
 ## 3. 编码规则
