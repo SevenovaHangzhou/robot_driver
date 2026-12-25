@@ -42,7 +42,8 @@ install(
   RUNTIME DESTINATION bin
 )
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
+# Keep controller YAML inside the package share in symlink builds.
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME} FILES_MATCHING PATTERN "*.yaml")
 install(FILES README.md DESTINATION share/${PROJECT_NAME})
 
 ament_export_targets(export_wheel_observation_broadcaster HAS_LIBRARY_TARGET)

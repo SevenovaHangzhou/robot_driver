@@ -1,7 +1,9 @@
 """Chassis composition and synthetic sample B; no CAN or EtherCAT devices."""
 
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
+import runpy
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -541,6 +543,78 @@ def test_chassis_mode_switch_wires_the_wheel_trajectory_controller_and_drive_whe
     assert switching == set(wheels)
 
 
+@pytest.mark.parametrize(
+    "physical,scope,mock",
+    [
+        ("chassis_trajectory", "chassis_trajectory", True),
+        ("advantech_full", "advantech_full_trajectory", False),
+    ],
+)
+def test_rolling_speed_profiles_are_complete_and_bound_to_the_artifact(
+    shares, tmp_path, monkeypatch, physical, scope, mock
+):
+    options = dict(
+        arguments(shares), physical_profile=physical, control_scope=scope, use_mock_hardware=mock
+    )
+    expected = {k: v for k, v in options.items() if k != "package_share"}
+    baseline = compose(**options, runtime_dir=tmp_path / "baseline")
+    # Run the real CLI against isolated package shares; no launch or device access.
+    monkeypatch.setattr(
+        "integ_composer.artifact.write_artifact",
+        partial(write_artifact, package_share=options["package_share"]),
+    )
+    main = runpy.run_path(str(PACKAGE / "scripts/compose_artifact"))["main"]
+    root = tmp_path / "four-speeds"
+    args = [
+        "--output", str(root), "--speed-profile", "all",
+        "--robot-variant", expected["robot_variant"], "--machine-unit", expected["machine_unit"],
+        "--physical-profile", physical, "--control-scope", scope, "--mock" if mock else "--real",
+    ]
+    assert main(args) == 0
+    with pytest.raises(SystemExit) as rejected:
+        main(args)
+    assert rejected.value.code == 2
+    key = "swerve_trajectory_controller"
+    caps = baseline.controllers[key]["ros__parameters"]
+    for number, ratio in enumerate((0.5, 2 / 3, 5 / 6, 1.0), 1):
+        profile = str(number)
+        out = root / profile
+        actual = load_artifact(out, **expected, speed_profile=profile)
+        params = actual.controllers[key]["ros__parameters"]
+        scaled = {
+            "max_linear_speed": 1.2 * ratio,
+            "max_angular_speed": 1.5 * ratio,
+            "max_wheel_speed": 1.2 * ratio,
+            "max_steering_slew": caps["max_steering_slew"] * ratio,
+            "max_angular_acceleration": ratio,
+            "max_linear_acceleration": 0.5 * ratio**2,
+            "max_centripetal_acceleration": 0.5 * ratio**2,
+            "max_steering_acceleration": caps["max_steering_acceleration"] * ratio**2,
+            "max_body_jerk": 4.0 * ratio**3,
+            "max_steering_jerk": caps["max_steering_jerk"] * ratio**3,
+        }
+        assert {k: params[k] for k in scaled} == pytest.approx(scaled, abs=1e-11)
+        assert {k: v for k, v in params.items() if k not in scaled} == {
+            k: v for k, v in caps.items() if k not in scaled
+        }
+        if number == 4:
+            assert params == caps
+        assert actual.controller_order == baseline.controller_order
+        with pytest.raises(ValueError, match="speed_profile"):
+            load_artifact(out, **expected)
+        wrong = "2" if number == 1 else "1"
+        with pytest.raises(ValueError, match=f"--speed-profile {wrong}"):
+            load_artifact(out, **expected, speed_profile=wrong)
+
+
+def test_speed_profile_never_falls_back_to_velocity_or_fast(shares, tmp_path):
+    with pytest.raises(ValueError, match="speed_profile"):
+        write_artifact(tmp_path / "velocity", **arguments(shares), speed_profile="2")
+    with pytest.raises(ValueError, match="Unknown speed_profile"):
+        write_artifact(tmp_path / "bad", **arguments(shares), speed_profile="5")
+    assert not (tmp_path / "velocity").exists() and not (tmp_path / "bad").exists()
+
+
 @pytest.mark.parametrize("mock", [False, True])
 def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(shares, tmp_path, mock):
     baseline = compose(
@@ -563,7 +637,7 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
     overrides = {
         "command_mode": "trajectory",
         "max_linear_speed": 1.2,
-        "max_angular_speed": 1.0,
+        "max_angular_speed": 1.5,
         "max_wheel_speed": 1.2,
         "max_wheel_acceleration": 2.0,
         "max_wheel_jerk": 8.0,
@@ -571,7 +645,7 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
         "max_linear_deceleration": 1.5,
         "max_angular_acceleration": 1.0,
         "max_centripetal_acceleration": 0.5,
-        "max_body_jerk": 1.0,
+        "max_body_jerk": 4.0,
         "max_braking_jerk": 6.0,
         "max_steering_slew": 1.0471975511965976,
         "max_steering_acceleration": 3.141592653589793,

@@ -42,6 +42,38 @@ hardware system. Mock returns without invoking an owner. The caller must run
 real preflight before constructing any ROS Node. This API is not authorization
 to access hardware.
 
+## Rolling P1：一次生成四档
+
+只在轨迹作用域（`advantech_full_trajectory`、`chassis_trajectory`）使用。构建并加载本分支的安装环境后，在独立的新目录生成四套制品，不触发启动、上电或使能：
+
+```bash
+out="$HOME/rolling-p1-speeds"
+ros2 run integ_composer compose_artifact --output "$out" \
+  --robot-variant Alfa_V3 --machine-unit Alfa_V3-Advantech-01 \
+  --physical-profile advantech_full --control-scope advantech_full_trajectory \
+  --speed-profile all --real
+```
+
+`all` 拒绝覆盖已有目录；等命令成功退出再使用产物。仅需一档时用 `--speed-profile 2`，产物直接写入 `--output`。`--mock` 只生成 Mock 配置。未选档的原命令继续使用基础策略，不添加档号；不能用无档号启动参数加载已选档的制品。
+
+| 档号 | 平移和轮面 m/s | 角速度 rad/s | 平移和向心加速度 m/s² | 角加速度 rad/s² | 等效 jerk m/s³ | 舵速 °/s |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 慢速 | 0.6 | 0.75 | 0.125 | 0.500 | 0.500 | 30 |
+| 2 适中 | 0.8 | 1.00 | 0.222 | 0.667 | 1.185 | 40 |
+| 3 中快 | 1.0 | 1.25 | 0.347 | 0.833 | 2.315 | 50 |
+| 4 快速 | 1.2 | 1.50 | 0.500 | 1.000 | 4.000 | 60 |
+
+使用同一档号选择制品和校验值。例如适中档，把下列两个参数**一起**交给原 `rt_control_start --scope advantech_full_trajectory` 入口，保留原有机型、台套、物理配置、硬件模式和现场前检。`speed_profile` 只核对制品，启动时不改参数。
+
+```bash
+gear=2
+printf 'generated_dir:=%s/%s speed_profile:=%s\n' "$out" "$gear" "$gear"
+```
+
+老候选的 `electrical_control_start.sh` 固定读取原制品，不会自动选档。现场封装须检查并传递所选目录与档号，不能只改目录或直接覆盖 `controllers.yaml`。如有对时确认覆盖，必须在现场确认后从同一份输入重新生成四档。切档前须停稳、失能、按现场流程退出导航和原栈；按授权重新启动，导航重新获取匹配的会话、配置和 `limits_version` 并重新规划。不可热切换或直接重发另一档的旧轨迹。
+
+四档均保留轮面加速度与 jerk 能力、独立制动参数、交接和停稳保护；更低的速度上限也参与停车可行性校验。档位是上限，不是导航目标速度。选档不确认时钟，也不是实机操作授权。
+
 ## Data and ownership
 
 - Machine data has no code API dependency. Consumers read installed assets.
@@ -77,6 +109,11 @@ Each `controllers.yaml` entry lists ordered `parameters` sources and selection
 | `runtime` | Per-start value, supplied at launch |
 | `interface` | Public name from `config/interface_naming.yaml` |
 | `model_limits` | Per-joint robot-model limit (`lower`, `upper`, `velocity` from the URDF; `acceleration` from its joint limits file) in the order of a policy joint list |
+
+A selected controller may declare `speed_profiles` with a package-relative `file` and an
+explicit `parameters` allowlist. The table must contain just these rows, each with three
+positive, strictly increasing float caps below the base parameter (profile 4). Selection
+precedes hardware binding. A request without exactly one eligible controller is rejected.
 
 `{mode}` and `{controller}` expand in paths. `when_policy` skips a source when
 that policy is not selected. Policy checks `match: managed_joints`,

@@ -10,7 +10,7 @@ import yaml
 
 from integ_composer.artifact import load_artifact, runtime_arguments, write_artifact
 from integ_composer.model import ARTIFACT
-from integ_composer.parameter_sources import controller_parameters
+from integ_composer.parameter_sources import controller_parameters, select_speed_profile
 
 RT = Path(__file__).resolve().parents[2]
 for owner in ("hw_ethercat", "hw_canopen", "hw_can_damiao"):
@@ -190,6 +190,25 @@ def test_parameter_source_rejections(source, match):
         controller_parameters(
             "new_controller", {"module": "m", "parameters": [source]}, environment()
         )
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        {"speed": [0.1, 0.3]},
+        {"speed": [0.1, 0.3, 0.2]},
+        {"speed": [0.1, 0.2, 1.1]},
+        {"speed": [False, 0.2, 0.3]},
+        {"speed": [0.1, 0.2, 0.3], "brake": [0.1, 0.2, 0.3]},
+        {},
+    ],
+)
+def test_speed_table_rejects_incomplete_excessive_or_unlisted_limits(tmp_path, table):
+    (tmp_path / "limits.yaml").write_text(yaml.safe_dump(table))
+    binding = {"package": "test", "speed_profiles": {"file": "limits.yaml", "parameters": ["speed"]}}
+    controllers = {"drive": {"ros__parameters": {"speed": 1.0, "brake": 1.0}}}
+    with pytest.raises(ValueError, match="speed"):
+        select_speed_profile("1", controllers, {"drive": binding}, lambda _: tmp_path)
 
 
 def test_model_limits_follow_the_policy_joint_order_and_need_every_joint():

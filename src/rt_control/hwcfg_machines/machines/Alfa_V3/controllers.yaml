@@ -46,6 +46,11 @@ controllers:
     motion_group: base
     tags: [enable_target, fault_reporting]
     name: swerve_trajectory_controller
+    speed_profiles:
+      file: config/trajectory.speeds.yaml
+      parameters: [max_linear_speed, max_angular_speed, max_linear_acceleration,
+        max_angular_acceleration, max_body_jerk, max_centripetal_acceleration,
+        max_wheel_speed, max_steering_slew, max_steering_acceleration, max_steering_jerk]
     # N-08 / R-OUT-33, still the base VELOCITY_READY writer (steering CSP, drive CSV).
     capabilities:
     - name: chassis_trajectory_command

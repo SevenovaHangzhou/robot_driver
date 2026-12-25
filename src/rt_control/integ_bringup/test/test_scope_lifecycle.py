@@ -127,6 +127,28 @@ def test_scope_launch_writes_the_failed_self_check_and_does_not_start(monkeypatc
     assert not report["passed"] and report["entries"] == [entry]
 
 
+def test_scope_launch_preserves_speed_in_regeneration_before_preflight(monkeypatch, tmp_path):
+    path = BRINGUP / "launch/rt_control_scope_runtime.launch.py"
+    spec = importlib.util.spec_from_file_location("scope_speed", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "acquire_bus_locks", lambda _: pytest.fail("unexpected bus lock"))
+    monkeypatch.setattr(module, "preflight", lambda _: pytest.fail("unexpected preflight"))
+    context = LaunchContext()
+    context.launch_configurations.update(
+        use_mock_hardware="false",
+        robot_variant="Alfa_V3",
+        machine_unit="Alfa_V3-Advantech-01",
+        physical_profile="advantech_full",
+        control_scope="advantech_full_trajectory",
+        generated_dir=str(tmp_path),
+        speed_profile="2",
+    )
+    # A missing artifact must request the same gear when regenerated, before any hardware work.
+    with pytest.raises(ValueError, match="--speed-profile 2"):
+        module.setup(context)
+
+
 def test_scope_launch_reads_artifact_locks_then_preflights_before_any_node(monkeypatch):
     path = BRINGUP / "launch/rt_control_scope_runtime.launch.py"
     spec = importlib.util.spec_from_file_location("scope_launch", path)

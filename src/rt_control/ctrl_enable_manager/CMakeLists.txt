@@ -67,7 +67,8 @@ install(TARGETS enable_manager_controller
   RUNTIME DESTINATION bin
 )
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
+# Keep controller YAML inside the package share in symlink builds.
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME} FILES_MATCHING PATTERN "*.yaml")
 install(DIRECTORY schema DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.schema.json")
 install(FILES enable_manager_plugins.xml DESTINATION share/${PROJECT_NAME})

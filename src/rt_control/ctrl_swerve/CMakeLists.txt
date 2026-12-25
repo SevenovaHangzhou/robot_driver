@@ -44,7 +44,8 @@ pluginlib_export_plugin_description_file(controller_interface swerve_plugins.xml
 install(TARGETS swerve_math swerve_controller EXPORT export_swerve_driver
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
+# The composer confines YAML reads to the installed package share, even in symlink builds.
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME} FILES_MATCHING PATTERN "*.yaml")
 install(FILES LICENSE NOTICE.md README.md DESTINATION share/${PROJECT_NAME})
 ament_export_targets(export_swerve_driver HAS_LIBRARY_TARGET)
 ament_export_dependencies(${dependencies} ruckig infra_triple_buffer)

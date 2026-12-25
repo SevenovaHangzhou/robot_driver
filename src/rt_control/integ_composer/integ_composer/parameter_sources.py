@@ -5,11 +5,14 @@ selected data, applies generic transforms and checks, and rejects duplicates.
 """
 
 from copy import deepcopy
+import math
 from pathlib import Path
 
 import yaml
 
-from .schema.primitives import resolve_share_path
+from .schema.primitives import load_yaml, resolve_share_path
+
+SPEED_PROFILES = ("1", "2", "3", "4")
 
 KINDS = (
     "yaml",
@@ -262,6 +265,32 @@ def _motion_groups(name, binding, env):
             f"{name}.{group}", group_binding, {**env, "selected": members}
         )
     return {"motion_groups": list(result), **result} if result else {}
+
+
+def select_speed_profile(profile, controllers, bindings, package_share):
+    """Apply one column of lower caps before binding hardware facts. Last column is the base."""
+    if profile not in SPEED_PROFILES:
+        raise ValueError(f"Unknown speed_profile: {profile!r}")
+    targets = [name for name in controllers if "speed_profiles" in bindings.get(name, {})]
+    if len(targets) != 1:
+        raise ValueError("speed_profile requires exactly one selected controller with speed_profiles")
+    name = targets[0]
+    binding = bindings[name]
+    spec = binding["speed_profiles"]
+    share = Path(package_share(binding["package"]))
+    table = load_yaml(resolve_share_path(share, spec["file"]))
+    if not isinstance(table, dict) or set(table) != set(spec["parameters"]):
+        raise ValueError(f"{name}: speed profile keys must match the declared parameters")
+    params = controllers[name]["ros__parameters"]
+    for key, row in table.items():
+        if not isinstance(row, list) or len(row) != len(SPEED_PROFILES) - 1:
+            raise ValueError(f"{name}: invalid speed profile column count for {key}")
+        values = [*row, params.get(key)]
+        if not all(type(v) is float and math.isfinite(v) and v > 0 for v in values) or any(
+            lo >= hi for lo, hi in zip(values, values[1:])
+        ):
+            raise ValueError(f"{name}: speed limits for {key} must increase up to the base limit")
+        params[key] = values[SPEED_PROFILES.index(profile)]
 
 
 def controller_parameters(name, binding, env):

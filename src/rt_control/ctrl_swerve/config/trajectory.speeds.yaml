@@ -1,0 +1,14 @@
+# ELECTRI-295, 2026-12-25: offline work-cycle candidates. Columns: 1 slow, 2 medium, 3 brisk.
+# 4 uses the original trajectory policy. SI units; no changes to brake or stop thresholds.
+# k = 1/2, 2/3, 5/6. Speed and yaw acceleration use k (the governor reserves yaw
+# acceleration for stops), other accelerations use k², and jerk uses k³.
+max_linear_speed: [0.6, 0.8, 1.0]
+max_angular_speed: [0.75, 1.0, 1.25]
+max_linear_acceleration: [0.125, 0.222222222222, 0.347222222222]
+max_angular_acceleration: [0.5, 0.666666666667, 0.833333333333]
+max_body_jerk: [0.5, 1.185185185185, 2.314814814815]
+max_centripetal_acceleration: [0.125, 0.222222222222, 0.347222222222]
+max_wheel_speed: [0.6, 0.8, 1.0]
+max_steering_slew: [0.5235987755982988, 0.6981317007977318, 0.8726646259971648]
+max_steering_acceleration: [0.7853981633974483, 1.3962634015954636, 2.181661564992912]
+max_steering_jerk: [0.9817477042468103, 2.327105669325191, 4.545128260402482]
