@@ -18,7 +18,8 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 
 - 关节名不写在代码里：`status_joint_lift`、`status_joint_head_yaw`、`status_joint_head_pitch`、`status_joint_steer1..4` 由部署填写，空值显示“—”。
 - `status_robot_label` 是页头显示的机型名，`status_camera_base` 是 NX 只读预览服务地址（空则不显示相机）。
-- 任何数据源超过 3 秒没有更新就显示“—”，`/joint_states` 超过 3 秒判为与机器人断开；页面不会用旧值冒充当前状态。
+- `/ws/status` 只发送标准 JSON。`chassis.sonar` 保留通道顺序，无可用距离时为 `null`，不以零代替。`data_quality.sources.sonarN.state` 区分正常读数 `valid`、无目标 `no_target`（正无穷）、无效 `invalid`（NaN 或负无穷）、过期 `stale` 和未收到 `missing`。过期优先于上次读数的含义。
+- 电池保留最近一次在位读数 15 秒，其他 ROS 数据源超过 3 秒没有更新就显示“—”，`/joint_states` 超过 3 秒判为与机器人断开；页面不会用旧值冒充当前状态。
 - 尚未接入：控制周期、最大抖动、超时次数（需日志站提供），相机预览（需 NX 服务与地址配置）。
 
 ## 功能
