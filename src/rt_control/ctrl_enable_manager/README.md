@@ -1,4 +1,24 @@
-# 急停接收与双臂停机
+# 保护停核心（B 方案，T0）
+
+`protective_stop_core` 是电控域整机软件保护停的非 ROS 核心状态机。它只拥有**运动许可锁存**，不直接猜测或写入执行器参数；每个运动组负责自己的受控停车，并以 `kHeld` 或 `kFailed` 回报。
+
+- `Normal → Stopping → Held`：所有已登记运动组都报告保持后才允许人工解除。
+- 任一组失败或停稳证据未知：进入 `Unconfirmed`，不能解除，也不能自动恢复。
+- 保护停首次受理时递增 motion generation；旧轨迹、窗口和速度许可必须带旧代次，因此自动失效。
+- 重复保护停请求幂等；解除只回到 `Normal` 和新代次，不自动使能、不恢复历史轨迹。
+- `Releasing` 是内部短暂过渡态，期间运动许可仍关闭。
+
+本核心还没有接入 ROS Service/Topic 或各控制器适配；这些必须在接口和每个运动组的终态、停稳证据、故障降级策略冻结后单独实现。它不是硬件急停、安全继电器、STO 或机械保护的替代品。
+
+## 当前已知适配基础
+
+- Rolling 已有 `StopTrajectory` jerk-limited 受控停车与 Holding。
+- JTC 上游补丁已有 bounded path cancel，但当前只由 Action cancel 触发。
+- Swerve 已有普通命令超时/故障 ramp stop 与转向保持故障锁存。
+- 头部 Action cancel/timeout/readiness 失败会按反馈位置保持。
+
+上述能力不能直接宣称已经构成整机软件保护停；还需要统一抢占入口、旧命令作废、停稳反馈和恢复代次。
+
 
 `ctrl_enable_manager` 统一订阅 `/plc/emergency_stop/state`（域内 `EmergencyStopState`，
 reliable / transient_local / depth 1），在自己的非实时 callback group 接收；实时状态机只读原子状态。
