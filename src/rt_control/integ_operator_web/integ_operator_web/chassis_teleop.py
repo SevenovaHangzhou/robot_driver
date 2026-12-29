@@ -57,6 +57,7 @@ REASONS = {
     27: "指令提前量过大",
 }
 STOP_RESERVE = 15
+STOP_REQUESTED = 16
 
 _D = ctypes.c_double
 
@@ -290,7 +291,10 @@ class TrajectoryTeleop:
                 self._forget()
                 if driving and same_session:
                     # The chassis ended our motion on its own. Do not start again by itself.
-                    self._block(REASONS.get(message.stop_reason, "底盘自动停车"))
+                    reason = REASONS.get(message.stop_reason, "底盘自动停车")
+                    if message.stop_reason == STOP_REQUESTED:  # not ours: we were driving
+                        reason = "其他程序（如导航）叫停了底盘"
+                    self._block(reason)
                 elif previous is not None and not same_session:
                     self._blocked = False
                     self._stopping = False
@@ -484,7 +488,7 @@ class TrajectoryTeleop:
             request,
         )
         if self._send(command) is False:
-            self.note = "底盘轨迹接口未连接，或已有其他程序在控制"
+            self.note = "底盘轨迹接口未连接"
             return
         self._sent += 1
         self._sent_at = now

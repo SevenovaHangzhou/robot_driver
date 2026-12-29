@@ -258,6 +258,18 @@ def test_motion_of_another_sender_is_ended_before_driving():
     assert chassis.sent == [ct.Stop(bytes(range(16)), 1, 42)]
 
 
+def test_stop_by_another_sender_is_named_and_needs_a_neutral_stick():
+    chassis = driving()
+    chassis.stopped_by_chassis(ct.STOP_REQUESTED)
+    assert "其他程序" in chassis.teleop.note
+    count = len(chassis.sent)
+    chassis.tick(FORWARD, 30)
+    assert len(chassis.sent) == count
+    chassis.tick(NEUTRAL)
+    chassis.tick(FORWARD, 2)
+    assert len(chassis.sent) == count + 1
+
+
 def test_nobody_receiving_is_reported():
     chassis = Chassis()
     chassis.receives = False

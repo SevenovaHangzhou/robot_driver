@@ -160,7 +160,11 @@ class OperatorWebNode(Node):
                 )
 
     def _send_trajectory(self, command):
-        """Publish one command; False when nobody receives it or another sender is active."""
+        """Publish one command; False when nobody receives it.
+
+        Navigation keeps its publisher and yields while this one exists (user 2026-12-29); motion
+        it had installed is stopped by the teleop before the first command.
+        """
         from robot_navigation_interfaces.msg import SwerveTrajectoryCommand
         from robot_system_interfaces.msg import SwerveTrajectorySegment
 
@@ -174,8 +178,6 @@ class OperatorWebNode(Node):
                 message.operation = SwerveTrajectoryCommand.STOP
                 self.publisher.publish(message)
                 return True
-            if self.count_publishers(self.backend.command_topic()) > 1:
-                return False
             message.operation = SwerveTrajectoryCommand.REPLACE
             message.base_revision = command.base_revision
             message.limits_version = command.limits_version
