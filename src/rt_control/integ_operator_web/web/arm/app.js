@@ -31,7 +31,7 @@ const state = {
   gear: null,
   target: {}, // SI: rad for revolute joints, m for prismatic joints
   edited: false, // true once the operator moved a slider since the last sync
-  editedLinear: new Set(),
+  editedLinear: new Set(), // lift axes the operator set; the others follow the measured position
   pending: null, // reviewed joint target and gear
 };
 let viewer = null;
@@ -315,6 +315,18 @@ function syncTargets() {
   renderTargets();
 }
 
+// A lift the operator did not touch must not be sent back to an old slider value.
+function followLift() {
+  const positions = measured();
+  for (const joint of state.info.joints) {
+    const value = positions[joint.name];
+    if (joint.kind !== "prismatic" || state.editedLinear.has(joint.name) || !Number.isFinite(value)) continue;
+    if (targetDiffers(joint, state.target[joint.name], value)) {
+      state.target[joint.name] = Math.min(Math.max(value, joint.lower), joint.upper);
+    }
+  }
+}
+
 function targetComplete() {
   return state.info.joints.every((joint) => Number.isFinite(state.target[joint.name]));
 }
@@ -361,14 +373,8 @@ async function openConfirm() {
   const gear = state.info.gears.find((item) => item.name === request.gear);
   state.pending = { ...request, target_review_id: preview.target_review_id };
   $("confirm").returnValue = "cancel";
-  // Do not turn a stale slider value into a lift command when only the arms were edited.
   const moves = state.info.joints.filter(joint => joint.kind === "prismatic" &&
     !Number.isFinite(preview.held_joints?.[joint.name])).map(joint => joint.name);
-  if (moves.some(name => !state.editedLinear.has(name))) {
-    state.pending = null;
-    return toast("升降位置已变化。请点「目标 = 当前位置」后重新设置目标。", true);
-  }
-  state.pending.prismatic_moves = moves;
   const liftLimit = moves.length ? ` · 升降${linearLimit(gear, moves[0])}` : "";
   $("confirm-body").textContent =
     `${gear.label}${liftLimit} · 预计 ${preview.duration_s.toFixed(1)} s · 最大关节变化 ` +
@@ -445,6 +451,7 @@ function onStatus(status) {
   state.status = status;
   // After a move (or stop) the sliders follow the measured pose again.
   if (state.info && (!state.edited || wasMoving) && !status.moving) syncTargets();
+  if (state.info && !status.moving && !state.pending) followLift();
   setChip("conn-chip", status.feedback_fresh ? "反馈正常" : "反馈超时", status.feedback_fresh ? "ok" : "bad");
   const enable = status.enable;
   const enableText = { ENABLED: "已使能", IDLE: "未使能", DISCONNECTED: "使能管理未连接" }[enable.state]

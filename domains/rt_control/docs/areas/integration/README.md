@@ -48,7 +48,7 @@
 | integration-20261213-02 | `rt_diagnostics` 复用同一轮列表查询，发布同机只读明细，不改变使能准入 | [控制器与硬件快照](records/2026-12-13-diagnostic-inventory.md) | PARTIAL（T0，未实机） |
 
 | integration-20261228-01#F1–F2 | 机械臂关节页双档与升降微偏差保持 | [关节页双档与升降保持](records/2026-12-28-operator-lift-hold.md) | 保持判据沿用，暂不开放升降的决定由下一条取代 |
-| integration-20261229-01#F1–F3 | 升降偏差 ≤ 0.1 mm 保持，否则须显式编辑并确认；两档升降上限均为 166.6 mm/s、400 mm/s²、800 mm/s³ | [主动升降与米制限速](records/2026-12-29-operator-lift-active.md) | PARTIAL（T0，未实机） |
+| integration-20261229-01#F1–F3 | 升降偏差 ≤ 0.1 mm 保持，超出则按预览目标移动，不需单独确认（2026-12-29 用户）；两档升降上限均为 166.6 mm/s、400 mm/s²、800 mm/s³ | [主动升降与米制限速](records/2026-12-29-operator-lift-active.md) | PARTIAL（T0，未实机） |
 | integration-20261229-01#F1–F2 | 操作台不检查目标或路径碰撞；保留轨迹预览、人工确认及目标、档位和控制模型一致性检查 | [单次关节目标预览](records/2026-12-29-operator-web-target-preview.md) | PARTIAL（T0，未实机） |
 
 ## 跨区事实关联

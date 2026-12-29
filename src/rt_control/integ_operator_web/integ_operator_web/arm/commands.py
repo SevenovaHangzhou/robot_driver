@@ -68,7 +68,6 @@ class ArmCommands:
                 connection,
                 body["target"],
                 body["gear"],
-                prismatic_moves=body.get("prismatic_moves", ()),
                 target_review_id=body["target_review_id"],
             )
         elif kind == "stop":

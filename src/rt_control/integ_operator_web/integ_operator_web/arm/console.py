@@ -238,11 +238,6 @@ class ArmConsole(ArmLease):
             jerk = min(jerk, limits.jerk * ratio)
         return Limits(velocity, acceleration, jerk)
 
-    def _check_linear_intent(self, held, prismatic_moves):
-        moving = tuple(j.name for j in self.model.joints if j.prismatic and j.name not in held)
-        if not isinstance(prismatic_moves, (tuple, list)) or moving != tuple(prismatic_moves):
-            raise ConsoleError("target_changed", "升降目标与确认时不一致，请同步当前位置后重新预览")
-
     # ------------------------------------------------------------------ commands
     def preview(self, target: Mapping[str, float], gear_name: str) -> dict:
         with self._lock:
@@ -277,7 +272,6 @@ class ArmConsole(ArmLease):
         target: Mapping[str, float],
         gear_name: str,
         *,
-        prismatic_moves=(),
         target_review_id=None,
     ) -> dict:
         if self.modes is not None:
@@ -288,8 +282,7 @@ class ArmConsole(ArmLease):
                 reason = self._motion_ready(allow_mode_switch=True)
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                _, plan, held, _ = self._plan_target(target, gear_name, target_review_id)
-                self._check_linear_intent(held, prismatic_moves)
+                _, plan, _, _ = self._plan_target(target, gear_name, target_review_id)
                 if plan.duration <= 0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
         with self._select_mode(session, "jtc"):
@@ -300,8 +293,7 @@ class ArmConsole(ArmLease):
                 reason = self._motion_ready()
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                gear, plan, held, _ = self._plan_target(target, gear_name, target_review_id)
-                self._check_linear_intent(held, prismatic_moves)
+                gear, plan, _, _ = self._plan_target(target, gear_name, target_review_id)
                 if plan.duration <= 0.0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
                 points = plan.bounded_points(self.config.sample_period, 32)

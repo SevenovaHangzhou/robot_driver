@@ -314,8 +314,6 @@ def test_only_confirmed_linear_target_can_move_lift_over_websocket(setup):
         preview = await command(ws, "preview", **request)
         assert preview["held_joints"] == {} and preview["max_delta_mm"] == pytest.approx(150)
         request["target_review_id"] = preview["target_review_id"]
-        assert (await command(ws, "execute", **request))["error"] == "target_changed"
-        request["prismatic_moves"] = [lift.name]
         changed = dict(request, target={arm.name: 0.0, lift.name: 0.34})
         assert (await command(ws, "execute", **changed))["error"] == "target_changed"
         assert not driver.sent

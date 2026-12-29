@@ -148,7 +148,6 @@ def test_review_is_void_once_a_held_lift_would_have_to_move(mixed):
             "s1",
             target,
             "leisure",
-            prismatic_moves=("left_joint2",),
             target_review_id=review,
         )
     assert error.value.code == "target_changed" and not driver.sent
@@ -198,7 +197,7 @@ def test_active_lift_and_stop_obey_per_axis_limits(mixed, gear, arm, lift):
     review = console.preview(target, gear)
     assert review["held_joints"] == {}
     assert review["max_delta_mm"] == pytest.approx(abs(lift + 0.2) * 1000)
-    result = console.execute("s1", target, gear, prismatic_moves=["left_joint2"])
+    result = console.execute("s1", target, gear)
     assert result["duration_s"] == review["duration_s"]
     points = driver.sent[0][1]
     assert points[0].positions == (0.0, -0.2)
@@ -225,11 +224,12 @@ def test_active_lift_and_stop_obey_per_axis_limits(mixed, gear, arm, lift):
 
 
 @pytest.mark.parametrize("goal", [-0.200100001, -0.199899999])
-def test_explicit_lift_just_outside_hold_requires_same_intent_at_send(mixed, goal):
+def test_explicit_lift_just_outside_hold_requires_same_review_at_send(mixed, goal):
     console, driver, _ = mixed
     target = {"left_joint1": 0.0, "left_joint2": goal}
-    request = {"prismatic_moves": ["left_joint2"]}
-    assert console.preview(target, "sport")["held_joints"] == {}
+    preview = console.preview(target, "sport")
+    assert preview["held_joints"] == {}
+    request = {"target_review_id": preview["target_review_id"]}
     console.update(positions=target)
     with pytest.raises(ConsoleError) as error:
         console.execute("s1", target, "sport", **request)
@@ -249,7 +249,7 @@ def test_active_lift_needs_valid_fresh_start(mixed, measured, code):
         clock.now += console.config.max_feedback_age + 0.01
     target = {"left_joint1": 0.1, "left_joint2": -0.4}
     with pytest.raises(ConsoleError) as error:
-        console.execute("s1", target, "sport", prismatic_moves=["left_joint2"])
+        console.execute("s1", target, "sport")
     assert error.value.code == code and not driver.sent
 
 
@@ -258,22 +258,13 @@ def test_late_stop_preserves_exact_lift_endpoint(mixed, start, end):
     console, driver, clock = mixed
     console.update(positions={"left_joint1": 0.0, "left_joint2": start})
     target = {"left_joint1": 0.0, "left_joint2": end}
-    result = console.execute("s1", target, "leisure", prismatic_moves=["left_joint2"])
+    result = console.execute("s1", target, "leisure")
     clock.now += console.config.start_delay + 0.99 * result["duration_s"]
     console.update(feedback_at=clock())
     assert console.stop()["stopping"] and len(driver.sent) == 2
     for _, points, _ in driver.sent:
         assert all(-1.033 <= p.positions[1] <= 0.017 for p in points)
         assert points[-1].positions[1] == end
-
-
-@pytest.mark.parametrize("declared", [(), ["left_joint1"], None, "left_joint2"])
-def test_only_explicit_linear_edits_can_move_lift(mixed, declared):
-    console, driver, _ = mixed
-    target = {"left_joint1": 0.3, "left_joint2": -0.20011}
-    with pytest.raises(ConsoleError) as error:
-        console.execute("s1", target, "leisure", prismatic_moves=declared)
-    assert error.value.code == "target_changed" and not driver.sent
 
 
 def test_lift_obeys_slower_model_and_rejects_out_of_range(mixed):
@@ -283,8 +274,8 @@ def test_lift_obeys_slower_model_and_rejects_out_of_range(mixed):
     target = {"left_joint1": 0.0, "left_joint2": -0.8}
     with pytest.raises(ConsoleError) as error:
         console.execute(
-            "s1", target | {"left_joint2": -1.034}, "sport", prismatic_moves=[lift.name]
+            "s1", target | {"left_joint2": -1.034}, "sport"
         )
     assert error.value.code == "target_out_of_range" and not driver.sent
-    console.execute("s1", target, "sport", prismatic_moves=[lift.name])
+    console.execute("s1", target, "sport")
     assert max(abs(p.velocities[1]) for p in driver.sent[0][1]) <= 0.05
