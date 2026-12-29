@@ -76,6 +76,17 @@ double length(const Reference & ref, double first, double last) noexcept
   return h * sum;
 }
 
+// Roundoff of length(): near rest the velocity polynomial cancels terms of the size of
+// its coefficients, so the error does not shrink with the remaining distance.
+double length_roundoff(const Reference & ref, double width) noexcept
+{
+  BodyVector size{};
+  for (std::size_t i = 0; i < size.size(); ++i) {
+    for (const double c : ref.velocity_coefficients[i]) {size[i] += std::abs(c);}
+  }
+  return 32 * std::numeric_limits<double>::epsilon() * norm(size, ref.rotation_radius_m) * width;
+}
+
 // Bracketed Newton iteration. Never extrapolate past a span or feed a zero norm to a divisor.
 bool invert(const Reference & ref, const Span & span, double distance, double & s) noexcept
 {
@@ -93,7 +104,8 @@ bool invert(const Reference & ref, const Span & span, double distance, double & 
     if (next == s && u > 0) {return true;}
     s = next > lo && next < hi ? next : (lo + hi) / 2;
   }
-  return std::abs(length(ref, span.first_s, s) - distance) <= 1e-12 * span.length;
+  return std::abs(length(ref, span.first_s, s) - distance) <=
+         1e-12 * span.length + length_roundoff(ref, s - span.first_s);
 }
 
 // Detect fixed direction including pure spin and the zero-speed launch of a straight ramp.

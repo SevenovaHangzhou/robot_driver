@@ -232,6 +232,65 @@ TEST_F(ExecutorTest, TrackEndMarginStartsCoordinatedStop)
   EXPECT_EQ(stopped.stop_reason, ChassisTrajectoryReason::track_end);
 }
 
+// 2026-12-29 21:14:22: a spin faulted while track end stopped it 53 ms before rest.
+TEST(PathStopNearRest, TrackEndInTheFinalMillimetresHoldsInsteadOfFaulting)
+{
+  coordinated::Limits limits{};
+  limits.linear_speed = 0.8;
+  limits.angular_speed = 1.0;
+  limits.linear_acceleration = limits.centripetal_acceleration = 0.222222222222;
+  limits.angular_acceleration = 0.666666666667;
+  limits.equivalent_jerk = 1.185185185185;
+  limits.linear_deceleration = 1.5;
+  limits.braking_jerk = 6.0;
+  for (auto & m : limits.modules) {m = {0.6981317, 1.3962634, 2.3271057, 0.8, 2.0, 4.712389, 15.707963};}
+  coordinated::Geometry geometry{};
+  geometry.locations = {{{0.305, 0.305}, {0.305, -0.305}, {-0.305, 0.305}, {-0.305, -0.305}}};
+  for (auto & angle : geometry.steering) {angle = {-2.3561945, 2.3561945, 0.2617994, 0.0017453};}
+  for (const bool spin : {true, false}) {
+    for (const double before_rest : {0.01, 0.02, 0.04, 0.0527, 0.06}) {
+      const double speed = spin ? 0.976 : 0.336, ramp = 3.28;
+      const double angle = spin ? std::atan(1.0) : 0.0;
+      coordinated::TrajectoryRequest request{};
+      request.count = 2;
+      request.track_end_s = 1.0 + ramp - before_rest;
+      request.segments[0].duration_s = 1.0;
+      request.segments[1].duration_s = ramp;
+      for (auto & segment : request.segments) {
+        segment.velocity_coefficients[spin ? 2 : 0][0] = speed;
+        segment.steering_angle = {-angle, angle, angle, -angle};
+      }
+      auto & slowdown = request.segments[1].velocity_coefficients[spin ? 2 : 0];
+      slowdown[3] = -10.0 * speed;
+      slowdown[4] = 15.0 * speed;
+      slowdown[5] = -6.0 * speed;
+      coordinated::Trajectory path{};
+      ASSERT_EQ(coordinated::admit_trajectory(geometry, request, limits, path),
+        coordinated::BuildStatus::ready);
+      for (int offset = 0; offset < 50; ++offset) {
+        ChassisTrajectoryExecutor executor{limits, 0.002};
+        executor.reset(1U, request.segments[0].steering_angle);
+        auto & image = executor.writing_image();
+        image.epoch = image.generation = image.sequence = 1U;
+        image.replace_from_ns = 2'000'000;
+        ASSERT_EQ(coordinated::splice({}, 0, {2'000'000, 1U}, path, image.timeline),
+          coordinated::SpliceStatus::ready);
+        executor.publish_image();
+        (void)executor.step(0, true);
+        auto state = ChassisTrajectoryState::track;
+        auto now = static_cast<std::int64_t>((request.track_end_s - 0.01) * 1e9) + offset * 20'000;
+        for (int cycle = 0; cycle < 100 && state != ChassisTrajectoryState::holding; ++cycle) {
+          state = executor.step(now, true).progress.state;
+          ASSERT_NE(state, ChassisTrajectoryState::fault)
+            << (spin ? "spin " : "straight ") << before_rest << " s, offset " << offset;
+          now += 1'000'000;
+        }
+        EXPECT_EQ(state, ChassisTrajectoryState::holding);
+      }
+    }
+  }
+}
+
 TEST_F(ExecutorTest, RosClockChangesDoNotStopSteadyTimeline)
 {
   activate();
