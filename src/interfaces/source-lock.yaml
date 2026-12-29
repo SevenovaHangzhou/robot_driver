@@ -1,7 +1,7 @@
 schema_version: 1
 repository: https://github.com/SevenovaHangzhou/robot_interfaces.git
-# Rolling P1 with steady timing and 15 axes; RtEnable stays internal (ELECTRI-295).
-commit: c948ee5da70357b7dd6bb28a00ae280cd14e5301
+# main 3907018 plus Rolling P1 (c948ee5d) for V3.1.0-sev field integration.
+commit: 683acb59be11e2ea7b3cf9175913de0426d02615
 contract_version: 2.0.0
 vendor_path: src/vendor/robot_interfaces
 vendored_packages:

@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # Rolling P1 with steady timing and 15 axes; RtEnable stays internal (ELECTRI-295).
-    version: c948ee5da70357b7dd6bb28a00ae280cd14e5301
+    # main 3907018 plus Rolling P1 (c948ee5d) for V3.1.0-sev field integration.
+    version: 683acb59be11e2ea7b3cf9175913de0426d02615
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git
