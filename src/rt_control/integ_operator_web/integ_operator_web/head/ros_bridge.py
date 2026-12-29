@@ -17,7 +17,7 @@ from robot_rt_control_interfaces.action import MoveHead
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
-from ..arm.model import ModelError, load_arm_model
+from ..arm.model import load_arm_model
 from ..enable_services import EnableServices
 from .console import HeadConsole, HeadError
 
@@ -25,6 +25,8 @@ CAPABILITY = "head_move"
 ENABLE_DIAGNOSTIC = "/robot/rt_control/enable_manager"
 # The head action answers a goal or cancel within a control period; this only bounds a lost server.
 ACTION_REPLY_S = 2.0
+# A lost joint name or robot model reply is dropped after this time and the request repeated.
+MODEL_REPLY_S = 3.0
 
 
 class HeadBridge(Node):
@@ -39,7 +41,8 @@ class HeadBridge(Node):
         self._action = ""
         self._goal = None
         self._controller_parameters = None
-        self._model_pending = False
+        self._joint_names: tuple[str, ...] = ()
+        self._model_request = None  # (future, sent at, client): the one query in flight
         latched = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -146,37 +149,43 @@ class HeadBridge(Node):
             self.console.update(capability=capability)
 
     def _refresh(self) -> None:
-        console, client = self.console, self._controller_parameters
-        if console is None or console.joints or client is None or self._model_pending:
+        """Query what is still missing: the controller's joint names, then the robot model."""
+        console = self.console
+        if console is None or console.joints or self._controller_parameters is None:
             return
-        if not client.service_is_ready() or not self._manager_parameters.service_is_ready():
-            return
-        self._model_pending = True
-
-        def received_model(joints, response) -> None:
-            self._model_pending = False
-            urdf = response.result().values[0].string_value if response.result().values else ""
-            try:
-                model = load_arm_model(urdf, joints)
-            except ModelError as exc:
-                console.update(model_error=str(exc))
+        if self._model_request is not None:
+            future, sent_at, client = self._model_request
+            if time.monotonic() - sent_at < MODEL_REPLY_S:
                 return
-            console.set_model(joints, {j.name: (j.lower, j.upper) for j in model.joints})
-
-        def received_joints(response) -> None:
-            values = response.result().values
-            joints = list(values[0].string_array_value) if values else []
-            if not joints:
-                self._model_pending = False
-                return
-            future = self._manager_parameters.call_async(
-                GetParameters.Request(names=["robot_description"])
-            )
-            future.add_done_callback(lambda done: received_model(joints, done))
-
-        client.call_async(GetParameters.Request(names=["joints"])).add_done_callback(
-            received_joints
+            client.remove_pending_request(future)
+            self._model_request = None
+            console.update(model_error="读取头部关节或机器人模型超时，正在重试")
+        client, name = (
+            (self._manager_parameters, "robot_description")
+            if self._joint_names
+            else (self._controller_parameters, "joints")
         )
+        if not client.service_is_ready():
+            return
+        future = client.call_async(GetParameters.Request(names=[name]))
+        self._model_request = (future, time.monotonic(), client)
+        future.add_done_callback(self._received_model)
+
+    def _received_model(self, future) -> None:
+        request = self._model_request
+        if request is None or request[0] is not future:
+            return  # late reply of a request that was given up
+        try:
+            [value] = future.result().values
+            if not self._joint_names:
+                self._joint_names = tuple(value.string_array_value)
+            else:
+                model = load_arm_model(value.string_value, self._joint_names)
+                limits = {joint.name: (joint.lower, joint.upper) for joint in model.joints}
+                self.console.set_model(self._joint_names, limits)
+        except Exception as exc:  # noqa: BLE001 - shown to the operator; the next refresh retries
+            self.console.update(model_error=f"头部模型加载失败：{exc}")
+        self._model_request = None
 
     def _joint_states(self, message: JointState) -> None:
         if self.console is None or len(message.name) != len(message.position):

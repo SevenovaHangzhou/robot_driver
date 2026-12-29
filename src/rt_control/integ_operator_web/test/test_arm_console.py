@@ -18,6 +18,7 @@ from integ_operator_web.arm.model import (  # noqa: E402
     without_visuals,
 )
 from integ_operator_web.arm.trajectory import plan_move  # noqa: E402
+from integ_operator_web.operators import Operators  # noqa: E402
 
 CONFIG = {
     "gears": {
@@ -392,3 +393,23 @@ def test_prismatic_margin_is_millimetres_not_degrees(setup):
     (r_lo, r_hi), (p_lo, p_hi) = console.bounds()
     assert (r_lo, r_hi) == pytest.approx((-1.0 + math.radians(2.0), 1.0 - math.radians(2.0)))
     assert (p_lo, p_hi) == pytest.approx((-1.05 + 0.017, -0.017))
+
+
+def test_operator_holding_the_idle_arms_may_enable_or_reset_from_another_page(setup):
+    console, _, _ = setup
+    operators = Operators()
+    for connection, login in (("s1", "me"), ("head", "me"), ("stranger", "other")):
+        operators.connect(connection, login)
+    operators.register_page("arm", lambda: console.lease_holder)
+    with pytest.raises(ConsoleError) as error:
+        console.begin_scope_operation("head", "stranger", operators.same_login)
+    assert error.value.code == "lease_busy"
+    permit = console.begin_scope_operation("head", "head", operators.same_login)
+    with pytest.raises(ConsoleError):  # reserved: the arms cannot start meanwhile
+        console.execute("s1", {"left_joint1": 0.3, "left_joint2": 0.2}, "leisure")
+    console.end_scope_operation(permit, confirmed=True)
+    assert console.lease_holder == "s1"
+    console.execute("s1", {"left_joint1": 0.3, "left_joint2": 0.2}, "leisure")
+    with pytest.raises(ConsoleError) as error:  # moving arms still refuse
+        console.begin_scope_operation("head", "head", operators.same_login)
+    assert error.value.code == "authority_busy"

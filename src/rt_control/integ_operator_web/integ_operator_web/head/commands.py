@@ -34,7 +34,9 @@ class HeadCommands:
         permit, confirmed = None, False
         try:
             if self._arm_control is not None:
-                permit = self._arm_control.begin_scope_operation("head", connection)
+                permit = self._arm_control.begin_scope_operation(
+                    "head", connection, self._operators.same_login
+                )
             result = self._exclusive(call)
             confirmed = True
             return result

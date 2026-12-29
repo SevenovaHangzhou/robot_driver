@@ -41,6 +41,11 @@ class Operators:
                 if connection is not None
             ]
 
+    def same_login(self, connection: str, other: str) -> bool:
+        with self._lock:
+            login = self._login_of.get(connection)
+            return login is not None and login == self._login_of.get(other)
+
     def may_acquire(self, page: str, connection: str) -> bool:
         with self._lock:
             login = self._login_of.get(connection)

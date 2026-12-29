@@ -92,7 +92,7 @@ export function headControls(root, loginRequired, onPositions) {
       `使能 ${enable.state}`,
       enable.motion_allowed ? "允许运动" : "未允许运动",
       enable.device_fault ? "设备故障锁存" : "",
-      data.feedback_fresh ? "反馈正常" : "反馈超时",
+      !data.joints.length ? "机器人模型未就绪" : data.feedback_fresh ? "反馈正常" : "反馈超时",
     ].filter(Boolean).join(" · ") : "当前运行栈未提供头部控制";
     for (const action of ["enable-op", "disable-op", "reset-op"]) {
       $(action).disabled = !data.capability || !mine || data.busy;
