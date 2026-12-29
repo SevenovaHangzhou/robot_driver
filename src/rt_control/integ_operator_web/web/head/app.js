@@ -89,14 +89,11 @@ export function headControls(root, loginRequired, onPositions) {
     const enable = data.enable;
     $("state").textContent = data.capability ? [
       `作用域 ${data.capability.scope}${data.capability.mock ? "（Mock）" : ""}`,
-      `使能 ${enable.state}`,
-      enable.motion_allowed ? "允许运动" : "未允许运动",
-      enable.device_fault ? "设备故障锁存" : "",
+      { ENABLED: "整机已使能", IDLE: "整机未使能", UNKNOWN: "使能状态未知" }[enable.state] || `使能 ${enable.state}`,
+      enable.state === "ENABLED" && !enable.motion_allowed ? "头部未允许运动" : "",
+      enable.device_fault ? "头部故障锁存" : "",
       !data.joints.length ? "机器人模型未就绪" : data.feedback_fresh ? "反馈正常" : "反馈超时",
     ].filter(Boolean).join(" · ") : "当前运行栈未提供头部控制";
-    for (const action of ["enable-op", "disable-op", "reset-op"]) {
-      $(action).disabled = !data.capability || !mine || data.busy;
-    }
     const ready = !!data.capability && mine && !data.busy && enable.state === "ENABLED" &&
       enable.motion_allowed && !enable.device_fault && data.feedback_fresh && data.joints.length > 0;
     $("move-op").disabled = !ready;
@@ -164,13 +161,6 @@ export function headControls(root, loginRequired, onPositions) {
   }
 
   $("lease-op").addEventListener("click", () => run(status?.lease === "you" ? "release" : "acquire"));
-  $("enable-op").addEventListener("click", () => {
-    if (confirm(`确认使能运行栈作用域「${status?.capability?.scope || '未声明'}」？\n此操作调用统一使能服务，影响范围由运行栈决定。`)) run("enable", { enabled: true });
-  });
-  $("disable-op").addEventListener("click", () => run("enable", { enabled: false }));
-  $("reset-op").addEventListener("click", () => {
-    if (confirm(`确认对运行栈作用域「${status?.capability?.scope || '未声明'}」执行故障复位？\n复位前应先排除故障原因。`)) run("reset_fault");
-  });
   $("move-op").addEventListener("click", () => {
     if (!status) return;
     const target = {};
