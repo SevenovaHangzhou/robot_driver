@@ -1,4 +1,4 @@
-"""Verified, optional display-only meshes. Never used by the control or collision model."""
+"""Verified, optional display-only meshes. Never used for motion control."""
 
 import hashlib
 import json

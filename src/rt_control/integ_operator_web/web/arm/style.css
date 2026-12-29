@@ -56,16 +56,6 @@ select option, select optgroup { background: #151722; color: var(--t1); }
 .sw.ghost { background: var(--lav); box-shadow: 0 0 10px rgba(169,155,255,.6); }
 .overlay-msg { position: absolute; left: 0; right: 0; top: 45%; margin: 0; text-align: center; color: var(--t3); }
 
-#target-distance {
-  position: absolute; z-index: 2; top: 52px; left: 50%; transform: translateX(-50%);
-  width: max-content; max-width: 94%; background: #381c28; color: #ffb1b8;
-  padding: 10px 14px; border: 1px solid #d65869; border-radius: 10px; pointer-events: none;
-  font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 12px #0005;
-}
-#target-distance[data-level="near"], #target-distance[data-level="unchecked"] {
-  background: #372a19; color: #ffcf87; border-color: #dfab53;
-}
-
 /* arm control */
 .controls .head { align-items: center; }
 .gears { display: flex; align-items: center; gap: 10px; }
@@ -137,12 +127,11 @@ select option, select optgroup { background: #151722; color: var(--t1); }
 
 /* confirmation dialog */
 dialog.glass { width: min(480px, 92vw); padding: 22px 24px; color: var(--t1); background: linear-gradient(180deg, rgba(30,32,44,.98), rgba(16,17,24,.98)); }
-dialog::backdrop { background: rgba(4,5,10,.6); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: rgba(4,5,10,.6); overflow: hidden; overscroll-behavior: contain; }
 dialog form { display: grid; gap: 12px; }
 dialog p { margin: 0; color: var(--t2); }
-#confirm-collision { white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
-#confirm-collision.warning { padding: 10px 12px; background: rgba(255,87,110,.10); border-left: 3px solid var(--coral); }
-#confirm-collision.warning::first-line { color: var(--coral); font-size: 16px; font-weight: 700; }
+#confirm-title { margin: 0; font-size: 18px; }
 #confirm form { grid-template-columns: minmax(0, 1fr); }
 #confirm .row { position: sticky; bottom: 0; background: #171923; padding: 6px 0; }
 .confirm-table { width: 100%; font-size: 13px; border-collapse: collapse; }
@@ -167,7 +156,6 @@ dialog .row { justify-content: flex-end; }
   .facts, .spacer { display: none; }
   .arm-layout { grid-template-columns: 1fr; }
   .viewer-card { height: 42vh; }
-  #target-distance { position: fixed; top: 60px; z-index: 15; font-size: 13px; }
   .side { overflow: visible; }
 }
 
