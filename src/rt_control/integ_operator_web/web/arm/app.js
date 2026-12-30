@@ -16,8 +16,14 @@ const $ = (id) => document.getElementById(id);
 operationHistory(document.getElementById('joint-side'));
 const DEG = 180 / Math.PI;
 const unitFor = (joint) => joint.kind === "prismatic"
-  ? { scale: 1000, unit: "mm", step: "1", changed: 0.5 }
-  : { scale: DEG, unit: "°", step: "0.1", changed: 0.05 };
+  ? { scale: 1000, unit: "mm", step: "1" }
+  : { scale: DEG, unit: "°", step: "0.1" };
+
+function targetDiffers(joint, target, current) {
+  const delta = Math.abs(target - current);
+  if (joint.kind !== "prismatic") return delta * DEG > 0.05;
+  return delta > state.info.prismatic_hold_m + Number.EPSILON * Math.max(Math.abs(target), Math.abs(current));
+}
 
 const state = {
   info: null,
@@ -25,6 +31,7 @@ const state = {
   gear: null,
   target: {}, // SI: rad for revolute joints, m for prismatic joints
   edited: false, // true once the operator moved a slider since the last sync
+  editedLinear: new Set(), // lift axes the operator set; the others follow the measured position
   pending: null, // reviewed joint target and gear
 };
 let viewer = null;
@@ -129,6 +136,7 @@ $("login-form").addEventListener("submit", async (event) => {
 function disconnected() {
   disconnectRequests(pending);
   state.pending = null;
+  state.editedLinear.clear();
   if ($("confirm").open) $("confirm").close("cancel");
   state.status = null;
   controllerMode.update(null);
@@ -201,9 +209,10 @@ async function loadInfo() {
     return true;
   }
   state.info = info;
-  state.gear = state.gear || info.gears[0].name;
+  if (!info.gears.some(gear => gear.name === state.gear)) state.gear = info.gears[0].name;
   buildGears();
   buildJoints();
+  updateButtons();
   const modelKey = info.urdf + JSON.stringify(info.arm_links || []);
   if (modelKey !== loadedModelKey) {
     $("model-msg").textContent = "正在加载整车模型…";
@@ -227,69 +236,21 @@ async function loadInfo() {
 
 // ------------------------------------------------------------------ controls
 function buildGears() {
-  const gears = state.info.gears;
-  const container = $("gears");
-  if (gears.length > 4) {
-    const select = document.createElement("select");
-    select.id = "gear-select";
-    select.setAttribute("aria-label", "运动速度");
-    select.replaceChildren(...[...gears].sort((a, b) => a.velocity_deg_s - b.velocity_deg_s).map((gear) => {
-      const option = document.createElement("option");
-      option.value = gear.name;
-      option.textContent = gear.label;
-      return option;
-    }));
-    select.addEventListener("change", () => { state.gear = select.value; markGear(); });
-    container.replaceChildren(select);
-  } else if (gears.length === 2) {
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.id = "gear-switch";
-    toggle.className = "gear-switch";
-    toggle.setAttribute("role", "switch");
-    toggle.innerHTML = '<span class="knob"></span>';
-    toggle.addEventListener("click", () => {
-      state.gear = state.gear === gears[0].name ? gears[1].name : gears[0].name;
-      markGear();
+  $("gears").replaceChildren(...state.info.gears.map(gear => {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "arm-gear";
+    radio.value = gear.name;
+    radio.checked = state.gear === gear.name;
+    radio.addEventListener("change", () => {
+      state.gear = gear.name;
+      renderTargets();
+      updateButtons();
     });
-    const label = document.createElement("span");
-    label.id = "gear-label";
-    label.className = "gear-label";
-    container.replaceChildren(toggle, label);
-  } else {
-    const nav = document.createElement("nav");
-    nav.className = "seg";
-    nav.append(...gears.map((gear) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = gear.label;
-      button.dataset.gear = gear.name;
-      button.addEventListener("click", () => { state.gear = gear.name; markGear(); });
-      return button;
-    }));
-    container.replaceChildren(nav);
-  }
-  markGear();
-}
-
-function markGear() {
-  const gears = state.info.gears;
-  const gear = gears.find((item) => item.name === state.gear) || gears[0];
-  const select = $("gear-select");
-  if (select) select.value = gear.name;
-  const toggle = $("gear-switch");
-  if (toggle) {
-    const second = gear.name === gears[1].name;
-    toggle.setAttribute("aria-checked", String(second));
-    toggle.classList.toggle("on", second);
-    toggle.title = `${gears[0].label} / ${gears[1].label}`;
-    $("gear-label").textContent = gear.label;
-    $("gear-label").classList.toggle("sport", second);
-    return;
-  }
-  for (const button of $("gears").querySelectorAll("button")) {
-    button.classList.toggle("active", button.dataset.gear === state.gear);
-  }
+    label.append(radio, gear.label);
+    return label;
+  }));
 }
 
 function buildJoints() {
@@ -299,6 +260,7 @@ function buildJoints() {
     const row = document.createElement("div");
     row.className = "joint";
     row.dataset.joint = joint.name;
+    row.dataset.kind = joint.kind;
     const label = document.createElement("label");
     label.textContent = joint.name.replace(/^left_joint/, "J");
     label.title = joint.name;
@@ -312,17 +274,18 @@ function buildJoints() {
     range.setAttribute("aria-labelledby", label.id);
     const number = document.createElement("input");
     number.type = "number";
-    number.step = units.step;
+    number.step = joint.kind === "prismatic" ? "0.1" : units.step;
     number.id = `target-${joint.name}`;
     label.htmlFor = number.id;
     number.min = range.min;
     number.max = range.max;
     const meta = document.createElement("div");
     meta.className = "meta";
-    meta.innerHTML = `<span class="measured">实测 --</span><span>${range.min} ${units.unit} ~ ${range.max} ${units.unit}</span>`;
+    meta.innerHTML = `<span class="measured">实测 --</span><span class="linear-limit" hidden></span><span>${range.min} ${units.unit} ~ ${range.max} ${units.unit}</span>`;
     const set = (displayValue) => {
       const clamped = Math.min(Math.max(displayValue, joint.lower * units.scale), joint.upper * units.scale);
       state.target[joint.name] = clamped / units.scale;
+      if (joint.kind === "prismatic") state.editedLinear.add(joint.name);
       state.edited = true;
       renderTargets();
     };
@@ -347,8 +310,21 @@ function syncTargets() {
       state.target[joint.name] = Math.min(Math.max(value, joint.lower), joint.upper);
     }
   }
+  state.editedLinear.clear();
   state.edited = false;
   renderTargets();
+}
+
+// A lift the operator did not touch must not be sent back to an old slider value.
+function followLift() {
+  const positions = measured();
+  for (const joint of state.info.joints) {
+    const value = positions[joint.name];
+    if (joint.kind !== "prismatic" || state.editedLinear.has(joint.name) || !Number.isFinite(value)) continue;
+    if (targetDiffers(joint, state.target[joint.name], value)) {
+      state.target[joint.name] = Math.min(Math.max(value, joint.lower), joint.upper);
+    }
+  }
 }
 
 function targetComplete() {
@@ -358,11 +334,14 @@ function targetComplete() {
 function renderTargets() {
   const positions = measured();
   const moving = state.status && state.status.moving;
+  const ghostTarget = moving ? moving.target : state.target;
+  let differs = false;
   for (const row of $("joints").children) {
     const name = row.dataset.joint;
-    const units = unitFor(state.info.joints.find((joint) => joint.name === name));
+    const joint = state.info.joints.find(item => item.name === name);
+    const units = unitFor(joint);
     const [, range, number] = row.children;
-    const value = (moving ? moving.target[name] : state.target[name]) * units.scale;
+    const value = ghostTarget[name] * units.scale;
     if (Number.isFinite(value)) {
       if (document.activeElement !== number) number.value = value.toFixed(1);
       range.value = value.toFixed(1);
@@ -370,11 +349,10 @@ function renderTargets() {
     const current = positions[name] * units.scale;
     row.querySelector(".measured").textContent =
       Number.isFinite(current) ? `实测 ${current.toFixed(2)} ${units.unit}` : "实测 --";
-    row.classList.toggle("changed", Math.abs(value - current) > units.changed);
+    const changed = targetDiffers(joint, ghostTarget[name], positions[name]);
+    row.classList.toggle("changed", changed);
+    differs ||= changed;
   }
-  const ghostTarget = moving ? moving.target : state.target;
-  const differs = state.info.joints.some(
-    (joint) => Math.abs((ghostTarget[joint.name] - positions[joint.name]) * unitFor(joint).scale) > unitFor(joint).changed);
   if (viewer) viewer.setGhost(ghostTarget, Boolean(moving) || differs);
 }
 
@@ -395,8 +373,11 @@ async function openConfirm() {
   const gear = state.info.gears.find((item) => item.name === request.gear);
   state.pending = { ...request, target_review_id: preview.target_review_id };
   $("confirm").returnValue = "cancel";
+  const moves = state.info.joints.filter(joint => joint.kind === "prismatic" &&
+    !Number.isFinite(preview.held_joints?.[joint.name])).map(joint => joint.name);
+  const liftLimit = moves.length ? ` · 升降${linearLimit(gear, moves[0])}` : "";
   $("confirm-body").textContent =
-    `${gear.label}档 · 预计 ${preview.duration_s.toFixed(1)} s · 最大关节变化 ` +
+    `${gear.label}${liftLimit} · 预计 ${preview.duration_s.toFixed(1)} s · 最大关节变化 ` +
     `${preview.max_delta_deg.toFixed(1)}°` +
     (state.info.joints.some((joint) => joint.kind === "prismatic")
       ? ` / ${preview.max_delta_mm.toFixed(1)} mm` : "") +
@@ -404,6 +385,11 @@ async function openConfirm() {
   const positions = measured();
   const rows = state.info.joints.map((joint) => {
     const units = unitFor(joint);
+    const held = preview.held_joints?.[joint.name];
+    if (Number.isFinite(held)) {
+      return `<tr><td>${joint.name}</td><td>${(held * units.scale).toFixed(1)} ${units.unit}</td>` +
+        `<td></td><td>保持当前位置</td><td>0.0 ${units.unit}</td></tr>`;
+    }
     const from = positions[joint.name] * units.scale;
     const to = request.target[joint.name] * units.scale;
     return `<tr><td>${joint.name}</td><td>${from.toFixed(1)} ${units.unit}</td><td>→</td>` +
@@ -461,9 +447,11 @@ function onStatus(status) {
   batteryKeys.setAccess(status);
   completionSound.update(status);
   const wasMoving = Boolean(state.status && state.status.moving);
+  if (wasMoving || (state.status?.lease === 'you' && status.lease !== 'you')) state.editedLinear.clear();
   state.status = status;
   // After a move (or stop) the sliders follow the measured pose again.
   if (state.info && (!state.edited || wasMoving) && !status.moving) syncTargets();
+  if (state.info && !status.moving && !state.pending) followLift();
   setChip("conn-chip", status.feedback_fresh ? "反馈正常" : "反馈超时", status.feedback_fresh ? "ok" : "bad");
   const enable = status.enable;
   const enableText = { ENABLED: "已使能", IDLE: "未使能", DISCONNECTED: "使能管理未连接" }[enable.state]
@@ -504,6 +492,12 @@ function renderProgress(moving) {
     `${what} ${moving.elapsed_s.toFixed(1)} / ${moving.duration_s.toFixed(1)} s`;
 }
 
+function linearLimit(gear, name) {
+  const joint = state.info.joints.find(item => item.name === name);
+  const speed = Math.min(joint.model_velocity, gear.velocity_m_s);
+  return `限速 ${(speed * 1000).toFixed(1)} mm/s`;
+}
+
 function updateButtons() {
   const status = state.status;
   const mine = status && status.lease === "you";
@@ -519,8 +513,18 @@ function updateButtons() {
   // Only offered when enable_manager reports FAILED; enable_manager still decides.
   $("reset-btn").disabled = !mine || moving || busy || !(status && status.enable.state === "FAILED");
   $("reset-btn").hidden = !(status && status.enable.state === "FAILED");
+  for (const input of $("gears").querySelectorAll("input")) input.disabled = moving;
+  const gear = state.info?.gears.find(item => item.name === state.gear);
   for (const row of $("joints").children) {
-    for (const input of row.querySelectorAll("input")) input.disabled = moving;
+    const linear = row.dataset.kind === "prismatic";
+    const hold = linear && !gear?.prismatic_motion;
+    if (linear) {
+      const label = row.querySelector(".linear-limit");
+      const text = hold ? "仅保持当前位置" : linearLimit(gear, row.dataset.joint);
+      if (label.textContent !== text) label.textContent = text;
+      label.hidden = false;
+    }
+    for (const input of row.querySelectorAll("input")) input.disabled = moving || hold;
   }
 }
 setInterval(() => { $('request-wait').textContent = waitingText(pending); }, 500);

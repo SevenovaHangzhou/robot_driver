@@ -1,9 +1,9 @@
 """Jerk-limited (S-curve) joint trajectories on a straight joint-space line. No ROS.
 
 All joints share one path parameter u (the distance travelled by the joint with the
-largest move): q_i(t) = origin_i + direction_i * u(t), with |direction_i| <= 1. The
-leading joint therefore uses the full velocity, acceleration and jerk limits and
-every other joint stays proportionally below them. Moves start and end at rest
+largest numerical displacement): q_i(t) = origin_i + direction_i * u(t), with
+|direction_i| <= 1. The caller converts angular and linear limits to path units
+before planning. Moves start and end at rest
 with zero acceleration; jerk is piecewise constant (seven-segment S-curve).
 """
 
@@ -18,7 +18,7 @@ EPSILON = 1e-12
 
 @dataclass(frozen=True)
 class Limits:
-    """Path limits in joint units (rad, rad/s, rad/s^2, rad/s^3)."""
+    """Velocity, acceleration and jerk in the axis or path coordinate (rad or m, seconds)."""
 
     velocity: float
     acceleration: float
@@ -143,6 +143,7 @@ class Plan:
     origin: tuple[float, ...]
     direction: tuple[float, ...]
     profile: Profile
+    endpoint: tuple[float, ...] | None = None
 
     @property
     def duration(self) -> float:
@@ -158,9 +159,16 @@ class Plan:
 
     def state(self, time: float) -> TrajectoryPoint:
         u, du, ddu = self.profile.sample(time)
+        # Preserve a validated endpoint exactly: e.g. integration can turn -1.033 m
+        # into -1.0330000000000001 m and fail a strict controller position check.
+        positions = (
+            self.endpoint
+            if self.endpoint is not None and time >= self.duration
+            else tuple(o + d * u for o, d in zip(self.origin, self.direction))
+        )
         return TrajectoryPoint(
             time,
-            tuple(o + d * u for o, d in zip(self.origin, self.direction)),
+            positions,
             tuple(d * du for d in self.direction),
             tuple(d * ddu for d in self.direction),
         )
@@ -251,7 +259,9 @@ def plan_move(start: Sequence[float], target: Sequence[float], limits: Limits) -
     distance = max(abs(value) for value in delta)
     if distance <= EPSILON:
         return Plan(tuple(start), tuple(0.0 for _ in delta), Profile())
-    return Plan(tuple(start), tuple(d / distance for d in delta), scurve(distance, limits))
+    return Plan(
+        tuple(start), tuple(d / distance for d in delta), scurve(distance, limits), tuple(target)
+    )
 
 
 def plan_stop(plan: Plan, elapsed: float, limits: Limits) -> Plan:
@@ -262,9 +272,11 @@ def plan_stop(plan: Plan, elapsed: float, limits: Limits) -> Plan:
     """
     if not math.isfinite(elapsed) or elapsed < 0.0:
         raise ValueError("stop time must be finite and non-negative")
+    if elapsed >= plan.duration:
+        return Plan(plan.target, tuple(0.0 for _ in plan.origin), Profile())
     u, du, ddu = plan.profile.sample(elapsed)
     origin = tuple(o + d * u for o, d in zip(plan.origin, plan.direction))
-    if elapsed >= plan.duration or (du <= EPSILON and abs(ddu) <= EPSILON):
+    if du <= EPSILON and abs(ddu) <= EPSILON:
         return Plan(origin, tuple(0.0 for _ in origin), Profile())
     profile = brake(du, limits, ddu)
     remaining = max(plan.profile.sample(plan.duration)[0] - u, 0.0)
@@ -275,8 +287,12 @@ def plan_stop(plan: Plan, elapsed: float, limits: Limits) -> Plan:
             origin,
             plan.direction,
             Profile(_trim(plan.profile, elapsed), du, ddu),
+            plan.target,
         )
-    return Plan(origin, plan.direction, profile)
+    # The line is expressed in mixed joint units. Two integrations of the same
+    # braking tail can differ by roundoff in either direction at a hard limit.
+    endpoint = plan.target if abs(travelled - remaining) <= EPSILON else None
+    return Plan(origin, plan.direction, profile, endpoint)
 
 
 def _trim(profile: Profile, elapsed: float) -> tuple[tuple[float, float], ...]:
