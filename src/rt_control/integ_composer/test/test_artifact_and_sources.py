@@ -10,7 +10,7 @@ import yaml
 
 from integ_composer.artifact import load_artifact, runtime_arguments, write_artifact
 from integ_composer.model import ARTIFACT
-from integ_composer.parameter_sources import controller_parameters
+from integ_composer.parameter_sources import controller_parameters, select_speed_profile
 
 RT = Path(__file__).resolve().parents[2]
 for owner in ("hw_ethercat", "hw_canopen", "hw_can_damiao"):
@@ -192,6 +192,25 @@ def test_parameter_source_rejections(source, match):
         )
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        {"speed": [0.1, 0.3]},
+        {"speed": [0.1, 0.3, 0.2]},
+        {"speed": [0.1, 0.2, 1.1]},
+        {"speed": [False, 0.2, 0.3]},
+        {"speed": [0.1, 0.2, 0.3], "brake": [0.1, 0.2, 0.3]},
+        {},
+    ],
+)
+def test_speed_table_rejects_incomplete_excessive_or_unlisted_limits(tmp_path, table):
+    (tmp_path / "limits.yaml").write_text(yaml.safe_dump(table))
+    binding = {"package": "test", "speed_profiles": {"file": "limits.yaml", "parameters": ["speed"]}}
+    controllers = {"drive": {"ros__parameters": {"speed": 1.0, "brake": 1.0}}}
+    with pytest.raises(ValueError, match="speed"):
+        select_speed_profile("1", controllers, {"drive": binding}, lambda _: tmp_path)
+
+
 def test_model_limits_follow_the_policy_joint_order_and_need_every_joint():
     source = {
         "model_limits": {"policy": "arm", "path": "joints", "attribute": "velocity", "as": "v"}
@@ -249,3 +268,41 @@ def test_master_timeouts_come_from_the_protocol_profile(shares, tmp_path):
     profile.write_text(yaml.safe_dump(values))
     with pytest.raises(ValueError, match="positive integer"):
         write_artifact(tmp_path / "arms", package_share=share_of(shares), **ARMS)
+
+
+def test_yaml_overlay_is_explicit_shallow_and_still_rejects_cross_source_duplicates(tmp_path):
+    (tmp_path / "base.yaml").write_text("params: {gain: 2, keep: 3, nested: {a: 1}}\n")
+    (tmp_path / "overlay.yaml").write_text("params: {gain: 4, nested: {b: 2}}\n")
+    source = {
+        "yaml": {
+            "package": "base",
+            "file": "base.yaml",
+            "path": "params",
+            "overlay": {"package": "overlay", "file": "overlay.yaml", "path": "params"},
+        }
+    }
+    env = environment(package_share=lambda name: tmp_path)
+    binding = {"module": "m", "parameters": [source]}
+    assert controller_parameters("new_controller", binding, env) == {
+        "gain": 4, "keep": 3, "nested": {"b": 2}
+    }
+    binding["parameters"].append({"policy": {"name": "tuning", "path": "gain", "as": "gain"}})
+    with pytest.raises(ValueError, match="Duplicate parameter source"):
+        controller_parameters("new_controller", binding, env)
+
+
+@pytest.mark.parametrize("base, overlay", [("1", "{}"), ("{}", "1")])
+def test_yaml_overlay_requires_mapping_subtrees(tmp_path, base, overlay):
+    (tmp_path / "base.yaml").write_text(f"params: {base}\n")
+    (tmp_path / "overlay.yaml").write_text(f"params: {overlay}\n")
+    source = {
+        "yaml": {
+            "package": "owner", "file": "base.yaml", "path": "params",
+            "overlay": {"package": "owner", "file": "overlay.yaml", "path": "params"},
+        }
+    }
+    with pytest.raises(ValueError, match="requires mapping subtrees"):
+        controller_parameters(
+            "new_controller", {"module": "m", "parameters": [source]},
+            environment(package_share=lambda name: tmp_path),
+        )

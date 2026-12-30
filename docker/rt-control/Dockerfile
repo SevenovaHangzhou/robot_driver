@@ -97,6 +97,7 @@ RUN git config --global http.version HTTP/1.1 \
     && test -d src/vendor/ros2_controllers \
     && test -d src/vendor/robot_interfaces/robot_rt_control_interfaces \
     && test -d src/vendor/robot_interfaces/robot_system_interfaces \
+    && test -d src/vendor/robot_interfaces/robot_navigation_interfaces \
     && test -d src/vendor/robot_interfaces/qos \
     && test -f src/vendor/robot_interfaces/contract/views/rt_control.md \
     && git -C src/vendor/ecat_icube apply --check \
@@ -235,6 +236,7 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
     && rt_control_packages=( \
       robot_rt_control_interfaces \
       robot_system_interfaces \
+      robot_navigation_interfaces \
       robot_interfaces_qos \
       periph_bms \
       periph_imu_lpms \

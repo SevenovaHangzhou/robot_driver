@@ -125,6 +125,98 @@ scopes:
       package: hwcfg_machines
       xacro_file: machines/Alfa_V3/chassis.mock.urdf
       joint_limits_file: machines/Alfa_V3/chassis.mock.limits.yaml
+  # Explicit opt-in; no change to chassis_only or the base_wheel_jtc mode owner.
+  chassis_trajectory:
+    enabled_modules: [swerve_chassis, swerve_encoders]
+    required_state_modules: [swerve_encoders]
+    actuator_groups:
+    - module: swerve_chassis
+      mode_group: steering_csp
+    - module: swerve_chassis
+      mode_group: drive_csv
+    jtc_groups: []
+    global_readiness: partial_scope
+    render_mode: normal
+    controller_order:
+      inactive: [swerve_trajectory_controller, base_wheel_jtc]
+      active:
+      - joint_state_broadcaster
+      - rt_internal_state_broadcaster
+      - wheel_observation_broadcaster
+      - enable_manager
+    controller_parameter_bindings:
+      wheel_observation_broadcaster:
+        instance_order: [module_1, module_2, module_3, module_4]
+        parameters:
+          steering_joints:
+            module: swerve_chassis
+            export: steering_joints
+            resource_kind: joints
+          drive_joints:
+            module: swerve_chassis
+            export: drive_joints
+            resource_kind: joints
+          steering_encoders:
+            module: swerve_encoders
+            export: steering_encoders
+            resource_kind: sensors
+          module_x:
+            module: swerve_chassis
+            export: module_x
+          module_y:
+            module: swerve_chassis
+            export: module_y
+          wheel_radius:
+            module: swerve_chassis
+            export: wheel_radius
+          steering_to_yaw_sign:
+            module: swerve_chassis
+            export: steering_to_yaw_sign
+          chassis_calibration_id:
+            module: swerve_chassis
+            export: calibration_id
+          encoder_calibration_id:
+            module: swerve_encoders
+            export: calibration_id
+      swerve_trajectory_controller:
+        instance_order: [module_1, module_2, module_3, module_4]
+        parameters:
+          steering_joints:
+            module: swerve_chassis
+            export: steering_joints
+            resource_kind: joints
+          drive_joints:
+            module: swerve_chassis
+            export: drive_joints
+            resource_kind: joints
+          steering_encoders:
+            module: swerve_encoders
+            export: steering_encoders
+            resource_kind: sensors
+          module_x:
+            module: swerve_chassis
+            export: module_x
+          module_y:
+            module: swerve_chassis
+            export: module_y
+          wheel_radius:
+            module: swerve_chassis
+            export: wheel_radius
+          steering_to_yaw_sign:
+            module: swerve_chassis
+            export: steering_to_yaw_sign
+          calibration_verified:
+            module: swerve_chassis
+            export: calibration_verified
+    policies: [enable, base_motion]
+    policy_overrides:
+      enable: chassis_enable
+      base_motion: chassis_motion
+    staged_hardware_activation: true
+    mock_robot_model:
+      package: hwcfg_machines
+      xacro_file: machines/Alfa_V3/chassis.mock.urdf
+      joint_limits_file: machines/Alfa_V3/chassis.mock.limits.yaml
   head_only:
     enabled_modules:
     - head_gimbal

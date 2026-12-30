@@ -57,6 +57,7 @@ def setup(context):
         jtc_only=_optional_boolean(context, "jtc_only", "false"),
         gravity_feedforward=_optional_boolean(context, "gravity_feedforward", "false"),
         sync_mode=context.launch_configurations.get("sync_mode", ""),
+        speed_profile=context.launch_configurations.get("speed_profile", ""),
     )
     if not build.staged_hardware_activation:
         raise ValueError(f"scope {scope} does not declare staged_hardware_activation")
@@ -241,6 +242,9 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 "sync_mode", default_value="", description="EtherCAT force bench: sm or dc"
+            ),
+            DeclareLaunchArgument(
+                "speed_profile", default_value="", description="Must match the composed speed profile"
             ),
             DeclareLaunchArgument(
                 "publish_robot_state",

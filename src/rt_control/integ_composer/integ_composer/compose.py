@@ -11,7 +11,7 @@ import yaml
 
 from .bindings import bind_parameters
 from .model import ARTIFACT, Composed
-from .parameter_sources import controller_parameters
+from .parameter_sources import controller_parameters, select_speed_profile
 from .gravity_selection import select_gravity, validate_gravity_parameters
 from .renderer_registry import render_checked, select_renderer
 from .self_check import SelfCheckFailed, entries as self_check_entries
@@ -56,6 +56,7 @@ def compose(
     require_manifest_ready=False,
     package_share=get_package_share_directory,
     sync_mode="",
+    speed_profile="",
     startup_id=None,
 ):
     """Pure composition: returns every output file as text; no writes, bus command or preflight.
@@ -105,6 +106,7 @@ def compose(
         runtime=runtime,
         runtime_files=runtime_files,
         startup_id=startup_id,
+        speed_profile=speed_profile,
         model_limits=model_limits,
         model_description=ET.tostring(robot, encoding="unicode"),
     )
@@ -292,6 +294,7 @@ def _controllers(
     runtime,
     runtime_files,
     startup_id,
+    speed_profile,
     model_limits,
     model_description,
 ):
@@ -382,6 +385,8 @@ def _controllers(
             controllers[name] = {
                 "ros__parameters": controller_parameters(name, binding, environment)
             }
+    if speed_profile != "":
+        select_speed_profile(speed_profile, controllers, bindings, package_share)
     parameter_bindings = scope.get("controller_parameter_bindings", {})
     if not set(parameter_bindings).issubset(selected_names):
         raise ValueError("Parameter binding references an unselected controller")

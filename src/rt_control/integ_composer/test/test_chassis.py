@@ -1,7 +1,9 @@
 """Chassis composition and synthetic sample B; no CAN or EtherCAT devices."""
 
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
+import runpy
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -10,6 +12,7 @@ import pytest
 import yaml
 
 from integ_composer.compose import compose
+from integ_composer.artifact import load_artifact, write_artifact
 from integ_composer.renderer_registry import render_checked
 from integ_composer.schema.cross_checks import merge_systems
 from integ_composer.schema.primitives import load_yaml
@@ -87,6 +90,17 @@ def test_pid_feedback_is_opt_in_and_recorded_with_matching_preflight(shares, tmp
             pid_states if name.startswith("wheel") else pid_states - {"torque_actual_raw"}
         )
         assert {f"{name}/{field}" for field in expected_states} <= set(fields)
+        states = {item.get("name"): item for item in joint.findall("state_interface")}
+        assert states.keys() & pid_states == expected_states
+        for field in expected_states:
+            assert states[field].find("param[@name='initial_value']") is None
+        if mock:
+            assert states["status_word"].findtext("param[@name='initial_value']") == "64"
+            mode = states["mode_of_operation_display"].findtext("param[@name='initial_value']")
+            assert mode == ("9" if name.startswith("wheel") else "8")
+        for command in joint.findall("command_interface"):
+            if command.get("name") in ("position", "velocity"):
+                assert command.findtext("param[@name='initial_value']") == "nan"
         assert (f"{name}/torque_actual_raw" in fields) == name.startswith("wheel")
         current = yaml.safe_load(after.files[name + ".yaml"])
         previous = yaml.safe_load(before.files[name + ".yaml"])
@@ -527,3 +541,174 @@ def test_chassis_mode_switch_wires_the_wheel_trajectory_controller_and_drive_whe
         if param.attrib["name"] == "ec_module.mode_switching" and param.text == "true"
     }
     assert switching == set(wheels)
+
+
+@pytest.mark.parametrize(
+    "physical,scope,mock",
+    [
+        ("chassis_trajectory", "chassis_trajectory", True),
+        ("advantech_full", "advantech_full_trajectory", False),
+    ],
+)
+def test_rolling_speed_profiles_are_complete_and_bound_to_the_artifact(
+    shares, tmp_path, monkeypatch, physical, scope, mock
+):
+    options = dict(
+        arguments(shares), physical_profile=physical, control_scope=scope, use_mock_hardware=mock
+    )
+    expected = {k: v for k, v in options.items() if k != "package_share"}
+    baseline = compose(**options, runtime_dir=tmp_path / "baseline")
+    # Run the real CLI against isolated package shares; no launch or device access.
+    monkeypatch.setattr(
+        "integ_composer.artifact.write_artifact",
+        partial(write_artifact, package_share=options["package_share"]),
+    )
+    main = runpy.run_path(str(PACKAGE / "scripts/compose_artifact"))["main"]
+    root = tmp_path / "four-speeds"
+    args = [
+        "--output", str(root), "--speed-profile", "all",
+        "--robot-variant", expected["robot_variant"], "--machine-unit", expected["machine_unit"],
+        "--physical-profile", physical, "--control-scope", scope, "--mock" if mock else "--real",
+    ]
+    assert main(args) == 0
+    with pytest.raises(SystemExit) as rejected:
+        main(args)
+    assert rejected.value.code == 2
+    key = "swerve_trajectory_controller"
+    caps = baseline.controllers[key]["ros__parameters"]
+    for number, ratio in enumerate((0.5, 2 / 3, 5 / 6, 1.0), 1):
+        profile = str(number)
+        out = root / profile
+        actual = load_artifact(out, **expected, speed_profile=profile)
+        params = actual.controllers[key]["ros__parameters"]
+        scaled = {
+            "max_linear_speed": 1.2 * ratio,
+            "max_angular_speed": 1.5 * ratio,
+            "max_wheel_speed": 1.2 * ratio,
+            "max_steering_slew": caps["max_steering_slew"] * ratio,
+            "max_angular_acceleration": ratio,
+            "max_linear_acceleration": 0.5 * ratio**2,
+            "max_centripetal_acceleration": 0.5 * ratio**2,
+            "max_steering_acceleration": caps["max_steering_acceleration"] * ratio**2,
+            "max_body_jerk": 4.0 * ratio**3,
+            "max_steering_jerk": caps["max_steering_jerk"] * ratio**3,
+        }
+        assert {k: params[k] for k in scaled} == pytest.approx(scaled, abs=1e-11)
+        assert {k: v for k, v in params.items() if k not in scaled} == {
+            k: v for k, v in caps.items() if k not in scaled
+        }
+        if number == 4:
+            assert params == caps
+        assert actual.controller_order == baseline.controller_order
+        with pytest.raises(ValueError, match="speed_profile"):
+            load_artifact(out, **expected)
+        wrong = "2" if number == 1 else "1"
+        with pytest.raises(ValueError, match=f"--speed-profile {wrong}"):
+            load_artifact(out, **expected, speed_profile=wrong)
+
+
+def test_speed_profile_never_falls_back_to_velocity_or_fast(shares, tmp_path):
+    with pytest.raises(ValueError, match="speed_profile"):
+        write_artifact(tmp_path / "velocity", **arguments(shares), speed_profile="2")
+    with pytest.raises(ValueError, match="Unknown speed_profile"):
+        write_artifact(tmp_path / "bad", **arguments(shares), speed_profile="5")
+    assert not (tmp_path / "velocity").exists() and not (tmp_path / "bad").exists()
+
+
+@pytest.mark.parametrize("mock", [False, True])
+def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(shares, tmp_path, mock):
+    baseline = compose(
+        **arguments(shares), runtime_dir=tmp_path / "trajectory", use_mock_hardware=mock
+    )
+    selected = {
+        **arguments(shares),
+        "physical_profile": "chassis_trajectory",
+        "control_scope": "chassis_trajectory",
+        "use_mock_hardware": mock,
+    }
+    directory = tmp_path / "trajectory"
+    write_artifact(directory, **selected)
+    expected_selection = {key: value for key, value in selected.items() if key != "package_share"}
+    artifact = load_artifact(directory, **expected_selection)
+    stored = yaml.safe_load((directory / "controllers.yaml").read_text())
+    assert stored == artifact.controllers
+    trajectory = stored["swerve_trajectory_controller"]["ros__parameters"]
+    velocity = baseline.controllers["swerve_controller"]["ros__parameters"]
+    overrides = {
+        "command_mode": "trajectory",
+        "max_linear_speed": 1.2,
+        "max_angular_speed": 1.5,
+        "max_wheel_speed": 1.2,
+        "max_wheel_acceleration": 2.0,
+        "max_wheel_jerk": 8.0,
+        "max_linear_acceleration": 0.5,
+        "max_linear_deceleration": 1.5,
+        "max_angular_acceleration": 1.0,
+        "max_centripetal_acceleration": 0.5,
+        "max_body_jerk": 4.0,
+        "max_braking_jerk": 6.0,
+        "max_steering_slew": 1.0471975511965976,
+        "max_steering_acceleration": 3.141592653589793,
+        "max_steering_jerk": 7.853981633974483,
+        "max_steering_braking_acceleration": 4.71238898038469,
+        "max_steering_braking_jerk": 15.707963267948966,
+        "trajectory_clock_synchronized": False,
+        "trajectory_handoff_lead_s": 0.2,
+        "trajectory_handoff_margin_s": 0.002,
+        "max_update_period": 0.2,
+        "trajectory_stopped_wheel_speed": 0.01,
+        "trajectory_clock_jump_tolerance_s": 0.2,
+        "trajectory_stopped_steering_rate": 0.05,
+    }
+    # Full parameter equality retains every untouched base value and every unit export,
+    # not merely a sample geometry constant; real and mock both use the unit bindings.
+    excluded = {"max_rotation_speed", "max_rotation_acceleration", "rotation_stop_speed",
+                "rotation_stop_hold", "drive_mode", "align_first_threshold", "align_first_release",
+                "alignment_threshold", "flip_hysteresis", "translation_heading_epsilon", "velocity_deadband"}
+    assert trajectory == {key: value for key, value in {**velocity, **overrides}.items()
+                          if key not in excluded}
+    assert "trajectory_clock_error_bound_s" not in trajectory
+    assert not excluded.intersection(trajectory)
+    assert velocity.get("command_mode", "velocity") == "velocity"
+    assert velocity["max_linear_speed"] == 1.0
+    assert velocity["max_wheel_speed"] == 2.0
+    assert "swerve_controller" not in stored
+    assert stored["base_wheel_jtc"] == baseline.controllers["base_wheel_jtc"]
+    assert stored["wheel_observation_broadcaster"] == baseline.controllers["wheel_observation_broadcaster"]
+    assert artifact.robot_description == baseline.robot_description
+    assert artifact.controller_order == {
+        **baseline.controller_order,
+        "inactive": ["swerve_trajectory_controller", "base_wheel_jtc"],
+    }
+    manager = stored["enable_manager"]["ros__parameters"]
+    assert manager["expected_modes"] == [9, 8] * 4
+    assert manager["base"]["motion_controller"] == "swerve_trajectory_controller"
+    assert manager["base"]["trajectory_controller"] == "base_wheel_jtc"
+    assert manager["motion_fault_topic"] == "/swerve_trajectory_controller/fault_stop"
+    capabilities = artifact.lifecycle["capabilities"]
+    assert [item for item in capabilities if item.get("controller") == "swerve_trajectory_controller"] == [
+        {
+            "name": "chassis_trajectory_command",
+            "topic": "/rt/base/trajectory/command",
+            "type": "robot_navigation_interfaces/msg/SwerveTrajectoryCommand",
+            "controller": "swerve_trajectory_controller",
+        },
+        {
+            "name": "chassis_trajectory_state",
+            "topic": "/rt/base/trajectory/state",
+            "type": "robot_rt_control_interfaces/msg/SwerveTrajectoryStateV2",
+            "controller": "swerve_trajectory_controller",
+        },
+    ]
+    assert not any(item["name"] == "chassis_velocity" for item in capabilities)
+    assert any(item["name"] == "chassis_velocity" for item in baseline.lifecycle["capabilities"])
+    with pytest.raises(ValueError, match="Artifact selection differs"):
+        load_artifact(directory, **{**expected_selection, "control_scope": "chassis_only"})
+
+
+def test_trajectory_scope_requires_explicit_profile_selection(shares, tmp_path):
+    with pytest.raises(ValueError, match="Scope is not allowed"):
+        compose(
+            **{**arguments(shares), "control_scope": "chassis_trajectory"},
+            runtime_dir=tmp_path / "out",
+        )

@@ -16,6 +16,7 @@ import yaml
 from .compose import compose
 from .model import Composed
 from .model import ARTIFACT
+from .parameter_sources import SPEED_PROFILES
 from .schema.primitives import load_yaml, resolve_share_path
 
 # 3: files is a list of names (no content digests, user 2026-11-04); runtime parameter keys and
@@ -28,6 +29,7 @@ SELECTION_DEFAULTS = {
     "jtc_only": False,
     "sync_mode": "",
     "gravity_feedforward": False,
+    "speed_profile": "",
 }
 SELECTION_KEYS = (
     "robot_variant",
@@ -53,6 +55,8 @@ def selection(**values):
     missing = [key for key in SELECTION_KEYS if key not in result]
     if missing:
         raise ValueError(f"Missing artifact selection keys: {missing}")
+    if result["speed_profile"] not in ("", *SPEED_PROFILES):
+        raise ValueError(f"Unknown speed_profile: {result['speed_profile']!r}")
     return {key: result[key] for key in SELECTION_KEYS}
 
 
@@ -75,6 +79,8 @@ def generate_command(directory, chosen):
         arguments.append("--gravity-feedforward")
     if chosen["sync_mode"]:
         arguments += ["--sync-mode", chosen["sync_mode"]]
+    if chosen["speed_profile"]:
+        arguments += ["--speed-profile", chosen["speed_profile"]]
     return shlex.join(arguments)
 
 
@@ -96,7 +102,7 @@ def write_artifact(directory, *, package_share=get_package_share_directory, **va
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "kind": KIND,
-        "selection": chosen,
+        "selection": {k: v for k, v in chosen.items() if k != "speed_profile" or v},
         "files": sorted(composed.files),
         "runtime_parameters": composed.runtime_parameters,
         "preflight": [
