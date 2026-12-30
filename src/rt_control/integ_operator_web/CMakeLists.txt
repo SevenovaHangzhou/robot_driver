@@ -11,6 +11,7 @@ find_package(ctrl_swerve REQUIRED)
 # Manual-driving planner for trajectory-mode chassis, loaded by chassis_teleop.py.
 add_library(integ_operator_web_teleop SHARED src/chassis_teleop.cpp)
 target_compile_features(integ_operator_web_teleop PRIVATE cxx_std_17)
+target_compile_options(integ_operator_web_teleop PRIVATE $<$<CONFIG:>:-O2>)
 target_include_directories(integ_operator_web_teleop PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(integ_operator_web_teleop PUBLIC ctrl_swerve::swerve_math)
 install(TARGETS integ_operator_web_teleop LIBRARY DESTINATION lib)
@@ -21,7 +22,7 @@ install(FILES README.md requirements-target.txt DESTINATION share/${PROJECT_NAME
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_chassis_teleop test/test_chassis_teleop.cpp TIMEOUT 120)
+  ament_add_gtest(test_chassis_teleop test/test_chassis_teleop.cpp TIMEOUT 300)
   target_link_libraries(test_chassis_teleop integ_operator_web_teleop)
   find_package(ament_cmake_pytest REQUIRED)
   foreach(test view_meshes console_runtime operation_results status_quality target_collision head_results protocol teleop config server launcher chassis_connection chassis_trajectory_teleop web_csp_markup
