@@ -656,7 +656,7 @@ def test_trajectory_profile_artifact_preserves_calibration_and_mode_ownership(sh
         "trajectory_handoff_lead_s": 0.2,
         "trajectory_handoff_margin_s": 0.002,
         "max_update_period": 0.2,
-        "trajectory_stopped_wheel_speed": 0.01,
+        "trajectory_stopped_wheel_speed": 0.50,
         "trajectory_clock_jump_tolerance_s": 0.2,
         "trajectory_stopped_steering_rate": 0.05,
     }

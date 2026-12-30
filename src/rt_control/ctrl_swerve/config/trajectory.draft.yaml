@@ -30,4 +30,4 @@ swerve_controller:
     trajectory_stopped_steering_rate: 0.05
     trajectory_handoff_margin_s: 0.002  # Approved P0 V2.
     max_update_period: 0.2  # Approved P0 V3: cycle validity only.
-    trajectory_stopped_wheel_speed: 0.01  # Existing candidate stop criterion, now independent.
+    trajectory_stopped_wheel_speed: 0.50  # User 2026-12-30, was 0.01: arm sway rolls the wheels and blocked pre-steering.
