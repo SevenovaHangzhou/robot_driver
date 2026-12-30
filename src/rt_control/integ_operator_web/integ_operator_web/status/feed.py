@@ -7,6 +7,7 @@ time it was received so the page can tell "missing" from "stale" instead of gues
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 import threading
 import time
@@ -248,11 +249,6 @@ def _cpu_temperature() -> Optional[float]:
     return None if hottest is None else round(hottest, 1)
 
 
-def _number(value: float) -> Optional[float]:
-    # BatteryState and Range use NaN for "no value"; the page shows "—" instead.
-    return None if value != value else round(float(value), 3)
-
-
 class FeedNode(Node):
     """Subscriptions of the status page. Public topics only, no service calls, no writes."""
 
@@ -299,10 +295,10 @@ class FeedNode(Node):
             "batteries",
             {
                 "present": bool(message.present),
-                "soc_pct": None if not message.present else round(message.percentage * 100, 1),
-                "current_a": _number(message.current),
-                "voltage_v": _number(message.voltage),
-                "temperature_c": _number(message.temperature),
+                "soc_pct": message.percentage * 100,
+                "current_a": message.current,
+                "voltage_v": message.voltage,
+                "temperature_c": message.temperature,
                 "health": message.power_supply_health,
             },
             index,
@@ -315,7 +311,8 @@ class FeedNode(Node):
         )
 
     def _sonar(self, index: int, message: Range) -> None:
-        self._feed.set("sonar", _number(message.range), index)
+        # Preserve the Range sentinel until the snapshot can distinguish it from stale data.
+        self._feed.set("sonar", message.range, index)
 
     def _diagnostics(self, message: DiagnosticArray) -> None:
         self._feed.set("diagnostics", _levels(message))
@@ -357,7 +354,8 @@ def document(
     now = time.monotonic() if now is None else now
     joints_sample = snapshot["joints"]
     joints_fresh = _fresh(joints_sample, now)
-    joints = (joints_sample.value if joints_fresh else {}) or {}
+    positions = (joints_sample.value if joints_fresh else {}) or {}
+    joints = {name: value for name, value in positions.items() if _finite(value)}
 
     batteries = []
     for sample in snapshot["batteries"]:
@@ -366,10 +364,10 @@ def document(
         batteries.append(
             {
                 "present": bool(value.get("present")),
-                "soc_pct": value.get("soc_pct"),
-                "current_a": value.get("current_a"),
-                "voltage_v": value.get("voltage_v"),
-                "temperature_c": value.get("temperature_c"),
+                "soc_pct": _number(value.get("soc_pct"), 1),
+                "current_a": _number(value.get("current_a"), 3),
+                "voltage_v": _number(value.get("voltage_v"), 3),
+                "temperature_c": _number(value.get("temperature_c"), 3),
                 "health": value.get("health"),
                 "age_s": _age(sample, now),
             }
@@ -377,7 +375,6 @@ def document(
 
     odometry = snapshot["odometry"] if _fresh(snapshot["odometry"], now) else None
     speed = odometry.value if odometry else {}
-    sonar = [sample.value if _fresh(sample, now) else None for sample in snapshot["sonar"]]
 
     readiness_sample = snapshot["readiness"]
     readiness = readiness_sample.value if _fresh(readiness_sample, now) else None
@@ -418,9 +415,16 @@ def document(
             for index, sample in enumerate(snapshot["batteries"])
         }
     )
-    sources.update(
-        {f"sonar{index + 1}": quality(sample) for index, sample in enumerate(snapshot["sonar"])}
-    )
+    sonar = []
+    for index, sample in enumerate(snapshot["sonar"], 1):
+        channel = quality(sample)
+        distance = None
+        if channel["state"] == "valid":
+            distance = _number(sample.value, 3)
+            if distance is None:
+                channel["state"] = "no_target" if sample.value == math.inf else "invalid"
+        sources[f"sonar{index}"] = channel
+        sonar.append(distance)
     mapping = {
         role: {
             "joint": roles.get(role),
@@ -429,6 +433,8 @@ def document(
             else "stale"
             if not joints_fresh
             else "missing_joint"
+            if roles[role] not in positions
+            else "invalid"
             if roles[role] not in joints
             else "valid",
         }
@@ -437,18 +443,18 @@ def document(
     return {
         "state": state,
         "data_quality": {"sources": sources, "roles": mapping},
-        "joints": {name: joints[name] for name in joints if _finite(joints[name])},
+        "joints": joints,
         "pose": {
-            "lift_m": _role_value(joints, roles.get("lift")),
+            "lift_m": _number(joints.get(roles.get("lift")), 4),
             "head_pitch_deg": _degrees(joints, roles.get("head_pitch")),
             "head_yaw_deg": _degrees(joints, roles.get("head_yaw")),
         },
         "batteries": batteries,
         "chassis": {
             "steer_deg": [_degrees(joints, roles.get(f"steer{index}")) for index in range(1, 5)],
-            "vx": speed.get("vx"),
-            "vy": speed.get("vy"),
-            "wz": speed.get("wz"),
+            "vx": _number(speed.get("vx")),
+            "vy": _number(speed.get("vy")),
+            "wz": _number(speed.get("wz")),
             "sonar": sonar,
             "odometry_age_s": _age(snapshot["odometry"], now),
         },
@@ -465,17 +471,17 @@ def document(
 
 
 def _finite(value: Optional[float]) -> bool:
-    return value is not None and value == value
+    return value is not None and math.isfinite(value)
 
 
-def _role_value(joints: dict, name: Optional[str]) -> Optional[float]:
-    value = joints.get(name) if name else None
-    return round(value, 4) if _finite(value) else None
+def _number(value: Optional[float], digits: Optional[int] = None) -> Optional[float]:
+    if not _finite(value):
+        return None
+    return value if digits is None else round(value, digits)
 
 
 def _degrees(joints: dict, name: Optional[str]) -> Optional[float]:
-    value = joints.get(name) if name else None
-    return round(value * 57.29577951308232, 1) if _finite(value) else None
+    return _number(math.degrees(joints[name]), 1) if name in joints else None
 
 
 __all__ = ["Feed", "FeedNode", "ROLE_KEYS", "SONAR_TOPICS", "alarms", "cpu", "document"]

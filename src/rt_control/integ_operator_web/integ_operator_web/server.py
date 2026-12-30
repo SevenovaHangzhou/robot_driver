@@ -245,7 +245,9 @@ class OperatorServer:
             from .arm.console_types import ConsoleError
 
             try:
-                permit = self._arm_control.begin_scope_operation("chassis", session)
+                permit = self._arm_control.begin_scope_operation(
+                    "chassis", session, self._operators.same_login
+                )
             except ConsoleError as exc:
                 raise TeleopError(exc.code, exc.message) from exc
 

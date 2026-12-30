@@ -133,8 +133,18 @@ class ArmLease:
                 self._authority_unknown = True
                 self._last_result = f"停车结果未确认：{exc}"
 
-    def begin_scope_operation(self, entry, connection):
-        """Reserve before a head/chassis operation that can change the whole scope."""
+    def begin_scope_operation(self, entry, connection, same_login=None):
+        """Reserve before a head/chassis operation that can change the whole scope.
+
+        An operator who also holds the idle arms on another page keeps them: the arm lease is
+        reserved for the operation instead of being refused as somebody else's.
+        """
+        # Asked before taking the lock: the operator registry calls back into this lease.
+        own = self.authority.owner()
+        if own is not None and (
+            own.entry != "arm" or same_login is None or not same_login(connection, own.client)
+        ):
+            own = None
         with self._lock:
             # Explicit absence from a parsed scope capability document, not lack of feedback.
             if (
@@ -143,7 +153,10 @@ class ArmLease:
             ):
                 return None
             self._sync_authority()
-            permit = self.authority.acquire(entry, connection)
+            if own is not None and self.authority.owner() == own:
+                permit = own
+            else:
+                permit = self.authority.acquire(entry, connection)
             self.authority.begin_motion(permit)
             self._scope_busy = True
             return permit
@@ -153,4 +166,6 @@ class ArmLease:
             self._scope_busy = False
             self._authority_unknown |= not confirmed
             self._authority_outcome_at = self._clock()
-            self.authority.request_stop(permit)
+            if permit.entry != "arm":
+                self.authority.request_stop(permit)
+            # A reserved arm lease returns to its owner once the arms are confirmed idle.
