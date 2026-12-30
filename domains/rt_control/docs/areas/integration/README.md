@@ -47,6 +47,8 @@
 
 | integration-20261213-02 | `rt_diagnostics` 复用同一轮列表查询，发布同机只读明细，不改变使能准入 | [控制器与硬件快照](records/2026-12-13-diagnostic-inventory.md) | PARTIAL（T0，未实机） |
 
+| integration-20261229-01#F1–F2 | 操作台不检查目标或路径碰撞；保留轨迹预览、人工确认及目标、档位和控制模型一致性检查 | [单次关节目标预览](records/2026-12-29-operator-web-target-preview.md) | PARTIAL（T0，未实机） |
+
 ## 跨区事实关联
 
 | 当前来源坐标 | 事实 | 原始记录 | 验证状态 |

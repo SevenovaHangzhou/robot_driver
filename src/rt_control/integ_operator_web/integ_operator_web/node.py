@@ -121,8 +121,6 @@ def arm_page(arm, sessions, operators, audit, static_dir):
     from .arm.console import ArmConsole
     from .arm.console_types import config_from_mapping
     from .arm.page import ArmPage
-    from .arm.model import resolve_mesh
-    from .arm.target_collision import TargetCollision
     from .arm.ros_bridge import RosBridge, spin_in_background
 
     config = config_from_mapping(yaml.safe_load(arm["config"].read_text(encoding="utf-8")))
@@ -149,9 +147,6 @@ def arm_page(arm, sessions, operators, audit, static_dir):
         view_meshes=arm.get("prepared_meshes"),
         vacuum=vacuum,
         battery_keys=bridge.battery_keys,
-    )
-    console.target_collision = TargetCollision(
-        arm.get("target_settings"), lambda path: resolve_mesh(path, page._view_lookup)
     )
     return page, bridge
 

@@ -25,7 +25,13 @@ LOOPBACK = """<?xml version="1.0"?>
 
 
 @pytest.mark.parametrize(
-    "legacy", [["--jog-config", "old.yaml"], ["--jog-motion-enabled"], ["--poses", "old.json"]]
+    "legacy",
+    [
+        ["--jog-config", "old.yaml"],
+        ["--jog-motion-enabled"],
+        ["--poses", "old.json"],
+        ["--target-collision-config", "old.yaml"],
+    ],
 )
 def test_removed_arguments_rejected_before_ros_startup(legacy, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(launcher, "get_package_share_directory", lambda _: str(tmp_path))

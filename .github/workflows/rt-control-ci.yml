@@ -156,19 +156,18 @@ jobs:
             libtool \
             pkg-config \
             python3-colcon-common-extensions \
-            python3-pip \
             python3-rosdep \
-            python3-scipy \
             python3-vcstool \
             python3-yaml \
             python3-jsonschema \
             ccache
           mkdir -p "${GITHUB_WORKSPACE}/.ci/apt" "${CCACHE_DIR}"
-      - name: Install and verify Draft 7 validator
+      - name: Install model test dependencies and verify Draft 7 validator
         shell: bash
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3-jsonschema
+          # robot_description camera tests use SciPy, including on the cached CI image.
+          apt-get install -y --no-install-recommends python3-jsonschema python3-scipy
           python3 -c "import jsonschema; assert jsonschema.__version__.startswith('3.2.')"
       - name: Resolve build and test selection
         id: selection
@@ -218,9 +217,6 @@ jobs:
             make install
           )
           ldconfig
-      - name: Install operator target runtime dependencies
-        shell: bash
-        run: python3 -m pip install --no-cache-dir -r src/rt_control/integ_operator_web/requirements-target.txt
       - name: Install package dependencies
         shell: bash
         env:
