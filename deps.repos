@@ -2,8 +2,8 @@ repositories:
   src/vendor/robot_interfaces:
     type: git
     url: https://github.com/SevenovaHangzhou/robot_interfaces.git
-    # main 3907018 plus Rolling P1 (c948ee5d) for V3.1.0-sev field integration.
-    version: 683acb59be11e2ea7b3cf9175913de0426d02615
+    # main after robot_interfaces#42: Rolling chassis trajectory (N-08, R-OUT-33).
+    version: e1ddeb7834c59df6bdf3f1b283fcb91fd8a6041b
   src/vendor/ecat_icube:
     type: git
     url: https://github.com/ICube-Robotics/ethercat_driver_ros2.git
