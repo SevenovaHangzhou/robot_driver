@@ -1,5 +1,5 @@
 ---
-id: integration-20261229-01
+id: integration-20261229-02
 area: integration
 title: 操作台恢复升降单次目标，两档使用相同米制限值
 date: 2026-12-29
