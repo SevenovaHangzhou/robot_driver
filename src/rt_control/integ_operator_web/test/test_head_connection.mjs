@@ -1,5 +1,6 @@
 import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {headControls} from '../web/head/app.js';
 
 class Socket {
@@ -63,4 +64,17 @@ test('reconnection rejects old requests without replaying commands or resolving 
   await new Promise(resolve => setImmediate(resolve));
   assert.match(node('result').textContent, /连接中断.*没有自动重试/);
   assert.deepEqual(Socket.instances[1].sent, []);
+});
+
+test('the head shows the shared enable state and offers no enable or reset of its own', () => {
+  const {controls, node} = setup();
+  controls.connect();
+  const base = {...status, lease: 'you', feedback_fresh: true, capability: {scope: 'full'}};
+  const show = enable => { Socket.instances[0].message({...base, enable}); return node('state').textContent; };
+  assert.match(show({state: 'ENABLED', motion_allowed: true}), /整机已使能/);
+  assert.doesNotMatch(node('state').textContent, /未使能|未允许/);
+  assert.match(show({state: 'ENABLED', motion_allowed: false}), /头部未允许运动/);
+  assert.match(show({state: 'IDLE', motion_allowed: false}), /整机未使能/);
+  const page = readFileSync(new URL('../web/arm/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(page, /data-head="(enable|disable|reset)-op"/);
 });

@@ -142,6 +142,8 @@ class HeadConsole:
         with self._lock:
             if self.capability is None:
                 raise HeadError("capability_missing", "运行栈未声明头部位置能力")
+            if not self.joints:
+                raise HeadError("model_unavailable", self.model_error)
             positions = self._fresh_positions()
             if positions is None:
                 raise HeadError("feedback_stale", "头部关节反馈超时，无法原地保持")
