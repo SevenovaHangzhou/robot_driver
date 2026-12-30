@@ -26,14 +26,18 @@ public:
   using Command = robot_navigation_interfaces::msg::SwerveTrajectoryCommand;
   using State = robot_rt_control_interfaces::msg::SwerveTrajectoryStateV2;
   using Configuration = robot_rt_control_interfaces::msg::SwerveTrajectoryConfigurationSnapshot;
-  ChassisTrajectoryTransport(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node,
-    const CoreConfig & config, const ChassisTrajectoryTiming & timing);
-  void activate(const std::array<double,4> & angles);
+  ChassisTrajectoryTransport(
+    const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const CoreConfig & config,
+    const ChassisTrajectoryTiming & timing);
+  void activate(const std::array<double, 4> & angles);
   void deactivate();
-  const ChassisTrajectoryStateView & step(const rclcpp::Time & time, std::int64_t steady_now,
-    bool healthy, const ModuleFeedbackArray & feedback, const std::array<double,4> & rates);
-  void publish(const rclcpp::Time & time, const ChassisTrajectoryStateView & view,
-    const ModuleFeedbackArray & feedback, const std::array<double,4> & rates);
+  const ChassisTrajectoryStateView & step(
+    const rclcpp::Time & time, std::int64_t steady_now, bool healthy,
+    const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates);
+  void publish(
+    const rclcpp::Time & time, const ChassisTrajectoryStateView & view,
+    const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates);
+
 private:
   void accept(const Command & command);
   rclcpp_lifecycle::LifecycleNode::SharedPtr node_;
@@ -55,8 +59,8 @@ public:
     std::uint64_t epoch{0U}, sequence{0U}, consumed{0U}, consumed_epoch{0U}, generation{0U};
     AdmissionResult result{};
   };
-  static void fill_receipt(State & message, const Decision & decision,
-    const ChassisTrajectoryStateView & view) noexcept;
+  static void fill_receipt(
+    State & message, const Decision & decision, const ChassisTrajectoryStateView & view) noexcept;
 
 private:
   infra_triple_buffer::TripleBuffer<Decision> decisions_{};
