@@ -35,6 +35,9 @@ class FakeNode:
         self.clients[name] = service_type
         return ReadyClient()
 
+    def destroy_client(self, client):
+        return None
+
     def create_timer(self, *args, **kwargs):
         return None
 
@@ -94,3 +97,31 @@ def test_manager_missing_a_chassis_axis_is_not_connected():
     status = connection.status()
     assert status["connected"] is False
     assert status["message"] == "正在连接底盘接口"
+
+
+def test_trajectory_chassis_uses_the_declared_controller_and_topic():
+    node = FakeNode()
+    connection = ChassisConnection(node, software_test_only=False)
+    capabilities = [
+        {"name": "enable"},
+        {
+            "name": "chassis_trajectory_command",
+            "topic": "/rt/base/trajectory/command",
+            "controller": "swerve_trajectory_controller",
+        },
+        {"name": "chassis_trajectory_state", "topic": "/rt/base/trajectory/state"},
+    ]
+    connection.capabilities(
+        String(data=json.dumps({"schema_version": 1, "capabilities": capabilities}))
+    )
+    assert connection.trajectory_mode() is True
+    assert connection.command_topic() == "/rt/base/trajectory/command"
+    assert "/swerve_trajectory_controller/get_parameters" in node.clients
+
+    capabilities[1:] = [{"name": "chassis_velocity", "topic": TOPIC}]
+    connection.capabilities(
+        String(data=json.dumps({"schema_version": 1, "capabilities": capabilities}))
+    )
+    assert connection.trajectory_mode() is False
+    assert connection.command_topic() == TOPIC
+    assert connection.controller == "/swerve_controller"

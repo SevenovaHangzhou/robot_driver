@@ -21,6 +21,8 @@ add_library(swerve_math SHARED
   src/coordinated_reference.cpp src/coordinated_stop.cpp src/path_stop.cpp
   src/coordinated_trajectory.cpp src/twist_governor.cpp src/chassis_trajectory_executor.cpp
   src/chassis_trajectory_admission.cpp)
+# CI builds without a build type; the planner is too slow there unoptimized.
+target_compile_options(swerve_math PRIVATE $<$<CONFIG:>:-O2>)
 target_link_libraries(swerve_math PUBLIC ruckig::ruckig infra_triple_buffer::infra_triple_buffer)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/swerve_controller_inputs.cpp src/navigation_feedback.cpp
   src/steering_velocity_observer.cpp src/chassis_trajectory_transport.cpp
