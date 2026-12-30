@@ -76,3 +76,5 @@
 [chassis-control-20261211-01](records/2026-12-11-swerve-activation-cost.md)#F1–F5：舵轮控制器激活不再在实时线程里创建订阅、读参数或重建核心（研华实测激活 1.29 ms 拖长使能那一拍）；旧消息按 DDS 接收时间隔离，align_first 参数组合设置时即拒绝。包测试 128 项通过，研华复测待做（PARTIAL）。
 
 研华 H2 使能回零的接管范围、停稳条件和验证见[行为记录](records/2026-12-12-head-enable-homing.md)。
+
+[chassis-control-20261229-02](records/2026-12-29-rolling-stop-near-rest.md)#F1：底盘 Rolling 即将停稳时，相位反求的收敛判据计入浮点舍入误差，不再误报故障并断使能；停车限值不变。离线回归通过，实机待验（PARTIAL，T0）。
