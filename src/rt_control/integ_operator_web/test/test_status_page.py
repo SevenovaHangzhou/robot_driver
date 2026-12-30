@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import math
 from pathlib import Path
 import sys
 
 from aiohttp import web
 from aiohttp.client_exceptions import WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from integ_operator_web.session import Sessions  # noqa: E402
@@ -159,7 +161,7 @@ def test_snapshot_is_json_serialisable_and_carries_the_camera_base():
         feed_with(), Sessions("token"), WEB, camera_base="http://nx:8120/", roles=ROLES
     )
     snapshot = page.snapshot()
-    json.dumps(snapshot)
+    json.dumps(snapshot, allow_nan=False)
     assert snapshot["camera_base"] == "http://nx:8120"
     assert snapshot["model"] is False
 
@@ -204,6 +206,36 @@ def test_routes_need_login_and_push_a_snapshot():
             await ws.close()
         finally:
             await client.close()
+
+    asyncio.run(main())
+
+
+def test_status_stream_sanitizes_nested_metrics_without_mutating_the_source(monkeypatch):
+    sessions = Sessions("secret", failure_delay=0.0)
+    feed = feed_with()
+    feed.set("sonar", math.inf, 0)
+    page = StatusPage(feed, sessions, WEB, status_period=0.05)
+    metrics = [math.nan, math.inf, -math.inf, 0.0, "Infinity"]
+    monkeypatch.setattr(page._log, "snapshot", lambda: {"cycle": {"metrics": metrics}})
+    app = web.Application()
+    app.router.add_post("/api/login", sessions.login)
+    page.add_routes(app)
+
+    async def main():
+        async with TestClient(TestServer(app)) as client:
+            assert (await client.post("/api/login", json={"token": "secret"})).status == 200
+            async with client.ws_connect("/ws/status") as ws:
+                first = json.loads(await ws.receive_str(timeout=2), parse_constant=pytest.fail)
+                assert first["log"]["cycle"]["metrics"] == [None, None, None, 0.0, "Infinity"]
+                assert first["chassis"]["sonar"][0] is None
+                assert first["data_quality"]["sources"]["sonar1"]["state"] == "no_target"
+                assert first["batteries"][0]["soc_pct"] == 82.0
+                assert first["state"] == "fault"
+                assert math.isnan(metrics[0]) and metrics[1:3] == [math.inf, -math.inf]
+                feed.set("sonar", 1.25, 0)
+                second = json.loads(await ws.receive_str(timeout=2), parse_constant=pytest.fail)
+                assert second["chassis"]["sonar"][0] == 1.25
+                assert second["data_quality"]["sources"]["sonar1"]["state"] == "valid"
 
     asyncio.run(main())
 

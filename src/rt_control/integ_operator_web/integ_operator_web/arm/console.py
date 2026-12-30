@@ -24,7 +24,6 @@ from .console_types import (
     Robot,
 )
 from .lease import ArmLease
-from .target_collision import TargetCollision
 from .model import ArmModel
 from ..audit import CURRENT_OPERATION
 from .trajectory import Limits, plan_move, stopping_points
@@ -48,7 +47,6 @@ class ArmConsole(ArmLease):
         self._clock = clock
         self._lock = threading.RLock()
         self.robot = Robot()
-        self.target_collision = TargetCollision()
         self._vacuum_pressure: dict[str, dict] = {}
         self.model: Optional[ArmModel] = None
         self.model_error = "等待机器人模型"
@@ -193,13 +191,23 @@ class ArmConsole(ArmLease):
         return Limits(velocity, acceleration, jerk)
 
     # ------------------------------------------------------------------ commands
+    def _plan_target(self, target, gear_name, target_review_id=None):
+        gear = self.config.gear(gear_name)
+        goal = self._check_target(target)
+        # Bind the dialog to operator intent, not the live position used to replan at send.
+        review = [self.model.source_sha256, self.joint_names, goal, gear.name]
+        review_id = hashlib.sha256(json.dumps(review).encode()).hexdigest()
+        if target_review_id is not None and target_review_id != review_id:
+            raise ConsoleError("target_changed", "目标、档位或模型已变化，请重新预览")
+        start = self._measured()
+        return gear, plan_move(start, goal, self._limits(gear, start, goal)), review_id
+
     def preview(self, target: Mapping[str, float], gear_name: str) -> dict:
         with self._lock:
-            gear = self.config.gear(gear_name)
-            goal = self._check_target(target)
-            start = self._measured()
-            plan = plan_move(start, goal, self._limits(gear, start, goal))
+            gear, plan, review_id = self._plan_target(target, gear_name)
+            start, goal = plan.origin, plan.target
             return {
+                "target_review_id": review_id,
                 "duration_s": plan.duration,
                 "max_delta_deg": max(
                     [
@@ -220,27 +228,6 @@ class ArmConsole(ArmLease):
                 "gear": gear.name,
             }
 
-    def preview_target(self, target, gear_name):
-        with self._lock:
-            preview = self.preview(target, gear_name)
-            model = self.model
-            goal = {name: float(target[name]) for name in self.joint_names}
-            positions = dict(self.robot.positions)
-        # Mesh loading and distance queries must not hold the feedback/lease lock.
-        collision = self.target_collision.inspect(model, goal, positions)
-        with self._lock:
-            if self.model.source_sha256 != model.source_sha256:
-                raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
-        # Small feedback jitter on a held arm must not invalidate an unchanged warning.
-        review = [model.source_sha256, goal, gear_name, collision["status"], collision.get("links")]
-        review_id = hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
-        return dict(
-            preview,
-            collision=collision,
-            target_review_id=review_id,
-            model_sha256=model.source_sha256,
-        )
-
     def execute(
         self,
         session: str,
@@ -249,10 +236,6 @@ class ArmConsole(ArmLease):
         *,
         target_review_id=None,
     ) -> dict:
-        if target_review_id is not None:
-            checked = self.preview_target(target, gear_name)
-            if target_review_id != checked["target_review_id"]:
-                raise ConsoleError("target_changed", "目标、模型或碰撞结果已变化，请重新预览")
         if self.modes is not None:
             with self._lock:
                 self._require_lease(session)
@@ -261,25 +244,18 @@ class ArmConsole(ArmLease):
                 reason = self._motion_ready(allow_mode_switch=True)
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                if self.preview(target, gear_name)["duration_s"] <= 0:
+                _, plan, _ = self._plan_target(target, gear_name, target_review_id)
+                if plan.duration <= 0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
         with self._select_mode(session, "jtc"):
             with self._lock:
                 self._require_lease(session)
-                if (
-                    target_review_id is not None
-                    and checked["model_sha256"] != self.model.source_sha256
-                ):
-                    raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
                 if self._execution is not None:
                     raise ConsoleError("busy", "上一段运动尚未结束")
                 reason = self._motion_ready()
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                gear = self.config.gear(gear_name)
-                goal = self._check_target(target)
-                start = self._measured()
-                plan = plan_move(start, goal, self._limits(gear, start, goal))
+                gear, plan, _ = self._plan_target(target, gear_name, target_review_id)
                 if plan.duration <= 0.0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
                 started = self._clock() + self.config.start_delay

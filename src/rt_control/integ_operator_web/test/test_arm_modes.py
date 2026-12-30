@@ -1,6 +1,7 @@
 """Automatic entry selection with the real console, authority and idle evidence."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 import sys
 import threading
@@ -83,6 +84,21 @@ def test_joint_execution_selects_jtc_before_sending(setup):
     c.execute("s1", TARGET, "leisure")
     assert io.calls == ["jtc"] and len(driver.sent) == 1
     assert c.authority.poll()["phase"] == "moving" and not c._mode_busy
+
+
+def test_model_change_during_mode_switch_invalidates_preview(setup):
+    c, driver, _, io = arm_rig(setup)
+    review = c.preview(TARGET, "leisure")
+
+    def switch(mode):
+        io.switch(mode)
+        c.set_model(replace(c.model, source_sha256="different"))
+
+    c.modes.switch = switch
+    with pytest.raises(ConsoleError) as error:
+        c.execute("s1", TARGET, "leisure", target_review_id=review["target_review_id"])
+    assert error.value.code == "target_changed"
+    assert io.calls == ["jtc"] and not driver.sent
 
 
 def test_current_mode_does_not_call_the_service_again(setup):

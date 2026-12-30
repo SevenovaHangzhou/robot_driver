@@ -18,7 +18,8 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 
 - 关节名不写在代码里：`status_joint_lift`、`status_joint_head_yaw`、`status_joint_head_pitch`、`status_joint_steer1..4` 由部署填写，空值显示“—”。
 - `status_robot_label` 是页头显示的机型名，`status_camera_base` 是 NX 只读预览服务地址（空则不显示相机）。
-- 任何数据源超过 3 秒没有更新就显示“—”，`/joint_states` 超过 3 秒判为与机器人断开；页面不会用旧值冒充当前状态。
+- `/ws/status` 只发送标准 JSON。`chassis.sonar` 保留通道顺序，无可用距离时为 `null`，不以零代替。`data_quality.sources.sonarN.state` 区分正常读数 `valid`、无目标 `no_target`（正无穷）、无效 `invalid`（NaN 或负无穷）、过期 `stale` 和未收到 `missing`。过期优先于上次读数的含义。
+- 电池保留最近一次在位读数 15 秒，其他 ROS 数据源超过 3 秒没有更新就显示“—”，`/joint_states` 超过 3 秒判为与机器人断开；页面不会用旧值冒充当前状态。
 - 尚未接入：控制周期、最大抖动、超时次数（需日志站提供），相机预览（需 NX 服务与地址配置）。
 
 ## 功能
@@ -139,6 +140,8 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 
 - 运动关节的 Robot Model 速度上限低于档位时，使用模型上限。
 - 目标必须在 Robot Model 位置限位内侧 2° 以内。
+- 在网页上点击「发送到目标」后，核对档位、各轴起终点和预计时间，再确认执行。预览不检查目标姿态或沿途碰撞，操作员须自行确认运动范围内的人员和障碍物情况。
+- `/ws/arm` 的 `preview` 返回 `target_review_id`，`execute` 必须回传。该值只关联目标、档位和控制模型，不代替控制权和实时反馈检查。任一项变更后需重新预览。旧客户端需随服务端更新。
 - 发送前检查：持有控制权、已使能、轨迹控制器已激活、关节反馈不超过 0.2 s、无运动在执行。
 - 轨迹第一点等于发送时的实测位置，用于通过控制器的起点一致性检查（1°）。
 - 停止：从运行状态沿同一直线减速到静止，不越过原目标。控制器拒绝停止轨迹时，取消目标，
@@ -146,7 +149,7 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 
 ## 启动
 
-与底盘页同一进程、同一端口（见上文「启动」），浏览器打开 `http://<主机地址>:18120/arm`。运行栈需使用发布 `arm_joint_trajectory` 能力的作用域，例如 `bench_left_arm`。手臂页启动参数：`--arm-config`、`--target-collision-config`、`--joint-state-topic`、`--vacuum-ros`、`--view-model-share`。
+与底盘页同一进程、同一端口（见上文「启动」），浏览器打开 `http://<主机地址>:18120/arm`。运行栈需使用发布 `arm_joint_trajectory` 能力的作用域，例如 `bench_left_arm`。手臂页启动参数：`--arm-config`、`--joint-state-topic`、`--vacuum-ros`、`--view-model-share`。升级前须从旧启动配置移除终点碰撞策略参数及其路径，否则操作台会拒绝启动。
 
 部署时通过 `--robot-id` 提供稳定的机器/标定版本标识。空值会在诊断中提示标识未知；不根据 IP、
 关节名或显卡型号推断机器身份。
@@ -194,7 +197,8 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 
 头部控制嵌入 `/arm`，与机械臂共用一个页面和登录框；旧 `/head` 地址跳转到 `/arm#head-controls`。两区独立显示设备反馈，无机械臂模型时仍能使用头部区。页面保持不自动取得控制权或发送目标。
 
-头部区经 `/ws/head` 推送状态（20 Hz）并接收命令。运行栈需声明能力 `head_move`（R-IN-16 `/rt/head/move`，`robot_rt_control_interfaces/action/MoveHead`，由 `integ_head_move` 经 `head_position_controller` 执行）；每个目标发一个 Action 目标，新目标前先取消正在执行的目标（头部原地保持）；关节顺序取自该控制器的 `joints` 参数，限位取自机器人模型。
+头部区经 `/ws/head` 推送状态（20 Hz）并接收命令。运行栈需声明能力 `head_move`（R-IN-16 `/rt/head/move`，`robot_rt_control_interfaces/action/MoveHead`，由 `integ_head_move` 经 `head_position_controller` 执行）；每个目标发一个 Action 目标，新目标前先取消正在执行的目标（头部原地保持）；关节顺序取自该控制器的 `joints` 参数，限位取自机器人模型；任一查询 3 s 无响应时自动重试。
+- 头部区只显示整机使能状态，不设使能、失能和故障复位按钮；统一用页面顶部的按钮。头部接口和底盘页的使能、复位作用于整机。同一登录同时持有双臂控制权且双臂空闲时可直接执行，双臂控制权保留；其他人持有或双臂在运动时拒绝。
 
 - 操作：取得/释放控制权、使能/失能（`/rt/enable`、`/rt/disable`，类型为 `rt_control_interfaces/srv/RtEnable`）、故障复位（`/rt/reset_fault`）、发送绝对目标位置、停止（以实测位置作为目标原地保持）。
 - 发送目标前在服务端检查：持有控制权、作用域已使能、头部设备已允许运动且无故障锁存、关节反馈不超过 0.2 s、目标在机器人模型限位内侧 2°（`config/head.yaml`）。运动速度由驱动参数（制品中的 `velocity_limit`）限制。

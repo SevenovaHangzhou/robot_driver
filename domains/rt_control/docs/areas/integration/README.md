@@ -47,6 +47,8 @@
 
 | integration-20261213-02 | `rt_diagnostics` 复用同一轮列表查询，发布同机只读明细，不改变使能准入 | [控制器与硬件快照](records/2026-12-13-diagnostic-inventory.md) | PARTIAL（T0，未实机） |
 
+| integration-20261229-01#F1–F2 | 操作台不检查目标或路径碰撞；保留轨迹预览、人工确认及目标、档位和控制模型一致性检查 | [单次关节目标预览](records/2026-12-29-operator-web-target-preview.md) | PARTIAL（T0，未实机） |
+
 ## 跨区事实关联
 
 | 当前来源坐标 | 事实 | 原始记录 | 验证状态 |
@@ -58,3 +60,5 @@
 控制器实现见[control](../control/README.md)；生命周期见[protocol](../protocol/README.md)；机型组合输入见[hw-config](../hw-config/README.md)。同一原始记录跨资产事实按对应区引用。
 
 - integration-20261122-01#F1–F2：研华整机组合 `advantech_full`（27 从站拓扑；双臂组与底盘组各自切换；双臂沿用台架零点）。见[记录](records/2026-11-22-advantech-full-machine.md)。
+
+- integration-20261229-04#F1–F2：操作台状态页隔离异常读数；头部查询超时重试，头部区只显示整机使能状态。见[记录](records/2026-12-29-operator-head-status.md)。
