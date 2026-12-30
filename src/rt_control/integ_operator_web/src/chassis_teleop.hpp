@@ -6,8 +6,7 @@
 
 #include <cstdint>
 
-extern "C"
-{
+extern "C" {
 // Effective limits of one activation, copied from SwerveTrajectoryConfiguration.
 struct TeleopConfiguration
 {
@@ -40,8 +39,7 @@ struct TeleopRequest
   TeleopSegment segments[16];
 };
 
-enum TeleopStatus : int
-{
+enum TeleopStatus : int {
   TELEOP_READY = 0,
   TELEOP_NEEDS_STOP = 1,  // the change cannot be made while moving: stop, then plan from rest
   TELEOP_FAILED = 2
@@ -54,13 +52,15 @@ void teleop_destroy(TeleopPlanner * planner);
 // Each call prepares a candidate whose normal tracking ends after horizon_s, so that motion ends
 // by itself when it is not renewed. teleop_commit makes the candidate the base of later calls and
 // must follow the installation receipt.
-int teleop_start(TeleopPlanner * planner, const double * steering_angle, const double * target,
-  double horizon_s, TeleopRequest * output);
+int teleop_start(
+  TeleopPlanner * planner, const double * steering_angle, const double * target, double horizon_s,
+  TeleopRequest * output);
 // Continue the committed plan at at_s (from teleop_handoff) towards target. A small stick change that
 // has no continuous transition yet keeps the committed motion for now; a large one asks for a stop.
 // allow_change false only renews, for use after the chassis rejected a changed plan.
-int teleop_continue(TeleopPlanner * planner, double at_s, const double * target, int allow_change,
-  double horizon_s, TeleopRequest * output);
+int teleop_continue(
+  TeleopPlanner * planner, double at_s, const double * target, int allow_change, double horizon_s,
+  TeleopRequest * output);
 void teleop_commit(TeleopPlanner * planner);
 // Earliest usable handoff at or after at_s: never leaves a sliver of a segment in front.
 double teleop_handoff(const TeleopPlanner * planner, double at_s);
