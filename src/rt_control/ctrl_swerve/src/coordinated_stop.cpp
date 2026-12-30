@@ -13,7 +13,7 @@ bool positive(double value) noexcept
   return std::isfinite(value) && value > 0.0;
 }
 
-template<std::size_t N>
+template <std::size_t N>
 bool valid_absolute_bounds(const std::array<double, N> & values) noexcept
 {
   for (double value : values) {
@@ -28,21 +28,22 @@ bool valid_absolute_bounds(const std::array<double, N> & values) noexcept
 
 bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexcept
 {
-  if (!valid_limits(limits) || !valid_absolute_bounds(bounds.planar) ||
+  if (
+    !valid_limits(limits) || !valid_absolute_bounds(bounds.planar) ||
     !valid_absolute_bounds(bounds.angular) || !valid_absolute_bounds(bounds.equivalent) ||
     !std::isfinite(bounds.centripetal) || bounds.centripetal < 0.0 ||
     bounds.planar[0] > limits.linear_speed || bounds.angular[0] > limits.angular_speed ||
     bounds.planar[1] > limits.linear_acceleration ||
     bounds.angular[1] > limits.angular_acceleration ||
     bounds.equivalent[2] > limits.equivalent_jerk ||
-    bounds.centripetal > limits.centripetal_acceleration)
-  {
+    bounds.centripetal > limits.centripetal_acceleration) {
     return false;
   }
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto & module = bounds.modules[i];
     const auto & limit = limits.modules[i];
-    if (!std::isfinite(module.minimum_angle) || !std::isfinite(module.maximum_angle) ||
+    if (
+      !std::isfinite(module.minimum_angle) || !std::isfinite(module.maximum_angle) ||
       module.minimum_angle > module.maximum_angle ||
       !valid_absolute_bounds(module.steering_derivatives) ||
       !valid_absolute_bounds(module.wheel_derivatives) ||
@@ -50,8 +51,7 @@ bool track_admitted(const ReferenceBounds & bounds, const Limits & limits) noexc
       module.steering_derivatives[1] > limit.steering_acceleration ||
       module.steering_derivatives[2] > limit.steering_jerk ||
       module.wheel_derivatives[0] > limit.wheel_speed ||
-      module.wheel_derivatives[1] > limit.wheel_acceleration)
-    {
+      module.wheel_derivatives[1] > limit.wheel_acceleration) {
       return false;
     }
   }
@@ -91,7 +91,7 @@ bool constrain_rate(long double a, long double b, long double c, long double & u
   return true;
 }
 
-template<std::size_t N>
+template <std::size_t N>
 bool all_zero(const std::array<double, N> & values) noexcept
 {
   for (double value : values) {
@@ -108,9 +108,9 @@ bool stationary(const ReferenceJet & jet) noexcept
     return false;
   }
   for (const auto & module : jet.modules) {
-    if (module.speed != 0.0 || module.speed_d1 != 0.0 || module.angle_d1 != 0.0 ||
-      module.angle_d2 != 0.0)
-    {
+    if (
+      module.speed != 0.0 || module.speed_d1 != 0.0 || module.angle_d1 != 0.0 ||
+      module.angle_d2 != 0.0) {
       return false;
     }
   }
@@ -123,11 +123,11 @@ bool angles_admitted(const ReferenceBounds & bounds, const Geometry & geometry) 
     const auto & limit = geometry.steering[i];
     const double lower = limit.minimum_rad + limit.margin_rad;
     const double upper = limit.maximum_rad - limit.margin_rad;
-    if (!std::isfinite(limit.minimum_rad) || !std::isfinite(limit.maximum_rad) ||
-      !std::isfinite(limit.margin_rad) || limit.margin_rad < 0.0 ||
-      !std::isfinite(lower) || !std::isfinite(upper) || lower > upper ||
-      bounds.modules[i].minimum_angle < lower || bounds.modules[i].maximum_angle > upper)
-    {
+    if (
+      !std::isfinite(limit.minimum_rad) || !std::isfinite(limit.maximum_rad) ||
+      !std::isfinite(limit.margin_rad) || limit.margin_rad < 0.0 || !std::isfinite(lower) ||
+      !std::isfinite(upper) || lower > upper || bounds.modules[i].minimum_angle < lower ||
+      bounds.modules[i].maximum_angle > upper) {
       return false;
     }
   }
@@ -137,19 +137,19 @@ bool angles_admitted(const ReferenceBounds & bounds, const Geometry & geometry) 
 
 bool valid_limits(const Limits & limits) noexcept
 {
-  if (!positive(limits.linear_speed) || !positive(limits.angular_speed) ||
+  if (
+    !positive(limits.linear_speed) || !positive(limits.angular_speed) ||
     !positive(limits.linear_acceleration) || !positive(limits.angular_acceleration) ||
     !positive(limits.equivalent_jerk) || !positive(limits.linear_deceleration) ||
-    !positive(limits.braking_jerk) || !positive(limits.centripetal_acceleration))
-  {
+    !positive(limits.braking_jerk) || !positive(limits.centripetal_acceleration)) {
     return false;
   }
   for (const auto & module : limits.modules) {
-    if (!positive(module.steering_speed) || !positive(module.steering_acceleration) ||
+    if (
+      !positive(module.steering_speed) || !positive(module.steering_acceleration) ||
       !positive(module.steering_jerk) || !positive(module.wheel_speed) ||
       !positive(module.wheel_acceleration) || !positive(module.steering_braking_acceleration) ||
-      !positive(module.steering_braking_jerk))
-    {
+      !positive(module.steering_braking_jerk)) {
       return false;
     }
   }
@@ -175,33 +175,36 @@ std::optional<double> conservative_stop_duration(
   if (!track_admitted(bounds, limits)) {
     return std::nullopt;
   }
-  bool at_rest = all_zero(bounds.planar) && all_zero(bounds.angular) &&
-    all_zero(bounds.equivalent);
+  bool at_rest = all_zero(bounds.planar) && all_zero(bounds.angular) && all_zero(bounds.equivalent);
   // Also keep the phase jerk representable by the public double-valued Phase.
-  long double upper = std::sqrt(static_cast<long double>(std::numeric_limits<double>::max())) / 2.0L;
+  long double upper =
+    std::sqrt(static_cast<long double>(std::numeric_limits<double>::max())) / 2.0L;
   for (std::size_t i = 0; i < kSwerveModuleCount; ++i) {
     const auto & module = bounds.modules[i];
     const auto & limit = limits.modules[i];
     const auto & m = module.steering_derivatives;
     const auto & b = module.wheel_derivatives;
     at_rest = at_rest && all_zero(m) && all_zero(b);
-    if (!constrain_rate(0.0L, 2.0L * m[0],
-      static_cast<long double>(limit.steering_acceleration) - m[1], upper) ||
-      !constrain_rate(4.0L * m[0], 6.0L * m[1],
-      static_cast<long double>(limit.steering_jerk) - m[2], upper) ||
-      !constrain_rate(0.0L, 2.0L * b[0],
-      static_cast<long double>(limit.wheel_acceleration) - b[1], upper))
-    {
+    if (
+      !constrain_rate(
+        0.0L, 2.0L * m[0], static_cast<long double>(limit.steering_acceleration) - m[1], upper) ||
+      !constrain_rate(
+        4.0L * m[0], 6.0L * m[1], static_cast<long double>(limit.steering_jerk) - m[2], upper) ||
+      !constrain_rate(
+        0.0L, 2.0L * b[0], static_cast<long double>(limit.wheel_acceleration) - b[1], upper)) {
       return std::nullopt;
     }
   }
-  if (!constrain_rate(0.0L, 2.0L * bounds.planar[0],
-    static_cast<long double>(limits.linear_acceleration) - bounds.planar[1], upper) ||
-    !constrain_rate(0.0L, 2.0L * bounds.angular[0],
-    static_cast<long double>(limits.angular_acceleration) - bounds.angular[1], upper) ||
-    !constrain_rate(4.0L * bounds.equivalent[0], 6.0L * bounds.equivalent[1],
-    static_cast<long double>(limits.equivalent_jerk) - bounds.equivalent[2], upper))
-  {
+  if (
+    !constrain_rate(
+      0.0L, 2.0L * bounds.planar[0],
+      static_cast<long double>(limits.linear_acceleration) - bounds.planar[1], upper) ||
+    !constrain_rate(
+      0.0L, 2.0L * bounds.angular[0],
+      static_cast<long double>(limits.angular_acceleration) - bounds.angular[1], upper) ||
+    !constrain_rate(
+      4.0L * bounds.equivalent[0], 6.0L * bounds.equivalent[1],
+      static_cast<long double>(limits.equivalent_jerk) - bounds.equivalent[2], upper)) {
     return std::nullopt;
   }
   if (at_rest) {
@@ -212,16 +215,16 @@ std::optional<double> conservative_stop_duration(
     return std::nullopt;
   }
   // Round toward a longer stop, never toward a violation of the sufficient inequalities.
-  const double result = std::nextafter(static_cast<double>(duration),
-    std::numeric_limits<double>::infinity());
+  const double result =
+    std::nextafter(static_cast<double>(duration), std::numeric_limits<double>::infinity());
   return positive(result) ? std::optional<double>{result} : std::nullopt;
 }
 
 StopResult begin_stop(const Reference & reference, double phase_s, const Limits & limits) noexcept
 {
-  if (!std::isfinite(phase_s) || phase_s < 0.0 || !positive(reference.duration_s) ||
-    phase_s > reference.duration_s || !valid_limits(limits))
-  {
+  if (
+    !std::isfinite(phase_s) || phase_s < 0.0 || !positive(reference.duration_s) ||
+    phase_s > reference.duration_s || !valid_limits(limits)) {
     return {};
   }
   ReferenceJet jet;
@@ -230,12 +233,12 @@ StopResult begin_stop(const Reference & reference, double phase_s, const Limits 
   }
   // Only the remaining domain needs bounding: once on the constant-target hold of a generated
   // reference, that is the exact tail, otherwise the worker-certified full-domain envelope.
-  const bool on_tail = reference.duration_s > reference.transition_s &&
-    phase_s >= reference.transition_s;
+  const bool on_tail =
+    reference.duration_s > reference.transition_s && phase_s >= reference.transition_s;
   const auto & bounds = on_tail ? reference.tail_envelope : reference.envelope;
-  if (!track_admitted(bounds, braking_limits(limits)) ||
-    !angles_admitted(bounds, reference.geometry))
-  {
+  if (
+    !track_admitted(bounds, braking_limits(limits)) ||
+    !angles_admitted(bounds, reference.geometry)) {
     return {StopStatus::outside_stop_domain, std::nullopt};
   }
   // Rest requires zero velocity/acceleration, not zero jerk: no snap constraint is imposed.
@@ -244,10 +247,10 @@ StopResult begin_stop(const Reference & reference, double phase_s, const Limits 
   }
   // The chosen envelope bounds every remaining subinterval.
   const auto duration = conservative_stop_duration(bounds, limits);
-  if (!duration || *duration == 0.0 ||
+  if (
+    !duration || *duration == 0.0 ||
     static_cast<long double>(*duration) / 2.0L >
-    static_cast<long double>(reference.duration_s) - phase_s)
-  {
+      static_cast<long double>(reference.duration_s) - phase_s) {
     return {StopStatus::outside_stop_domain, std::nullopt};
   }
   return {StopStatus::ready, PhaseStop{phase_s, *duration}};
@@ -255,10 +258,10 @@ StopResult begin_stop(const Reference & reference, double phase_s, const Limits 
 
 std::optional<Phase> evaluate_stop(const PhaseStop & stop, double elapsed_s) noexcept
 {
-  if (!std::isfinite(stop.initial_phase_s) || stop.initial_phase_s < 0.0 ||
-    !std::isfinite(stop.duration_s) || stop.duration_s < 0.0 ||
-    !std::isfinite(elapsed_s) || elapsed_s < 0.0)
-  {
+  if (
+    !std::isfinite(stop.initial_phase_s) || stop.initial_phase_s < 0.0 ||
+    !std::isfinite(stop.duration_s) || stop.duration_s < 0.0 || !std::isfinite(elapsed_s) ||
+    elapsed_s < 0.0) {
     return std::nullopt;
   }
   const long double initial = stop.initial_phase_s;
@@ -277,8 +280,8 @@ std::optional<Phase> evaluate_stop(const PhaseStop & stop, double elapsed_s) noe
   long double rate;
   long double acceleration;
   if (fraction < 0.5L) {
-    position = initial + static_cast<long double>(elapsed_s) *
-      (1.0L - (2.0L / 3.0L) * fraction * fraction);
+    position =
+      initial + static_cast<long double>(elapsed_s) * (1.0L - (2.0L / 3.0L) * fraction * fraction);
     rate = 1.0L - 2.0L * fraction * fraction;
     acceleration = -4.0L * fraction * inverse;
   } else {
@@ -288,14 +291,15 @@ std::optional<Phase> evaluate_stop(const PhaseStop & stop, double elapsed_s) noe
     rate = 2.0L * remaining * remaining;
     acceleration = -4.0L * remaining * inverse;
   }
-  if (!std::isfinite(jerk) || jerk > std::numeric_limits<double>::max() ||
+  if (
+    !std::isfinite(jerk) || jerk > std::numeric_limits<double>::max() ||
     !std::isfinite(acceleration) || -acceleration > std::numeric_limits<double>::max() ||
-    !std::isfinite(position) || !std::isfinite(rate))
-  {
+    !std::isfinite(position) || !std::isfinite(rate)) {
     return std::nullopt;
   }
-  return Phase{static_cast<double>(position), static_cast<double>(rate),
-    static_cast<double>(acceleration), static_cast<double>(fraction < 0.5L ? -jerk : jerk)};
+  return Phase{
+    static_cast<double>(position), static_cast<double>(rate), static_cast<double>(acceleration),
+    static_cast<double>(fraction < 0.5L ? -jerk : jerk)};
 }
 
 bool sample_stop(

@@ -54,14 +54,16 @@ void validate(const CoreConfig & c)
     !positive(c.max_linear_speed) || !positive(c.max_angular_speed) ||
     !positive(c.max_wheel_speed) || !positive(c.max_wheel_acceleration) ||
     !positive(c.max_encoder_difference) || !positive(c.max_update_period) ||
-    (!c.trajectory_mode && !positive(c.velocity_deadband)) || !positive(c.slip_residual_threshold) ||
-    !positive(c.encoder_fault_window) || !(c.max_angular_speed * c.max_update_period < kPi)) {
+    (!c.trajectory_mode && !positive(c.velocity_deadband)) ||
+    !positive(c.slip_residual_threshold) || !positive(c.encoder_fault_window) ||
+    !(c.max_angular_speed * c.max_update_period < kPi)) {
     throw std::invalid_argument("Swerve limits and timing must be explicitly configured");
   }
-  if (!c.trajectory_mode && (
-    !positive(c.max_rotation_speed) || !positive(c.max_rotation_acceleration) ||
-    !positive(c.rotation_stop_speed) || !positive(c.rotation_stop_hold) ||
-    !(c.max_rotation_speed * c.max_update_period < kPi))) {
+  if (
+    !c.trajectory_mode &&
+    (!positive(c.max_rotation_speed) || !positive(c.max_rotation_acceleration) ||
+     !positive(c.rotation_stop_speed) || !positive(c.rotation_stop_hold) ||
+     !(c.max_rotation_speed * c.max_update_period < kPi))) {
     throw std::invalid_argument("Swerve limits and timing must be explicitly configured");
   }
   std::array<SwerveModuleMeasurement, 4> sample{};
@@ -486,17 +488,17 @@ ControlOutput ControlCore::update_reference(
   }
   if (failure == ControlStatus::running) {
     for (size_t i = 0; i < 4; ++i) {
-      if (!steering_angle_within_limits(reference.steering_angle[i], steering_limits(config_, i)) ||
+      if (
+        !steering_angle_within_limits(reference.steering_angle[i], steering_limits(config_, i)) ||
         !std::isfinite(reference.wheel_speed[i]) ||
-        std::abs(reference.wheel_speed[i]) > config_.max_wheel_speed)
-      {
+        std::abs(reference.wheel_speed[i]) > config_.max_wheel_speed) {
         failure = ControlStatus::steering_limit;
         break;
       }
       // The admitted reference is not corrected independently per wheel when tracking is lost.
-      if (std::abs(feedback[i].steering_position - reference.steering_angle[i]) >
-        config_.max_encoder_difference)
-      {
+      if (
+        std::abs(feedback[i].steering_position - reference.steering_angle[i]) >
+        config_.max_encoder_difference) {
         hold_fault_latched_ = true;
         failure = ControlStatus::steering_hold_fault;
         break;
@@ -680,8 +682,9 @@ coordinated::Geometry coordinated_geometry(const CoreConfig & config)
   coordinated::Geometry geometry;
   geometry.locations = config.locations;
   for (std::size_t i = 0; i < 4; ++i) {
-    geometry.steering[i] = {config.steering_min[i], config.steering_max[i],
-      config.steering_limit_margin[i], config.steering_limit_tolerance[i]};
+    geometry.steering[i] = {
+      config.steering_min[i], config.steering_max[i], config.steering_limit_margin[i],
+      config.steering_limit_tolerance[i]};
   }
   return geometry;
 }
@@ -698,10 +701,13 @@ coordinated::Limits coordinated_limits(const CoreConfig & config)
   limits.braking_jerk = config.max_braking_jerk;
   limits.centripetal_acceleration = config.max_centripetal_acceleration;
   for (auto & module : limits.modules) {
-    module = {config.setpoint.maximum_steering_slew_radps,
+    module = {
+      config.setpoint.maximum_steering_slew_radps,
       config.setpoint.maximum_steering_acceleration_radps2,
-      config.setpoint.maximum_steering_jerk_radps3, config.max_wheel_speed,
-      config.max_wheel_acceleration, config.max_steering_braking_acceleration,
+      config.setpoint.maximum_steering_jerk_radps3,
+      config.max_wheel_speed,
+      config.max_wheel_acceleration,
+      config.max_steering_braking_acceleration,
       config.max_steering_braking_jerk};
   }
   return limits;
@@ -709,7 +715,9 @@ coordinated::Limits coordinated_limits(const CoreConfig & config)
 
 bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept
 {
-  if (!positive(config.max_wheel_jerk)) {return false;}
+  if (!positive(config.max_wheel_jerk)) {
+    return false;
+  }
   // STOP checks signed wheel jerk directly against the shared brake budget.
   // TRACK still needs the geometry-independent bound for every ordinary reference.
   if (!positive(config.max_braking_jerk) || config.max_braking_jerk > config.max_wheel_jerk) {
@@ -721,7 +729,9 @@ bool wheel_jerk_capability_sufficient(const CoreConfig & config) noexcept
       config.max_linear_acceleration +
       std::hypot(location.x, location.y) * config.max_angular_acceleration;
     const double bound = jerk + acceleration * config.setpoint.maximum_steering_slew_radps;
-    if (!std::isfinite(bound) || bound > config.max_wheel_jerk) {return false;}
+    if (!std::isfinite(bound) || bound > config.max_wheel_jerk) {
+      return false;
+    }
   }
   return true;
 }

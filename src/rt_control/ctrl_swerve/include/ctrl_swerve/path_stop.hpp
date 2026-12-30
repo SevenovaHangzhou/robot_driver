@@ -29,7 +29,7 @@ struct PathStop
 [[nodiscard]] std::optional<PathStop> begin_path_stop(
   const Trajectory & trajectory, double phase_s, const Limits & limits) noexcept;
 [[nodiscard]] bool sample_path_stop(
-  const Trajectory & trajectory, const PathStop & stop, double elapsed_s,
-  const Limits & limits, Sample & output, Phase & phase) noexcept;
+  const Trajectory & trajectory, const PathStop & stop, double elapsed_s, const Limits & limits,
+  Sample & output, Phase & phase) noexcept;
 }  // namespace ctrl_swerve::coordinated
 #endif  // CTRL_SWERVE__PATH_STOP_HPP_

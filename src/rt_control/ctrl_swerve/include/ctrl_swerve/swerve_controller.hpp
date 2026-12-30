@@ -29,13 +29,16 @@ class ChassisFeedbackCadence
 public:
   bool due(std::int64_t dt_ns) noexcept
   {
-    if (dt_ns <= 0) {return false;}
+    if (dt_ns <= 0) {
+      return false;
+    }
     constexpr std::int64_t interval_ns = 10'000'000;
     elapsed_ns_ += dt_ns % interval_ns;
     const bool publish = dt_ns >= interval_ns || elapsed_ns_ >= interval_ns;
     elapsed_ns_ %= interval_ns;
     return publish;
   }
+
 private:
   std::int64_t elapsed_ns_{0};
 };

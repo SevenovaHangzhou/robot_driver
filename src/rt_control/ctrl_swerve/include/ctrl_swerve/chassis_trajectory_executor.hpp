@@ -12,11 +12,23 @@
 namespace ctrl_swerve
 {
 enum class ChassisTrajectoryState : std::uint8_t { holding, track, stopping, fault };
-enum class ChassisTrajectoryReason : std::uint8_t
-{
-  none, stop, clock, track_end, unhealthy, time_backwards, invariant,
-  stop_reserve, sample_invalid, stale_epoch, stale_generation, busy, late, not_ready,
-  envelope_mismatch, base_changed
+enum class ChassisTrajectoryReason : std::uint8_t {
+  none,
+  stop,
+  clock,
+  track_end,
+  unhealthy,
+  time_backwards,
+  invariant,
+  stop_reserve,
+  sample_invalid,
+  stale_epoch,
+  stale_generation,
+  busy,
+  late,
+  not_ready,
+  envelope_mismatch,
+  base_changed
 };
 
 struct ChassisTrajectoryProgress
@@ -58,18 +70,20 @@ public:
   void reset(std::uint64_t epoch, const std::array<double, kSwerveModuleCount> & angles) noexcept;
 
   // One serialized non-RT producer. The installed image belongs to RT alone.
-  ChassisTrajectoryImage & writing_image() noexcept {return images_.writingSlot();}
-  void publish_image() noexcept {images_.publish();}
-  void request_stop(std::uint64_t epoch) noexcept {stop_request_.store(epoch, std::memory_order_release);}
-  const ChassisTrajectoryStateView * acquire_state() noexcept {return states_.acquire();}
+  ChassisTrajectoryImage & writing_image() noexcept { return images_.writingSlot(); }
+  void publish_image() noexcept { images_.publish(); }
+  void request_stop(std::uint64_t epoch) noexcept
+  {
+    stop_request_.store(epoch, std::memory_order_release);
+  }
+  const ChassisTrajectoryStateView * acquire_state() noexcept { return states_.acquire(); }
   // A bounded single attempt; false means a publication raced this read, so admission retries later.
   bool read_progress(ChassisTrajectoryProgress & progress) const noexcept;
 
   // RT owner only. The fixed ROS-to-steady anchor is carried by the installed image.
   coordinated::Phase phase() const noexcept;
   double track_remaining_s() const noexcept;
-  const ChassisTrajectoryStateView & step(
-    std::int64_t steady_now_ns, bool healthy) noexcept;
+  const ChassisTrajectoryStateView & step(std::int64_t steady_now_ns, bool healthy) noexcept;
 
 private:
   void fault(ChassisTrajectoryReason reason) noexcept;
