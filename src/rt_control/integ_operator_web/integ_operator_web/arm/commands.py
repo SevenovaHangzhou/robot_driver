@@ -65,7 +65,11 @@ class ArmCommands:
             if not body.get("target_review_id"):
                 raise ConsoleError("target_review_required", "缺少目标预览，请重新预览后确认")
             return console.execute(
-                connection, body["target"], body["gear"], target_review_id=body["target_review_id"]
+                connection,
+                body["target"],
+                body["gear"],
+                prismatic_moves=body.get("prismatic_moves", ()),
+                target_review_id=body["target_review_id"],
             )
         elif kind == "stop":
             return console.stop()

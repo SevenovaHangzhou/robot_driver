@@ -361,7 +361,7 @@ def test_mixed_joint_units_keep_metres_in_trajectory(setup):
     preview = console.preview(target, "leisure")
     assert preview["max_delta_deg"] == 0.0
     assert preview["max_delta_mm"] == pytest.approx(100.0)
-    console.execute("s1", target, "leisure")
+    console.execute("s1", target, "leisure", prismatic_moves=["left_joint2"])
     assert driver.sent[-1][1][-1].positions == pytest.approx((0.0, 0.3))
     with pytest.raises(ConsoleError, match="mm"):
         console._check_target({"left_joint1": 0.0, "left_joint2": 300.0})

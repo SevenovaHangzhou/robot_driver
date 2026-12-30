@@ -282,6 +282,51 @@ def test_status_stream_lease_and_execute(setup):
     run(app, scenario)
 
 
+def test_only_confirmed_linear_target_can_move_lift_over_websocket(setup):
+    from dataclasses import replace
+
+    import yaml
+    from integ_operator_web.arm.console_types import config_from_mapping
+
+    console, driver, _ = setup
+    arm, lift = console.model.joints
+    console.model = replace(console.model, joints=(arm, replace(lift, kind="prismatic")))
+    policy = yaml.safe_load((WEB.parents[1] / "config/arm.yaml").read_text())
+    # This two-joint fixture has no head sensor shells to hide in the browser model.
+    console.config = replace(config_from_mapping(policy), hidden_view_links=())
+    console.release("s1")
+    app, _ = build(console)
+
+    async def scenario(client):
+        await login(client)
+        response = await client.get("/api/arm/info")
+        assert response.status == 200
+        info = await response.json()
+        assert all(gear["prismatic_motion"] for gear in info["gears"])
+        assert len(info["gears"]) == 2
+        for gear in info["gears"]:
+            assert gear["velocity_m_s"] == 0.1666
+            assert gear["acceleration_m_s2"] == 0.4
+            assert gear["jerk_m_s3"] == 0.8
+        ws, _ = await connect(client)
+        assert (await command(ws, "acquire"))["ok"]
+        request = {"target": {arm.name: 0.0, lift.name: 0.35}, "gear": "leisure"}
+        preview = await command(ws, "preview", **request)
+        assert preview["held_joints"] == {} and preview["max_delta_mm"] == pytest.approx(150)
+        request["target_review_id"] = preview["target_review_id"]
+        assert (await command(ws, "execute", **request))["error"] == "target_changed"
+        request["prismatic_moves"] = [lift.name]
+        changed = dict(request, target={arm.name: 0.0, lift.name: 0.34})
+        assert (await command(ws, "execute", **changed))["error"] == "target_changed"
+        assert not driver.sent
+        result = await command(ws, "execute", **request)
+        assert result["ok"] and driver.sent[0][1][-1].positions == (0.0, 0.35)
+        driver.sent[0][2](True, "done")
+        await ws.close()
+
+    run(app, scenario)
+
+
 def test_closing_socket_retains_resource_until_stop_completion(setup):
     console, driver, _ = setup
     app, _ = build(console)
@@ -662,6 +707,35 @@ def test_joint_target_review_bound_to_values_and_model(setup):
         checked = await reviewed(ws, **TARGET)
         assert (await command(ws, "execute", **checked))["ok"]
         assert len(driver.sent) == 1
+
+    run(app, scenario)
+
+
+def test_reviewed_hold_is_rechecked_on_execute_over_websocket(setup):
+    from dataclasses import replace
+
+    console, driver, _ = setup
+    arm, lift = console.model.joints
+    console.model = replace(console.model, joints=(arm, replace(lift, kind="prismatic")))
+    console.release("s1")
+    app, _ = build(console)
+
+    async def scenario(client):
+        await login(client)
+        ws, _ = await connect(client)
+        assert (await command(ws, "acquire"))["ok"]
+        review = await command(ws, "preview", **TARGET)
+        assert review["held_joints"] == {"left_joint2": 0.2}
+        checked = dict(TARGET, target_review_id=review["target_review_id"])
+        console.update(positions={"left_joint1": 0.0, "left_joint2": 0.2002})
+        result = await command(ws, "execute", **checked)
+        assert result["error"] == "missing_prismatic_limits" and "0.1 mm" in result["message"]
+        assert not driver.sent
+        console.update(positions={"left_joint1": 0.0, "left_joint2": 0.2001})
+        assert (await command(ws, "execute", **checked))["ok"]
+        assert all(p.positions[1] == 0.2001 for p in driver.sent[0][1])
+        driver.sent[0][2](True, "done")
+        await ws.close()
 
     run(app, scenario)
 

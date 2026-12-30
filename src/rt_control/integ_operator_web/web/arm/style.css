@@ -57,18 +57,17 @@ select option, select optgroup { background: #151722; color: var(--t1); }
 .overlay-msg { position: absolute; left: 0; right: 0; top: 45%; margin: 0; text-align: center; color: var(--t3); }
 
 /* arm control */
-.controls .head { align-items: center; }
-.gears { display: flex; align-items: center; gap: 10px; }
-.gear-switch { position: relative; width: 56px; height: 30px; padding: 0; border-radius: 999px; }
-.gear-switch .knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--t1); transition: transform .25s; }
-.gear-switch.on { background: var(--orange); border-color: transparent; }
-.gear-switch.on .knob { transform: translateX(26px); background: var(--ink); }
-.gear-label { font-size: 13px; font-weight: 500; color: var(--lav); }
-.gear-label.sport { color: var(--orange); }
-.gears .seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(0,0,0,.22); border: 1px solid var(--hair); }
-.gears .seg button { height: 30px; border: 0; background: transparent; color: var(--t2); }
-.gears .seg button.active { background: var(--t1); color: var(--ink); font-weight: 500; }
-#gear-select { min-width: 150px; }
+.controls .head { align-items: center; flex-wrap: wrap; }
+.gears { display: flex; flex-wrap: wrap; gap: 4px; }
+.gears label { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 36px;
+  border: 1px solid var(--hair); border-radius: 10px; color: var(--t2); font-size: 13px; cursor: pointer; }
+.gears input[type="radio"] { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--lav); }
+.gears input[value="sport"] { accent-color: var(--orange); }
+.gears label:has(:checked) { color: var(--t1); border-color: var(--lav); }
+.gears label:has([value="sport"]:checked) { border-color: var(--orange); }
+.gears label:has(:focus-visible) { outline: 2px solid var(--t1); outline-offset: 2px; }
+@media (pointer: coarse) { .gears label { min-height: 48px; } }
+.joint .linear-limit { color: var(--t2); }
 
 /* vacuum */
 #vacuum-message { overflow-wrap: anywhere; }
@@ -118,7 +117,7 @@ select option, select optgroup { background: #151722; color: var(--t1); }
 .joint label { font-size: 13px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .joint input[type="range"] { width: 100%; margin: 0; }
 .joint input[type="number"] { width: 76px; height: 30px; padding: 0 8px; font-size: 13px; text-align: right; }
-.joint .meta { grid-column: 2 / 4; display: flex; justify-content: space-between; font-size: 11px; color: var(--t3); }
+.joint .meta { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 0 6px; justify-content: space-between; font-size: 11px; color: var(--t3); }
 .joint.changed label { color: var(--lav); }
 
 .progress { position: relative; height: 24px; border-radius: 10px; background: rgba(255,255,255,.06); overflow: hidden; }
