@@ -55,6 +55,22 @@ colcon build --symlink-install --packages-above rt_control_interfaces
 rg -n "<changed-interface-or-field>" src docker tools domains
 ```
 
+## 使用共用源码联调
+
+设置下列变量后，`tools/bootstrap_native_dev.sh build` 用共用工作树代替固定的接口或仓库内的模型副本，可只设一个：
+
+```bash
+export RT_CONTROL_SHARED_INTERFACES=<robot_interfaces 工作树>
+export RT_CONTROL_SHARED_DESCRIPTION=<robot_description 工作树>
+tools/bootstrap_native_dev.sh paths     # 查看实际参与构建的源码目录
+tools/bootstrap_native_dev.sh build --packages-above <改动的公共包>
+```
+
+- 产物仍写入本工作区的 `install`，不影响加载其他安装目录的程序。控制栈运行时不要构建。
+- 构建时会打印共用工作树的提交和未提交文件数，请随联调记录保存。
+- 首次切换源码目录时，删除 `build/` 下对应公共包的目录，否则 CMake 会因源码路径变化拒绝构建。
+- 未设置变量时行为不变；CI 和正式版本不得设置。
+
 ## 机型配置与组合
 
 ```bash

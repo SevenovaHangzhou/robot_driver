@@ -11,6 +11,9 @@ including `robot_rt_control_interfaces`, `robot_system_interfaces`, and
 for repository gates and release evidence. Change the upstream contract first,
 then update the pin and all producers/consumers in one coordinated release.
 
+The pin identifies releases and CI. Field integration may build a shared, possibly uncommitted
+working tree instead (`RT_CONTROL_SHARED_INTERFACES`, see `tools/README.md`).
+
 The public FJT and trajectory stream use the `v3_dual_arm_updown` set from
 `contract/endpoints.yaml`. Consumers include `updown` in metres and both arms
 in radians, and identify each axis by name. Rolling uses the same 15 axes as
