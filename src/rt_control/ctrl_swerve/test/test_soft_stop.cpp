@@ -3,7 +3,6 @@
 namespace
 {
 using Command = ctrl_soft_stop::SoftStopFollower::Command;
-using Report = ctrl_soft_stop::SoftStopFollower::Report;
 using Transport = ctrl_swerve::ChassisTrajectoryTransport;
 
 class SwerveSoftStopTest : public SwerveControllerTest
@@ -17,9 +16,6 @@ protected:
     }
     commander = client->create_publisher<Command>(
       ctrl_soft_stop::kCommandTopic, rclcpp::QoS(1).reliable().transient_local());
-    reports = client->create_subscription<Report>(
-      ctrl_soft_stop::kReportTopic, rclcpp::QoS(10).reliable(),
-      [this](Report::ConstSharedPtr message) { report = *message; });
   }
   void latch(std::uint64_t generation, bool latched)
   {
@@ -47,8 +43,6 @@ protected:
   }
 
   rclcpp::Publisher<Command>::SharedPtr commander;
-  rclcpp::Subscription<Report>::SharedPtr reports;
-  Report report;
   unsigned ticks{0U};
 };
 
@@ -71,10 +65,13 @@ TEST_F(SwerveSoftStopTest, VelocityStreamCannotDriveThroughTheLatchOrResumeByIts
     stream(0.05);
     largest_step = std::max(largest_step, previous - fastest_wheel());
     previous = fastest_wheel();
-    return report.generation == 2U && report.held;
+    return fastest_wheel() == 0.0;
   });
-  EXPECT_EQ(report.controller, "swerve_test");
-  EXPECT_DOUBLE_EQ(fastest_wheel(), 0.0);
+  for (int i = 0; i < 100; ++i) {
+    stream(0.05);
+    executor.spin_some();
+    ASSERT_DOUBLE_EQ(fastest_wheel(), 0.0);
+  }
   EXPECT_LT(largest_step, 0.5 * before);
 
   latch(3U, false);
@@ -133,7 +130,7 @@ TEST_F(SwerveSoftStopTest, TrajectoryModeStopsRejectsAndNeedsTheNewEpoch)
   latch(2U, true);
   spin_until([&] {
     cycle();
-    return report.generation == 2U && report.held && latest.epoch > first_epoch;
+    return latest.phase == Transport::State::HOLDING && latest.epoch > first_epoch;
   });
   EXPECT_EQ(latest.phase, Transport::State::HOLDING);
   EXPECT_EQ(latest.stop_reason, Transport::State::REASON_STOP_REQUESTED);

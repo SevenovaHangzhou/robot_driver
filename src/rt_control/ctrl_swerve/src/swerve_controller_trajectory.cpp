@@ -53,13 +53,13 @@ controller_interface::return_type SwerveController::update_trajectory(
   const auto now = steady_now();
   const auto feedback = read_feedback();
   const double dt = period.seconds();
-  const auto soft_stop = soft_stop_->latchedGeneration();
+  const bool soft_stop = soft_stop_->latched();
   bool healthy = core_->feedback_ready(feedback) && !core_->hold_fault_latched() &&
                  !fault_latched_.load() && std::isfinite(dt) && dt > 0. &&
                  dt <= config_.max_update_period;
   observe_steering(feedback, time, now, healthy);
-  const auto & view = trajectory_transport_->step(
-    time, now, healthy, feedback, observed_steering_rates_, soft_stop != 0U);
+  const auto & view =
+    trajectory_transport_->step(time, now, healthy, feedback, observed_steering_rates_, soft_stop);
   const auto imu = *imu_buffer_.readFromRT();
   const auto yaw = imu_enabled_ && imu.valid && imu.generation == generation_ &&
                        now >= imu.received_ns &&
@@ -79,13 +79,11 @@ controller_interface::return_type SwerveController::update_trajectory(
     last_output_.status == ControlStatus::feedback_fault ||
     last_output_.status == ControlStatus::steering_hold_fault ||
     last_output_.status == ControlStatus::steering_limit) {
-    trajectory_transport_->step(
-      time, now, false, feedback, observed_steering_rates_, soft_stop != 0U);
+    trajectory_transport_->step(time, now, false, feedback, observed_steering_rates_, soft_stop);
     healthy = false;
   }
   status_.store(last_output_.status);
   track_fault(last_output_.status, feedback, now);
-  soft_stop_->confirm(soft_stop, view.progress.state == ChassisTrajectoryState::holding);
   ready_.store(healthy && !fault_latched_.load());
   if (feedback_cadence_.due(period.nanoseconds())) {
     trajectory_transport_->publish(time, view, feedback, observed_steering_rates_);

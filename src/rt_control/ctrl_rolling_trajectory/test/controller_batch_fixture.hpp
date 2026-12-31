@@ -71,9 +71,9 @@ public:
     return static_cast<SessionState>(controller.rt_session_state_.load(std::memory_order_acquire));
   }
 
-  static std::uint64_t softStopGeneration(const RollingTrajectoryController & controller)
+  static bool softStopLatched(const RollingTrajectoryController & controller)
   {
-    return controller.soft_stop_->latchedGeneration();
+    return controller.soft_stop_->latched();
   }
 
   static std::uint64_t executionTime(const RollingTrajectoryController & controller)

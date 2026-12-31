@@ -58,7 +58,7 @@ void EnableManagerController::handleEnable(
     release_callback();
     return;
   }
-  if (soft_stop_core_.latched()) {
+  if (soft_stop_latched_.load(std::memory_order_acquire)) {
     fillImmediateResponse(*response, false, Stage::kSoftStop);
     release_callback();
     return;

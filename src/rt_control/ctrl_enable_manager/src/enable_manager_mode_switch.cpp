@@ -490,7 +490,7 @@ void EnableManagerController::handleSetMode(
     finish(kModeNotReady, group.current_mode.load(std::memory_order_acquire));
     return;
   }
-  if (soft_stop_core_.latched()) {
+  if (soft_stop_latched_.load(std::memory_order_acquire)) {
     finish(kModeSoftStop, group.current_mode.load(std::memory_order_acquire));
     return;
   }

@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <memory>
-#include <optional>
 #include <thread>
 #include <vector>
 
@@ -26,9 +25,6 @@ protected:
     manager = std::make_shared<rclcpp::Node>("manager");
     commands = manager->create_publisher<SoftStopFollower::Command>(
       ctrl_soft_stop::kCommandTopic, rclcpp::QoS(1).reliable().transient_local());
-    reports = manager->create_subscription<SoftStopFollower::Report>(
-      ctrl_soft_stop::kReportTopic, rclcpp::QoS(10).reliable(),
-      [this](SoftStopFollower::Report::ConstSharedPtr message) { last = *message; });
     executor.add_node(controller->get_node_base_interface());
     executor.add_node(manager);
   }
@@ -55,29 +51,27 @@ protected:
   std::shared_ptr<rclcpp_lifecycle::LifecycleNode> controller;
   std::shared_ptr<rclcpp::Node> manager;
   rclcpp::Publisher<SoftStopFollower::Command>::SharedPtr commands;
-  rclcpp::Subscription<SoftStopFollower::Report>::SharedPtr reports;
   rclcpp::executors::SingleThreadedExecutor executor;
-  std::optional<SoftStopFollower::Report> last;
 };
 
 TEST_F(SoftStopFollowerTest, LateControllerReceivesTheLatchAndChangesOncePerTransition)
 {
   send(2U, true);
   std::vector<bool> changes;
-  std::vector<std::uint64_t> visible;
+  std::vector<bool> visible;
   std::unique_ptr<SoftStopFollower> follower;
   follower = std::make_unique<SoftStopFollower>(controller, [&](bool latched) {
     changes.push_back(latched);
-    visible.push_back(follower->latchedGeneration());
+    visible.push_back(follower->latched());
   });
-  EXPECT_EQ(follower->latchedGeneration(), 0U);
-  ASSERT_TRUE(until([&]() { return follower->latchedGeneration() == 2U; }));
+  EXPECT_FALSE(follower->latched());
+  ASSERT_TRUE(until([&]() { return follower->latched(); }));
   send(2U, true);
   send(3U, false);
-  ASSERT_TRUE(until([&]() { return follower->latchedGeneration() == 0U; }));
+  ASSERT_TRUE(until([&]() { return !follower->latched(); }));
   EXPECT_EQ(changes, (std::vector<bool>{true, false}));
   // The realtime loop still sees the latch while the release callback runs.
-  EXPECT_EQ(visible, (std::vector<std::uint64_t>{2U, 2U}));
+  EXPECT_EQ(visible, (std::vector<bool>{true, true}));
 }
 
 TEST_F(SoftStopFollowerTest, MissedReleaseStillReachesTheController)
@@ -85,47 +79,9 @@ TEST_F(SoftStopFollowerTest, MissedReleaseStillReachesTheController)
   std::vector<bool> changes;
   SoftStopFollower follower(controller, [&](bool latched) { changes.push_back(latched); });
   send(2U, true);
-  ASSERT_TRUE(until([&]() { return follower.latchedGeneration() == 2U; }));
+  ASSERT_TRUE(until([&]() { return follower.latched(); }));
   send(4U, true);
-  ASSERT_TRUE(until([&]() { return follower.latchedGeneration() == 4U; }));
+  ASSERT_TRUE(until([&]() { return changes.size() == 3U; }));
   EXPECT_EQ(changes, (std::vector<bool>{true, false, true}));
-}
-
-TEST_F(SoftStopFollowerTest, ReportsHeldOnlyForTheGenerationSeenByARunningLoop)
-{
-  SoftStopFollower follower(controller);
-  send(2U, true);
-  ASSERT_TRUE(until([&]() { return follower.latchedGeneration() == 2U; }));
-  // Not running: nothing is reported.
-  EXPECT_FALSE(until([&]() { return last.has_value(); }, 100ms));
-
-  // A cycle that began before the latch confirms nothing.
-  follower.confirm(0U, true);
-  ASSERT_TRUE(until([&]() { return last.has_value(); }));
-  EXPECT_EQ(last->controller, "arm");
-  EXPECT_EQ(last->generation, 2U);
-  EXPECT_FALSE(last->held);
-
-  last.reset();
-  follower.confirm(2U, false);
-  ASSERT_TRUE(until([&]() { return last.has_value(); }));
-  EXPECT_FALSE(last->held);
-
-  last.reset();
-  follower.confirm(2U, true);
-  ASSERT_TRUE(until([&]() { return last.has_value(); }));
-  EXPECT_TRUE(last->held);
-
-  // The loop stopped after holding: the old confirmation is not repeated.
-  last.reset();
-  EXPECT_FALSE(until([&]() { return last.has_value(); }, 100ms));
-
-  // A new latch needs a new confirmation.
-  send(3U, false);
-  send(4U, true);
-  ASSERT_TRUE(until([&]() { return follower.latchedGeneration() == 4U; }));
-  follower.confirm(2U, true);
-  ASSERT_TRUE(until([&]() { return last.has_value() && last->generation == 4U; }));
-  EXPECT_FALSE(last->held);
 }
 }  // namespace

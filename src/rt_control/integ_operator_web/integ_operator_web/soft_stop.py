@@ -25,7 +25,6 @@ STATES = {
     SoftStopState.NORMAL: "normal",
     SoftStopState.STOPPING: "stopping",
     SoftStopState.HELD: "held",
-    SoftStopState.UNCONFIRMED: "unconfirmed",
 }
 
 

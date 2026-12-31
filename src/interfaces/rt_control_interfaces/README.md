@@ -28,6 +28,5 @@ This package is owned and consumed only by RT-Control. Other domains use the pub
 
 ## 软急停
 
-`SoftStopCommand`（`/rt/soft_stop/command`）、`SoftStopReport`（`/rt/soft_stop/report`）和
-`SoftStopState`（`/rt/soft_stop/state`）是 RT-Control 域内的软急停锁存、控制器回报和汇总状态，
-语义见 [ctrl_soft_stop](../../rt_control/ctrl_soft_stop/README.md)。不是公共跨域契约，也不是安全功能。
+`SoftStopCommand`（`/rt/soft_stop/command`）和 `SoftStopState`（`/rt/soft_stop/state`）是 RT-Control
+域内的软急停锁存和汇总状态，语义见 [ctrl_soft_stop](../../rt_control/ctrl_soft_stop/README.md)。不是公共跨域契约，也不是安全功能。

@@ -7,7 +7,6 @@ namespace ctrl_rolling_trajectory
 namespace
 {
 using Command = ctrl_soft_stop::SoftStopFollower::Command;
-using Report = ctrl_soft_stop::SoftStopFollower::Report;
 
 class RollingSoftStopTest : public ControllerBatchTest
 {
@@ -19,9 +18,6 @@ protected:
     client_ = std::make_shared<rclcpp::Node>("rolling_soft_stop_client");
     commander_ = client_->create_publisher<Command>(
       ctrl_soft_stop::kCommandTopic, rclcpp::QoS(1).reliable().transient_local());
-    reports_ = client_->create_subscription<Report>(
-      ctrl_soft_stop::kReportTopic, rclcpp::QoS(10).reliable(),
-      [this](Report::ConstSharedPtr message) { report_ = *message; });
     executor_.add_node(controller_->get_node()->get_node_base_interface());
     executor_.add_node(client_);
   }
@@ -43,15 +39,12 @@ protected:
     command.generation = generation;
     command.latched = latched;
     commander_->publish(command);
-    const auto expected = latched ? generation : 0U;
-    return until([&]() { return Peer::softStopGeneration(*controller_) == expected; });
+    return until([&]() { return Peer::softStopLatched(*controller_) == latched; });
   }
 
   std::shared_ptr<rclcpp::Node> client_;
   rclcpp::Publisher<Command>::SharedPtr commander_;
-  rclcpp::Subscription<Report>::SharedPtr reports_;
   rclcpp::executors::SingleThreadedExecutor executor_;
-  Report report_;
 };
 
 TEST_F(RollingSoftStopTest, BrakesHoldsAndIgnoresTheSenderUntilItUsesTheNewEpoch)
@@ -66,8 +59,6 @@ TEST_F(RollingSoftStopTest, BrakesHoldsAndIgnoresTheSenderUntilItUsesTheNewEpoch
   const auto at_latch = command_positions_;
   time = run(time, 1U);
   EXPECT_EQ(Peer::state(*controller_).state, State::STOPPING);
-  ASSERT_TRUE(until([&]() { return report_.generation == 2U; }));
-  EXPECT_FALSE(report_.held);
 
   // Braking within the limits: it keeps moving forward and never speeds up beyond one cycle.
   double previous_step = 1.0;
@@ -84,8 +75,6 @@ TEST_F(RollingSoftStopTest, BrakesHoldsAndIgnoresTheSenderUntilItUsesTheNewEpoch
   EXPECT_GT(cycles, 1U);
   ASSERT_EQ(Peer::state(*controller_).state, State::HOLDING);
   EXPECT_GT(command_positions_[0], at_latch[0]);
-  time = run(time, 1U);
-  ASSERT_TRUE(until([&]() { return report_.held; }));
 
   // HOLDING normally starts a new trajectory; not while latched.
   actual_positions_ = command_positions_;
@@ -123,7 +112,6 @@ TEST_F(RollingSoftStopTest, ABatchWaitingForItsStartNeverMoves)
   run(start, 50U);
   EXPECT_EQ(Peer::state(*controller_).state, State::HOLDING);
   EXPECT_EQ(command_positions_, hold);
-  ASSERT_TRUE(until([&]() { return report_.generation == 2U && report_.held; }));
   ASSERT_TRUE(latch(3U, false));
   run(start, 50U);
   EXPECT_EQ(command_positions_, hold);

@@ -197,7 +197,6 @@ controller_interface::return_type RollingTrajectoryController::update(
     state_interfaces_[kAxisCount].get_value(), std::memory_order_release);
 
   const std::int64_t period_ns = period.nanoseconds();
-  const std::uint64_t soft_stop = soft_stop_->latchedGeneration();
   SessionState state = SessionState::kNone;
   bool coherent_session = false;
   constexpr std::size_t kMaximumEpochReadAttempts = 3U;
@@ -221,7 +220,8 @@ controller_interface::return_type RollingTrajectoryController::update(
   }
 
   bool update_succeeded = true;
-  if (soft_stop != 0U && (state == SessionState::kPriming || state == SessionState::kRunning)) {
+  if (
+    soft_stop_->latched() && (state == SessionState::kPriming || state == SessionState::kRunning)) {
     update_succeeded = beginRtStop(StopReason::kSoftStop);
   } else if (state == SessionState::kPriming) {
     if (stop_requested_.load(std::memory_order_acquire)) {
@@ -297,9 +297,6 @@ controller_interface::return_type RollingTrajectoryController::update(
   }
 
   const bool written = update_succeeded && writeRtDesired();
-  state = static_cast<SessionState>(rt_session_state_.load(std::memory_order_relaxed));
-  soft_stop_->confirm(
-    soft_stop, written && (state == SessionState::kNone || state == SessionState::kHolding));
   publishRtStateView();
   return written ? controller_interface::return_type::OK : controller_interface::return_type::ERROR;
 }

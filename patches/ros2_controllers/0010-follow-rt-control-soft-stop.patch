@@ -11,7 +11,7 @@ index dbe4852..ee7f0b1 100644
      trajectory_msgs
  )
 diff --git a/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp b/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
-index 40d0bc7..866fc27 100644
+index 40d0bc7..20e522a 100644
 --- a/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
 +++ b/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
 @@ -28,6 +28,7 @@
@@ -22,15 +22,13 @@ index 40d0bc7..866fc27 100644
  #include "hardware_interface/types/hardware_interface_type_values.hpp"
  #include "joint_trajectory_controller/cancel_brake.hpp"
  #include "joint_trajectory_controller/interpolation_methods.hpp"
-@@ -184,6 +185,14 @@ protected:
+@@ -184,6 +185,12 @@ protected:
    };
    realtime_tools::RealtimeBuffer<IncomingTrajectory> traj_msg_external_point_ptr_;
    std::shared_ptr<TrajMsg> cancel_marker_;
 +  // RT-Control soft stop (parameter soft_stop); null when not followed.
 +  std::unique_ptr<ctrl_soft_stop::SoftStopFollower> soft_stop_;
-+  std::atomic<uint64_t> soft_stop_applied_{0};
-+  uint64_t soft_stop_seen_{0};
-+  bool soft_stop_latched() const { return soft_stop_ && soft_stop_->latchedGeneration() != 0; }
++  bool soft_stop_latched() const { return soft_stop_ && soft_stop_->latched(); }
 +  // Stops the active motion the way an action cancel does.
 +  void stop_motion();
 +  void soft_stop_changed(bool latched);
@@ -50,32 +48,13 @@ index 452c401..9094b63 100644
    <depend>trajectory_msgs</depend>
  
 diff --git a/joint_trajectory_controller/src/joint_trajectory_controller.cpp b/joint_trajectory_controller/src/joint_trajectory_controller.cpp
-index c614a07..3f9698a 100644
+index c614a07..ecfeb65 100644
 --- a/joint_trajectory_controller/src/joint_trajectory_controller.cpp
 +++ b/joint_trajectory_controller/src/joint_trajectory_controller.cpp
-@@ -171,6 +171,17 @@ controller_interface::return_type JointTrajectoryController::update(
-     }
-   };
- 
-+  if (soft_stop_)
-+  {
-+    // The previous cycle answers the latch it saw before reading the mailbox: at rest once its
-+    // command had zero velocity.
-+    const auto & velocities = last_commanded_state_.velocities;
-+    soft_stop_->confirm(
-+      soft_stop_seen_, std::all_of(
-+                         velocities.begin(), velocities.end(), [](double v) { return v == 0.0; }));
-+    soft_stop_seen_ = soft_stop_applied_.load(std::memory_order_acquire);
-+  }
-+
-   // don't update goal after we sampled the trajectory to avoid any racecondition
-   const auto active_goal = *rt_active_goal_.readFromRT();
- 
-@@ -1077,6 +1088,15 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
+@@ -1077,6 +1077,14 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
        robot_interfaces_qos::control(),
        std::bind(&JointTrajectoryController::topic_callback, this, std::placeholders::_1));
  
-+  soft_stop_applied_.store(0, std::memory_order_release);
 +  soft_stop_.reset();
 +  if (params_.soft_stop)
 +  {
@@ -87,7 +66,7 @@ index c614a07..3f9698a 100644
    // State publisher
    RCLCPP_INFO(logger, "Controller state will be published at %.2f Hz.", params_.state_publish_rate);
    if (params_.state_publish_rate > 0.0)
-@@ -1496,6 +1516,13 @@ void JointTrajectoryController::publish_state(
+@@ -1496,6 +1504,13 @@ void JointTrajectoryController::publish_state(
  void JointTrajectoryController::topic_callback(
    const std::shared_ptr<trajectory_msgs::msg::JointTrajectory> msg)
  {
@@ -101,7 +80,7 @@ index c614a07..3f9698a 100644
    if (!validate_trajectory_msg(*msg) || !validate_trajectory_start(*msg))
    {
      return;
-@@ -1525,6 +1552,12 @@ rclcpp_action::GoalResponse JointTrajectoryController::goal_received_callback(
+@@ -1525,6 +1540,12 @@ rclcpp_action::GoalResponse JointTrajectoryController::goal_received_callback(
  {
    RCLCPP_INFO(get_node()->get_logger(), "Received new action goal");
  
@@ -114,7 +93,7 @@ index c614a07..3f9698a 100644
    // Precondition: Running controller
    if (get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
    {
-@@ -1838,17 +1871,44 @@ rclcpp_action::CancelResponse JointTrajectoryController::goal_cancelled_callback
+@@ -1838,17 +1859,41 @@ rclcpp_action::CancelResponse JointTrajectoryController::goal_cancelled_callback
      active_goal->setCanceled(action_res);
      rt_active_goal_.writeFromNonRT(RealtimeGoalHandlePtr());
  
@@ -161,9 +140,6 @@ index c614a07..3f9698a 100644
 +    stop_motion();
    }
 -  return rclcpp_action::CancelResponse::ACCEPT;
-+  // Published after the stop is in the mailbox; the realtime loop confirms only this value.
-+  soft_stop_applied_.store(
-+    latched ? soft_stop_->latchedGeneration() : 0, std::memory_order_release);
  }
  
  void JointTrajectoryController::goal_accepted_callback(
@@ -183,10 +159,10 @@ index 89884c6..c60a482 100644
      type: double_array,
      default_value: [],
 diff --git a/joint_trajectory_controller/test/test_trajectory_actions.cpp b/joint_trajectory_controller/test/test_trajectory_actions.cpp
-index cd0a37b..824e04c 100644
+index cd0a37b..05e2810 100644
 --- a/joint_trajectory_controller/test/test_trajectory_actions.cpp
 +++ b/joint_trajectory_controller/test/test_trajectory_actions.cpp
-@@ -312,6 +312,111 @@ TEST_F(TestTrajectoryActions, bounded_cancel_15_position_axes_and_stream_takeove
+@@ -312,6 +312,101 @@ TEST_F(TestTrajectoryActions, bounded_cancel_15_position_axes_and_stream_takeove
    ASSERT_TRUE(tick()); EXPECT_EQ(joint_pos_,stopped);
  }
  
@@ -216,12 +192,6 @@ index cd0a37b..824e04c 100644
 +  using Follower = ctrl_soft_stop::SoftStopFollower;
 +  auto commander = node_->create_publisher<Follower::Command>(
 +    ctrl_soft_stop::kCommandTopic, rclcpp::QoS(1).reliable().transient_local());
-+  std::atomic<uint64_t> held{0}, braking{0};
-+  auto reports = node_->create_subscription<Follower::Report>(
-+    ctrl_soft_stop::kReportTopic, rclcpp::QoS(10).reliable(),
-+    [&](Follower::Report::ConstSharedPtr report) {
-+      (report->held ? held : braking).store(report->generation);
-+    });
 +  executor_.add_node(node_->get_node_base_interface());
 +  executor_future_handle_ = std::async(std::launch::async, [&]() {executor_.spin();});
 +  auto time = traj_controller_->get_node()->now();
@@ -254,18 +224,14 @@ index cd0a37b..824e04c 100644
 +  int cycles = 0;
 +  while (prev.velocities[0] > 0. && cycles < 1000) {
 +    ASSERT_TRUE(tick());
-+    if (++cycles == 5) std::this_thread::sleep_for(60ms);
++    ++cycles;
 +    const auto cur = traj_controller_->get_state_reference();
 +    EXPECT_LE(std::abs(cur.velocities[0]-prev.velocities[0]), accel[0]*0.001+1e-7);
 +    prev = cur;
 +  }
 +  EXPECT_GT(cycles, 10);
 +  EXPECT_LT(cycles, 1000);
-+  EXPECT_EQ(braking.load(), 2U);
-+  EXPECT_EQ(held.load(), 0U);
 +  ASSERT_TRUE(tick());
-+  std::this_thread::sleep_for(60ms);
-+  EXPECT_EQ(held.load(), 2U);
 +  EXPECT_EQ(common_resultcode_, rclcpp_action::ResultCode::ABORTED);
 +
 +  const auto stopped = joint_pos_;

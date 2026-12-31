@@ -29,7 +29,6 @@ add_library(enable_manager_controller SHARED
   src/enable_manager_drive_modes.cpp
   src/enable_manager_emergency_stop.cpp
   src/enable_manager_soft_stop.cpp
-  src/soft_stop_core.cpp
   src/enable_manager_services.cpp
   src/enable_manager_motion_groups.cpp
   src/handshake_device.cpp
@@ -110,14 +109,6 @@ if(BUILD_TESTING)
     robot_rt_control_interfaces
     robot_system_interfaces
     hw_semantic_components
-  )
-
-  ament_add_gmock(test_soft_stop_core
-    test/test_soft_stop_core.cpp
-  )
-  target_compile_features(test_soft_stop_core PUBLIC cxx_std_17)
-  target_link_libraries(test_soft_stop_core
-    enable_manager_controller
   )
 
   ament_add_gmock(test_handshake_devices test/test_handshake_devices.cpp)

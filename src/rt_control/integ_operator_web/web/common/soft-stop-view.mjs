@@ -11,8 +11,6 @@ export function softStopView(reply) {
       return {latched: true, canStop: true, canRelease: false, tone: 'warn', text: '软急停：停车中' + waiting};
     case 'held':
       return {latched: true, canStop: true, canRelease: true, tone: 'warn', text: '软急停：已停稳，保持使能'};
-    case 'unconfirmed':
-      return {latched: true, canStop: true, canRelease: false, tone: 'bad', text: '软急停：未能确认停稳' + waiting};
     default:
       return {latched: true, canStop: true, canRelease: false, tone: 'warn', text: '软急停状态未知'};
   }

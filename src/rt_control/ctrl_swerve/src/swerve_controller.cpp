@@ -723,9 +723,8 @@ controller_interface::return_type SwerveController::update(
   const bool request_received = request.requested && request.generation == generation_ &&
                                 request.received_ns > block_before_ns_ &&
                                 fresh(request.received_ns, now, 0.3) && !fault_latched_.load();
-  const auto soft_stop = soft_stop_->latchedGeneration();
   velocity_blocked_ =
-    soft_stop != 0U ||
+    soft_stop_->latched() ||
     (velocity_blocked_ &&
      (request_received ||
       (command_received && (command.speeds.vx_mps != 0.0 || command.speeds.vy_mps != 0.0 ||
@@ -775,10 +774,6 @@ controller_interface::return_type SwerveController::update(
     ready_.store(false);
     block_before_ns_ = now;
   }
-  soft_stop_->confirm(
-    soft_stop, std::all_of(
-                 last_output_.drive_velocity.begin(), last_output_.drive_velocity.end(),
-                 [](double velocity) { return velocity == 0.0; }));
   observe_steering(feedback, time, now, ready_.load() && !fault_latched_.load());
   navigation_feedback_->publish(
     core_->execution_snapshot(), time, dt, true,

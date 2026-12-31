@@ -77,12 +77,12 @@ def test_requests_are_forwarded_once_and_audited_with_the_refusal():
         assert (await (await client.get("/api/soft_stop")).json())["state"] == "held"
         reply = await (await client.post("/api/soft_stop", json={"action": "stop"})).json()
         assert reply["ok"] is True
-        backend.answer = (False, "base: braking")
+        backend.answer = (False, "base: joints moving")
         reply = await (await client.post("/api/soft_stop", json={"action": "release"})).json()
-        assert (reply["ok"], reply["message"]) == (False, "base: braking")
+        assert (reply["ok"], reply["message"]) == (False, "base: joints moving")
         assert backend.requests == ["stop", "release"]
         log = json.dumps(audit.recent(), ensure_ascii=False)
-        assert "soft_stop_stop" in log and "soft_stop_release" in log and "base: braking" in log
+        assert "soft_stop_stop" in log and "soft_stop_release" in log and "base: joints moving" in log
 
     serve(scenario)
 
@@ -126,7 +126,7 @@ def test_ros_side_follows_the_state_and_ends_the_web_lease_once_per_latch():
     try:
         manager.create_service(Trigger, "/rt/soft_stop", answer("stop", True, ""))
         manager.create_service(
-            Trigger, "/rt/soft_stop/release", answer("release", False, "arms: braking")
+            Trigger, "/rt/soft_stop/release", answer("release", False, "arms: joints moving")
         )
         publisher = manager.create_publisher(
             SoftStopState,
@@ -141,10 +141,10 @@ def test_ros_side_follows_the_state_and_ends_the_web_lease_once_per_latch():
         assert until(lambda: soft_stop.status()["state"] == "normal")
         assert latches == []
         assert soft_stop.request("stop") == (True, "")
-        publish(SoftStopState.STOPPING, ["arms: braking"])
+        publish(SoftStopState.STOPPING, ["arms: joints moving"])
         assert until(lambda: soft_stop.status()["state"] == "stopping")
-        assert soft_stop.status()["waiting"] == ["arms: braking"]
-        assert soft_stop.request("release") == (False, "arms: braking")
+        assert soft_stop.status()["waiting"] == ["arms: joints moving"]
+        assert soft_stop.request("release") == (False, "arms: joints moving")
         publish(SoftStopState.HELD)
         assert until(lambda: soft_stop.status()["state"] == "held")
         assert (latches, calls) == ([True], ["stop", "release"])
