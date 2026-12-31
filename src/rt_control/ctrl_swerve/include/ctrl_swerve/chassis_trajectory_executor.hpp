@@ -83,7 +83,9 @@ public:
   // RT owner only. The fixed ROS-to-steady anchor is carried by the installed image.
   coordinated::Phase phase() const noexcept;
   double track_remaining_s() const noexcept;
-  const ChassisTrajectoryStateView & step(std::int64_t steady_now_ns, bool healthy) noexcept;
+  // soft_stop: brake along the path and install nothing while true; its end starts a new epoch.
+  const ChassisTrajectoryStateView & step(
+    std::int64_t steady_now_ns, bool healthy, bool soft_stop = false) noexcept;
 
 private:
   void fault(ChassisTrajectoryReason reason) noexcept;
@@ -99,7 +101,7 @@ private:
   infra_triple_buffer::TripleBuffer<ChassisTrajectoryStateView> states_{};
   coordinated::Timeline installed_{};
   bool has_active_{false};
-  bool have_time_{false}, has_clock_anchor_{false};
+  bool have_time_{false}, has_clock_anchor_{false}, soft_stop_{false};
   std::int64_t previous_steady_ns_{0};
   std::int64_t clock_anchor_ros_ns_{0}, clock_anchor_steady_ns_{0};
   std::int64_t stop_start_steady_ns_{0};

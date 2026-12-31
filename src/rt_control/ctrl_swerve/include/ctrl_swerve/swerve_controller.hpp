@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "controller_interface/controller_interface.hpp"
+#include "ctrl_soft_stop/soft_stop_follower.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "std_msgs/msg/bool.hpp"
@@ -96,6 +97,10 @@ private:
   controller_interface::return_type update_trajectory(
     const rclcpp::Time & time, const rclcpp::Duration & period);
   std::unique_ptr<ChassisTrajectoryTransport> trajectory_transport_;
+  std::unique_ptr<ctrl_soft_stop::SoftStopFollower> soft_stop_;
+  // Velocity mode: cmd_vel carries no epoch, so after a soft stop its stream must first pause or
+  // send zero before it can move the chassis again.
+  bool velocity_blocked_{false};
   ChassisFeedbackCadence feedback_cadence_{};
   void publish_odometry(const rclcpp::Time & time);
   void publish_diagnostics();

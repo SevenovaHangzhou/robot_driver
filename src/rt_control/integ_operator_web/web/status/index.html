@@ -17,6 +17,7 @@
   </div>
   <div class="spacer"></div>
   <div class="facts"><span id="scope"></span><span>数据 <span class="t1" id="freshness"></span></span><span class="t1" id="clock"></span></div>
+  <div class="robot-stop" id="robot-soft-stop" hidden><span data-part="note" role="status"></span><button class="btn sm" data-part="release" type="button" hidden disabled>解除软急停</button><button class="btn sm" data-part="stop" type="button" title="双臂和底盘受控停车，保持使能">软急停</button></div>
   <nav class="nav" aria-label="页面">
     <a class="on" href="/" aria-current="page">状态</a><a href="/chassis">底盘操作</a><a href="/arm">机械臂与头部</a><a href="#" id="raw-open">原始数据</a>
   </nav>
@@ -116,5 +117,6 @@
 </aside>
 
 <script type="module" src="/static/status/app.js"></script>
+<script type="module" src="/static/common/soft-stop.mjs"></script>
 </body>
 </html>

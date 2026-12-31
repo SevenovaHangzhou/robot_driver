@@ -6,6 +6,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 
 find_package(ament_cmake REQUIRED)
 find_package(controller_interface REQUIRED)
+find_package(ctrl_soft_stop REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 find_package(hardware_interface REQUIRED)
@@ -58,6 +59,7 @@ target_link_libraries(rolling_trajectory_controller_plugin rolling_trajectory_co
 ament_target_dependencies(
   rolling_trajectory_controller_plugin
   controller_interface
+  ctrl_soft_stop
   control_msgs
   diagnostic_msgs
   hardware_interface
@@ -190,6 +192,29 @@ if(BUILD_TESTING)
   )
   target_link_libraries(
     test_controller_batches
+    rolling_trajectory_controller_plugin
+    rolling_trajectory_core
+  )
+
+  ament_add_gtest(test_soft_stop
+    test/test_soft_stop.cpp
+  )
+  target_compile_features(test_soft_stop PUBLIC cxx_std_17)
+  target_compile_options(
+    test_soft_stop PRIVATE -Wall -Wextra -Wpedantic -Wconversion
+  )
+  target_include_directories(test_soft_stop PRIVATE include)
+  ament_target_dependencies(
+    test_soft_stop
+    controller_interface
+    hardware_interface
+    rclcpp
+    robot_motion_interfaces
+    robot_rt_control_interfaces
+    robot_system_interfaces
+  )
+  target_link_libraries(
+    test_soft_stop
     rolling_trajectory_controller_plugin
     rolling_trajectory_core
   )

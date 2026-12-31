@@ -31,6 +31,7 @@
           "const": false
         },
         "bounded_path_cancel": {"type": "boolean"},
+        "soft_stop": {"type": "boolean"},
         "open_loop_control": {
           "type": "boolean"
         },

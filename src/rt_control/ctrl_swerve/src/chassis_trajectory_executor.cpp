@@ -44,7 +44,7 @@ void ChassisTrajectoryExecutor::reset(
   view_ = {};
   view_.progress.epoch = epoch == 0U ? 1U : epoch;
   view_.reference.steering_angle = angles;
-  has_active_ = have_time_ = has_clock_anchor_ = false;
+  has_active_ = have_time_ = has_clock_anchor_ = soft_stop_ = false;
   previous_steady_ns_ = 0;
   clock_anchor_ros_ns_ = clock_anchor_steady_ns_ = 0;
   installed_.path.count = 0;
@@ -162,8 +162,8 @@ void ChassisTrajectoryExecutor::receive_image(std::int64_t steady_now_ns) noexce
     !has_clock_anchor_ || (image->clock_anchor_ros_ns == clock_anchor_ros_ns_ &&
                            image->clock_anchor_steady_ns == clock_anchor_steady_ns_);
   if (
-    view_.progress.state != ChassisTrajectoryState::track &&
-    view_.progress.state != ChassisTrajectoryState::holding) {
+    soft_stop_ || (view_.progress.state != ChassisTrajectoryState::track &&
+                   view_.progress.state != ChassisTrajectoryState::holding)) {
     view_.candidate_rejection = ChassisTrajectoryReason::not_ready;
   } else if (
     !anchor_matches ||
@@ -279,7 +279,7 @@ double ChassisTrajectoryExecutor::track_remaining_s() const noexcept
 }
 
 const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
-  std::int64_t steady_now_ns, bool healthy) noexcept
+  std::int64_t steady_now_ns, bool healthy, bool soft_stop) noexcept
 {
   if (!healthy) {
     fault(ChassisTrajectoryReason::unhealthy);
@@ -290,6 +290,12 @@ const ChassisTrajectoryStateView & ChassisTrajectoryExecutor::step(
   previous_steady_ns_ = steady_now_ns;
   const auto stop_epoch = stop_request_.exchange(0U, std::memory_order_acq_rel);
   if (stop_epoch != 0U && stop_epoch == view_.progress.epoch) {
+    begin_stop(ChassisTrajectoryReason::stop, steady_now_ns);
+  }
+  // Both edges: at rest this only advances the epoch, so nothing planned before the latch or
+  // during it can be installed afterwards.
+  if (soft_stop != soft_stop_) {
+    soft_stop_ = soft_stop;
     begin_stop(ChassisTrajectoryReason::stop, steady_now_ns);
   }
   receive_image(steady_now_ns);

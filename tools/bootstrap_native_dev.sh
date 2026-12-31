@@ -273,6 +273,9 @@ apply_frozen_patches()
   apply_patch_once \
     patches/ros2_controllers/0009-rt-path-brake-on-cancel.patch \
     src/vendor/ros2_controllers
+  apply_patch_once \
+    patches/ros2_controllers/0010-follow-rt-control-soft-stop.patch \
+    src/vendor/ros2_controllers
 }
 
 verify_patched_vendor_tree()
@@ -356,7 +359,8 @@ verify_frozen_vendor_trees()
     patches/ros2_controllers/0006-stream-topic-velocity-admission.patch \
     patches/ros2_controllers/0007-position-limit-admission.patch \
     patches/ros2_controllers/0008-cached-lifecycle-id.patch \
-    patches/ros2_controllers/0009-rt-path-brake-on-cancel.patch
+    patches/ros2_controllers/0009-rt-path-brake-on-cancel.patch \
+    patches/ros2_controllers/0010-follow-rt-control-soft-stop.patch
 }
 
 prepare_sources()

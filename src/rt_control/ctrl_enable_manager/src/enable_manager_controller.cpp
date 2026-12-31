@@ -1369,6 +1369,8 @@ const char * EnableManagerController::stageName(Stage stage)
       return "restart_required";
     case Stage::kEmergencyStop:
       return "emergency_stop";
+    case Stage::kSoftStop:
+      return "soft_stop";
     case Stage::kDeviceOffline:
       return "device_offline";
   }

@@ -28,7 +28,8 @@ add_library(enable_manager_controller SHARED
   src/enable_manager_mode_switch.cpp
   src/enable_manager_drive_modes.cpp
   src/enable_manager_emergency_stop.cpp
-  src/protective_stop_core.cpp
+  src/enable_manager_soft_stop.cpp
+  src/soft_stop_core.cpp
   src/enable_manager_services.cpp
   src/enable_manager_motion_groups.cpp
   src/handshake_device.cpp
@@ -111,11 +112,11 @@ if(BUILD_TESTING)
     hw_semantic_components
   )
 
-  ament_add_gmock(test_protective_stop_core
-    test/test_protective_stop_core.cpp
+  ament_add_gmock(test_soft_stop_core
+    test/test_soft_stop_core.cpp
   )
-  target_compile_features(test_protective_stop_core PUBLIC cxx_std_17)
-  target_link_libraries(test_protective_stop_core
+  target_compile_features(test_soft_stop_core PUBLIC cxx_std_17)
+  target_link_libraries(test_soft_stop_core
     enable_manager_controller
   )
 
@@ -137,6 +138,13 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_motion_groups
     control_msgs controller_manager_msgs hardware_interface rclcpp robot_rt_control_interfaces
     robot_system_interfaces)
+
+  ament_add_gmock(test_soft_stop test/test_soft_stop.cpp)
+  target_compile_features(test_soft_stop PUBLIC cxx_std_17)
+  target_link_libraries(test_soft_stop enable_manager_controller)
+  ament_target_dependencies(test_soft_stop
+    control_msgs controller_manager_msgs hardware_interface rclcpp robot_rt_control_interfaces
+    robot_system_interfaces rt_control_interfaces std_srvs)
 endif()
 
 ament_package()

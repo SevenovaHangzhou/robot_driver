@@ -58,6 +58,11 @@ void EnableManagerController::handleEnable(
     release_callback();
     return;
   }
+  if (soft_stop_core_.latched()) {
+    fillImmediateResponse(*response, false, Stage::kSoftStop);
+    release_callback();
+    return;
+  }
 
   Owner expected_owner = Owner::kNone;
   if (

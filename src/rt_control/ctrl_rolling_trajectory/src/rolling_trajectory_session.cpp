@@ -92,6 +92,10 @@ std::uint8_t RollingTrajectoryController::admitBatch(
   if (message.epoch != activation_epoch_) {
     return State::WRONG_EPOCH;
   }
+  if (soft_stop_closed_) {
+    admission_failure_ = "soft_stop";
+    return State::NOT_ACCEPTING;
+  }
   if (message.sequence <= epoch_sequence_) {
     return State::STALE_SEQUENCE;
   }
@@ -168,6 +172,25 @@ std::uint8_t RollingTrajectoryController::admitBatch(
     return State::NOT_ACCEPTING;
   }
   return State::ACCEPTED;
+}
+
+void RollingTrajectoryController::startEpoch() noexcept
+{
+  ++activation_epoch_;
+  epoch_sequence_ = 0U;
+  last_sequence_ = 0U;
+  last_result_ = State::ACCEPTED;
+}
+
+void RollingTrajectoryController::softStopChanged(bool latched)
+{
+  std::lock_guard<std::mutex> lock(callback_mutex_);
+  soft_stop_closed_ = latched;
+  if (!latched) {
+    // The arms are held, but their sender may never have stopped: its batches carry the old
+    // epoch and stay rejected until it reads the new one and starts a new trajectory.
+    startEpoch();
+  }
 }
 
 std::uint8_t RollingTrajectoryController::startSession(std::int64_t start_ns)

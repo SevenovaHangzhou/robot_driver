@@ -490,6 +490,10 @@ void EnableManagerController::handleSetMode(
     finish(kModeNotReady, group.current_mode.load(std::memory_order_acquire));
     return;
   }
+  if (soft_stop_core_.latched()) {
+    finish(kModeSoftStop, group.current_mode.load(std::memory_order_acquire));
+    return;
+  }
   const ControlMode current_mode = group.current_mode.load(std::memory_order_acquire);
   const Phase phase = phase_.load(std::memory_order_acquire);
   if (phase != Phase::kEnabled) {
@@ -678,6 +682,10 @@ void EnableManagerController::populateModeError(
     case kModeNotReady:
       code = ErrorCode::NOT_READY;
       detail = "busy";
+      break;
+    case kModeSoftStop:
+      code = ErrorCode::NOT_READY;
+      detail = "soft_stop_latched";
       break;
     case kModeSourceStale:
       code = ErrorCode::NOT_READY;

@@ -55,6 +55,8 @@ controller_interface::CallbackReturn EnableManagerController::on_init()
   auto_declare<std::string>("emergency_stop_topic", "/plc/emergency_stop/state");
   auto_declare<bool>("emergency_stop_response", false);
   auto_declare<int>("emergency_stop_timeout_ms", 0);
+  // Reports a soft stop that is not confirmed in time; it triggers no other action.
+  auto_declare<int>("soft_stop_confirm_timeout_ms", 3000);
   auto_declare<std::vector<std::string>>("enable_batch_joint_names", {});
   auto_declare<std::vector<std::int64_t>>("enable_batch_sizes", {});
   auto_declare<std::vector<std::string>>("ready_to_switch_on_disable_terminal_joints", {});
@@ -300,7 +302,7 @@ controller_interface::CallbackReturn EnableManagerController::on_configure(
     group.jtc_snapshot = CommandSnapshot{};
     group.rolling_snapshot = CommandSnapshot{};
   }
-  if (!configureEmergencyStop()) {
+  if (!configureEmergencyStop() || !configureSoftStop()) {
     return controller_interface::CallbackReturn::ERROR;
   }
   topology_parameters_frozen_.store(true, std::memory_order_release);
@@ -347,6 +349,7 @@ rcl_interfaces::msg::SetParametersResult EnableManagerController::validateTopolo
       parameter.get_name() == "emergency_stop_topic" ||
       parameter.get_name() == "emergency_stop_response" ||
       parameter.get_name() == "emergency_stop_timeout_ms" ||
+      parameter.get_name() == "soft_stop_confirm_timeout_ms" ||
       parameter.get_name() == "motion_fault_topic" || parameter.get_name() == "ready_hold_time" ||
       parameter.get_name() == "homing_budget_ms" || parameter.get_name() == "handshake_devices" ||
       parameter.get_name() == "diagnostic_joints" ||

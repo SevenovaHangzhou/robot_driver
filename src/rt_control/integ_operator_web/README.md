@@ -27,10 +27,12 @@ Web 服务边界和 `--view-mesh-cache` 显示缓存见[操作台说明](../inte
 - 使能、失能底盘；故障（FAILED）时复位。
 - 摇杆或 WASD/QE 键盘遥控，休闲档与运动档。运行栈声明 `chassis_velocity` 时发速度，声明 `chassis_trajectory_command`（底盘 Rolling）时发轨迹，网页自动选择。
 - “停止移动”：软件停止，不是硬件急停。
+- “软急停”（各页页头）：双臂和底盘一起受控停车并保持使能，登录即可触发，不需要控制权；触发后网页的底盘控制权被收回。
+  确认停稳后才能“解除软急停”。接口为 `GET/POST /api/soft_stop`，详见 [ctrl_soft_stop](../ctrl_soft_stop/README.md)。不是硬件急停。
 
 ## 边界
 
-- 只用公共接口：`/rt/capabilities`、`/rt/enable`、`/rt/disable`、`/rt/reset_fault`（类型为 `rt_control_interfaces/srv/RtEnable`，仅 FAILED）、
+- 只用公共接口：`/rt/capabilities`、`/rt/enable`、`/rt/disable`、`/rt/soft_stop`、`/rt/soft_stop/release`、`/rt/soft_stop/state`、`/rt/reset_fault`（类型为 `rt_control_interfaces/srv/RtEnable`，仅 FAILED）、
   `/controller_manager/list_hardware_components`、控制器参数读取（关节列表）、`/diagnostics`、能力声明中的速度话题。
 - 运行栈必须发布 `/rt/capabilities`，并声明 `enable`，以及 `chassis_velocity` 或 `chassis_trajectory_command` 加 `chassis_trajectory_state`；实际硬件组件必须与声明一致。
 - 不启动硬件，不写驱动控制字，不自动使能，不自动复位。

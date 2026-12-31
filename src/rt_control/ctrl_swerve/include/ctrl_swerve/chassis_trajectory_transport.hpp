@@ -33,7 +33,8 @@ public:
   void deactivate();
   const ChassisTrajectoryStateView & step(
     const rclcpp::Time & time, std::int64_t steady_now, bool healthy,
-    const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates);
+    const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates,
+    bool soft_stop = false);
   void publish(
     const rclcpp::Time & time, const ChassisTrajectoryStateView & view,
     const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates);
@@ -50,7 +51,8 @@ private:
   Configuration configuration_{};
   ChassisSession session_seed_{};
   std::uint64_t activation_{0U}, state_sequence_{0U};
-  std::atomic<bool> active_{false}, clock_valid_{false}, measured_stopped_{false};
+  std::atomic<bool> active_{false}, clock_valid_{false}, measured_stopped_{false},
+    soft_stop_{false};
 
 public:
   struct Decision

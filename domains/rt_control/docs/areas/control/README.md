@@ -73,7 +73,7 @@
 
 [chassis-control-20261125-01](records/2026-11-25-navigation-compatibility.md)#F1–F3：取代前条错误反馈布局，恢复FollowMPPI的27+4×16协议，补真实舵速观测与预测恢复状态；用户批准参考撤权整形。实际消费端4用例和逐步回放5用例通过，包级126独立用例最终通过；接口发布、映射联调及仿真/实车待验（UNVERIFIED，T0）。
 
-[control-20261226-01](records/2026-12-26-software-protective-stop-t0.md)#F1–F4：B 方案软件保护停 T0 运动许可核心锁存、group Held/Unconfirmed 和 generation 失效；核心测试通过，ROS/控制器/实机尚未接入（PARTIAL）。
+[control-20261230-01](records/2026-12-30-soft-stop.md)#F1–F4：软急停同时停住双臂和底盘并保持使能，锁存期间拒绝新轨迹，停稳确认后才能解除，旧轨迹不恢复。单元测试通过，实机待验（PARTIAL，T0）。
 
 [chassis-control-20261229-01](records/2026-12-29-operator-web-rolling-teleop.md)#F1–F3：操作台根据 `/rt/capabilities` 在 `chassis_velocity` 与 Rolling `chassis_trajectory_command`/`chassis_trajectory_state` 间选择；Rolling 网页用 0.6 s 窗口、0.2 s 续期并在松杆/断线时发送 STOP，复用 ctrl_swerve 限值与停车规划。本机受影响 4 项通过，实机未验（PARTIAL，T0）。
 

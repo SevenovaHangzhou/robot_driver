@@ -13,6 +13,9 @@ find_package(unique_identifier_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ControlInventory.msg"
   "msg/PlcIoState.msg"
+  "msg/SoftStopCommand.msg"
+  "msg/SoftStopReport.msg"
+  "msg/SoftStopState.msg"
   "srv/RtEnable.srv"
   "msg/EmergencyStopState.msg"
   "srv/SetVacuumSpeed.srv"

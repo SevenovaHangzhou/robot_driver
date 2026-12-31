@@ -146,3 +146,13 @@ input[type="range"] { accent-color: var(--lav); }
 .operation-history summary { cursor: pointer; padding: 10px 0; }
 .operation-history pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
 .operation-history li { padding: 10px 0; border-bottom: 1px solid var(--line, #334155); }
+
+/* soft stop of arms and chassis, on every page */
+.robot-stop { display: flex; align-items: center; gap: 8px; }
+.robot-stop[hidden], .robot-stop [hidden] { display: none; }
+.robot-stop [data-part="note"] { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--t2); }
+.robot-stop [data-tone="warn"] { color: var(--orange); }
+.robot-stop [data-tone="bad"] { color: var(--coral); }
+.robot-stop [data-part="stop"] { background: var(--coral); color: var(--ink); border-color: transparent; font-weight: 600; }
+.robot-stop [data-part="stop"]:hover { background: var(--coral); filter: brightness(1.1); }
+.robot-stop [data-part="stop"].latched { background: transparent; color: var(--coral); border-color: var(--coral); }

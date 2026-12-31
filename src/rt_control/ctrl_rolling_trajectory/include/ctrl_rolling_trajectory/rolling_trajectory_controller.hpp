@@ -10,6 +10,7 @@
 #include <string>
 
 #include "controller_interface/controller_interface.hpp"
+#include "ctrl_soft_stop/soft_stop_follower.hpp"
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "control_msgs/srv/query_trajectory_state.hpp"
 #include "rclcpp/callback_group.hpp"
@@ -103,6 +104,9 @@ private:
   std::uint8_t admitBatch(
     const BatchMessage & message, std::array<PointView, kTransportMaxPoints> & point_views);
   std::uint8_t startSession(std::int64_t start_ns);
+  // Caller holds callback_mutex_. Batches of earlier epochs are rejected from here on.
+  void startEpoch() noexcept;
+  void softStopChanged(bool latched);
   static std::uint8_t publicStopReason(StopReason reason) noexcept;
   // Consumer calls are serialized by callback_mutex_; lifecycle publication excludes update().
   const RtStateView & readRtStateView() noexcept;
@@ -147,9 +151,12 @@ private:
   std::uint8_t previous_stop_reason_{StateMessage::STOP_NONE};
   // ROS time of session time 0, guarded by callback_mutex_.
   std::int64_t session_origin_ns_{0};
+  // Admission side of the soft stop, guarded by callback_mutex_.
+  bool soft_stop_closed_{false};
   std::mutex callback_mutex_{};
   std::mutex state_publish_mutex_{};
   rclcpp::CallbackGroup::SharedPtr callback_group_{};
+  std::unique_ptr<ctrl_soft_stop::SoftStopFollower> soft_stop_{};
   rclcpp::Subscription<BatchMessage>::SharedPtr batch_subscription_{};
   rclcpp::Service<QueryState>::SharedPtr query_state_service_{};
   rclcpp_lifecycle::LifecyclePublisher<StateMessage>::SharedPtr state_publisher_{};
