@@ -1,17 +1,17 @@
-#ifndef CTRL_ROLLING_TRAJECTORY__LATEST_SNAPSHOT_EXCHANGE_HPP_
-#define CTRL_ROLLING_TRAJECTORY__LATEST_SNAPSHOT_EXCHANGE_HPP_
+#ifndef INFRA_TRIPLE_BUFFER__TRIPLE_BUFFER_HPP_
+#define INFRA_TRIPLE_BUFFER__TRIPLE_BUFFER_HPP_
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 
-namespace ctrl_rolling_trajectory
+namespace infra_triple_buffer
 {
 
 // One serialized producer and one serialized consumer. The unpublished writing slot and
 // retained reading slot stay private until an exchange transfers their ownership.
 template <typename Snapshot>
-class LatestSnapshotExchange
+class TripleBuffer
 {
 public:
   Snapshot & writingSlot() noexcept { return slots_[writing_]; }
@@ -43,6 +43,6 @@ private:
 
 static_assert(std::atomic<std::size_t>::is_always_lock_free);
 
-}  // namespace ctrl_rolling_trajectory
+}  // namespace infra_triple_buffer
 
-#endif  // CTRL_ROLLING_TRAJECTORY__LATEST_SNAPSHOT_EXCHANGE_HPP_
+#endif  // INFRA_TRIPLE_BUFFER__TRIPLE_BUFFER_HPP_

@@ -75,4 +75,8 @@
 
 [control-20261226-01](records/2026-12-26-software-protective-stop-t0.md)#F1–F4：B 方案软件保护停 T0 运动许可核心锁存、group Held/Unconfirmed 和 generation 失效；核心测试通过，ROS/控制器/实机尚未接入（PARTIAL）。
 
+[chassis-control-20261229-01](records/2026-12-29-operator-web-rolling-teleop.md)#F1–F3：操作台根据 `/rt/capabilities` 在 `chassis_velocity` 与 Rolling `chassis_trajectory_command`/`chassis_trajectory_state` 间选择；Rolling 网页用 0.6 s 窗口、0.2 s 续期并在松杆/断线时发送 STOP，复用 ctrl_swerve 限值与停车规划。本机受影响 4 项通过，实机未验（PARTIAL，T0）。
+
 研华 H2 使能回零的接管范围、停稳条件和验证见[行为记录](records/2026-12-12-head-enable-homing.md)。
+
+[chassis-control-20261229-02](records/2026-12-29-rolling-stop-near-rest.md)#F1：底盘 Rolling 即将停稳时，相位反求的收敛判据计入浮点舍入误差，不再误报故障并断使能；停车限值不变。离线回归通过，实机待验（PARTIAL，T0）。

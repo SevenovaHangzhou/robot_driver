@@ -24,10 +24,17 @@ from .console_types import (
     Robot,
 )
 from .lease import ArmLease
-from .target_collision import TargetCollision
 from .model import ArmModel
 from ..audit import CURRENT_OPERATION
 from .trajectory import Limits, plan_move, stopping_points
+
+# ELECTRI-315: operator target tolerance, not a controller or standstill tolerance.
+PRISMATIC_HOLD_M = 0.1 / 1000.0
+
+
+def _within_hold(origin: float, goal: float) -> bool:
+    # Decimal millimetres at nonzero heights can round to either side of the boundary.
+    return abs(goal - origin) <= PRISMATIC_HOLD_M + max(math.ulp(origin), math.ulp(goal))
 
 
 class ArmConsole(ArmLease):
@@ -48,7 +55,6 @@ class ArmConsole(ArmLease):
         self._clock = clock
         self._lock = threading.RLock()
         self.robot = Robot()
-        self.target_collision = TargetCollision()
         self._vacuum_pressure: dict[str, dict] = {}
         self.model: Optional[ArmModel] = None
         self.model_error = "等待机器人模型"
@@ -119,9 +125,12 @@ class ArmConsole(ArmLease):
         if not self._fresh(self.robot.feedback_at, self.config.max_feedback_age):
             raise ConsoleError("feedback_stale", "关节反馈超时")
         try:
-            return tuple(self.robot.positions[name] for name in self.joint_names)
+            positions = tuple(self.robot.positions[name] for name in self.joint_names)
         except KeyError as exc:
             raise ConsoleError("feedback_incomplete", f"缺少关节反馈：{exc.args[0]}") from exc
+        if not all(math.isfinite(position) for position in positions):
+            raise ConsoleError("feedback_invalid", "关节位置反馈无效，无法规划轨迹")
+        return positions
 
     def _motion_ready(self, *, allow_mode_switch=False) -> Optional[str]:
         robot = self.robot
@@ -136,14 +145,12 @@ class ArmConsole(ArmLease):
             return "正在切换使能"
         return None
 
+    def _bounds(self, joint) -> tuple[float, float]:
+        margin = self.config.prismatic_limit_margin if joint.prismatic else self.config.limit_margin
+        return joint.lower + margin, joint.upper - margin
+
     def bounds(self) -> list[tuple[float, float]]:
-        bounds = []
-        for joint in self.model.joints:
-            margin = (
-                self.config.prismatic_limit_margin if joint.prismatic else self.config.limit_margin
-            )
-            bounds.append((joint.lower + margin, joint.upper - margin))
-        return bounds
+        return [self._bounds(joint) for joint in self.model.joints]
 
     def _check_target(self, target: Mapping[str, float]) -> tuple[float, ...]:
         if self.model is None:
@@ -166,41 +173,80 @@ class ArmConsole(ArmLease):
             values.append(value)
         return tuple(values)
 
-    def _limits(self, gear: Gear, start, target) -> Limits:
-        """Gear limits, capped by the Robot Model velocity of every moving joint."""
-        velocity = gear.limits.velocity
-        acceleration, jerk = gear.limits.acceleration, gear.limits.jerk
-        distance = max(abs(goal - origin) for origin, goal in zip(start, target))
-        for joint, origin, goal in zip(self.model.joints, start, target):
-            delta = abs(goal - origin)
-            if delta <= 1e-9:
+    def _plan_target(self, target: Mapping[str, float], gear_name: str, target_review_id=None):
+        gear = self.config.gear(gear_name)
+        requested = self._check_target(target)
+        goal = list(requested)
+        start = self._measured()
+        held = {}
+        for i, joint in enumerate(self.model.joints):
+            if not joint.prismatic:
                 continue
-            if joint.prismatic:
-                if gear.prismatic_limits is None:
-                    raise ConsoleError(
-                        "missing_prismatic_limits", "移动关节需要明确配置米制速度、加速度和 jerk"
-                    )
-                # The path uses the largest numerical displacement. Divide by
-                # this axis's direction to obtain consistent path-unit bounds.
-                ratio = distance / delta
-                velocity = min(
-                    velocity, min(joint.velocity, gear.prismatic_limits.velocity) * ratio
+            # The first trajectory point must also be within the model's hard limits.
+            if not joint.lower <= start[i] <= joint.upper:
+                raise ConsoleError("target_out_of_range", f"{joint.name} 实测位置超出模型范围")
+            if not _within_hold(start[i], goal[i]):
+                continue
+            # Suppressing only the limit check would still command the old target.
+            lower, upper = self._bounds(joint)
+            if not lower <= start[i] <= upper:
+                raise ConsoleError("target_out_of_range", f"{joint.name} 实测位置超出保持范围")
+            goal[i] = start[i]
+            held[joint.name] = start[i]
+        plan = plan_move(start, goal, self._limits(gear, start, goal))
+        # Bind the dialog to operator intent and to which axes hold, not to the live position
+        # used to replan at send.
+        review = [self.model.source_sha256, self.joint_names, requested, sorted(held), gear.name]
+        review_id = hashlib.sha256(json.dumps(review).encode()).hexdigest()
+        if target_review_id is not None and target_review_id != review_id:
+            raise ConsoleError(
+                "target_changed", "目标、档位、模型或升降保持状态已变化，请重新预览"
+            )
+        return gear, plan, held, review_id
+
+    def _limits(self, gear: Gear, start, target) -> Limits:
+        """Convert per-axis limits to the common path coordinate used by plan_move."""
+        deltas = [abs(goal - origin) for origin, goal in zip(start, target)]
+        distance = max(deltas)
+        if not distance:
+            return gear.limits  # Empty profile, no axis moves.
+        # Keep the existing angular group envelope. If a linear axis leads, convert
+        # the angular group ceiling into path units just like the linear ceiling.
+        angular_distance = max(
+            (d for j, d in zip(self.model.joints, deltas) if not j.prismatic), default=0.0
+        )
+        velocity = acceleration = jerk = math.inf
+        for joint, delta in zip(self.model.joints, deltas):
+            if not delta:
+                continue
+            limits = gear.prismatic_limits if joint.prismatic else gear.limits
+            if limits is None:
+                raise ConsoleError(
+                    "missing_prismatic_limits",
+                    f"{joint.name} 偏差超过 {PRISMATIC_HOLD_M * 1000:g} mm，当前档未配置米制限速，"
+                    "仅支持保持。请点「目标 = 当前位置」后重新设置机械臂目标。",
                 )
-                acceleration = min(acceleration, gear.prismatic_limits.acceleration * ratio)
-                jerk = min(jerk, gear.prismatic_limits.jerk * ratio)
-            else:
-                velocity = min(velocity, joint.velocity)
+            # q_i = start_i + direction_i * u. Never cap a lift-only move with rad/s².
+            ratio = distance / (delta if joint.prismatic else angular_distance)
+            speed = min(joint.velocity, limits.velocity)
+            if joint.prismatic:
+                # JTC also checks |Δq|/Δt with rounded positions and integer-ns timestamps.
+                # Keep roundoff on the inside of the velocity bound during cruise.
+                speed *= 1.0 - math.sqrt(math.ulp(1.0))
+            velocity = min(velocity, speed * ratio)
+            acceleration = min(acceleration, limits.acceleration * ratio)
+            jerk = min(jerk, limits.jerk * ratio)
         return Limits(velocity, acceleration, jerk)
 
     # ------------------------------------------------------------------ commands
     def preview(self, target: Mapping[str, float], gear_name: str) -> dict:
         with self._lock:
-            gear = self.config.gear(gear_name)
-            goal = self._check_target(target)
-            start = self._measured()
-            plan = plan_move(start, goal, self._limits(gear, start, goal))
+            gear, plan, held, review_id = self._plan_target(target, gear_name)
+            start, goal = plan.origin, plan.target
             return {
+                "target_review_id": review_id,
                 "duration_s": plan.duration,
+                "held_joints": held,
                 "max_delta_deg": max(
                     [
                         math.degrees(abs(g - s))
@@ -220,27 +266,6 @@ class ArmConsole(ArmLease):
                 "gear": gear.name,
             }
 
-    def preview_target(self, target, gear_name):
-        with self._lock:
-            preview = self.preview(target, gear_name)
-            model = self.model
-            goal = {name: float(target[name]) for name in self.joint_names}
-            positions = dict(self.robot.positions)
-        # Mesh loading and distance queries must not hold the feedback/lease lock.
-        collision = self.target_collision.inspect(model, goal, positions)
-        with self._lock:
-            if self.model.source_sha256 != model.source_sha256:
-                raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
-        # Small feedback jitter on a held arm must not invalidate an unchanged warning.
-        review = [model.source_sha256, goal, gear_name, collision["status"], collision.get("links")]
-        review_id = hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
-        return dict(
-            preview,
-            collision=collision,
-            target_review_id=review_id,
-            model_sha256=model.source_sha256,
-        )
-
     def execute(
         self,
         session: str,
@@ -249,10 +274,6 @@ class ArmConsole(ArmLease):
         *,
         target_review_id=None,
     ) -> dict:
-        if target_review_id is not None:
-            checked = self.preview_target(target, gear_name)
-            if target_review_id != checked["target_review_id"]:
-                raise ConsoleError("target_changed", "目标、模型或碰撞结果已变化，请重新预览")
         if self.modes is not None:
             with self._lock:
                 self._require_lease(session)
@@ -261,27 +282,21 @@ class ArmConsole(ArmLease):
                 reason = self._motion_ready(allow_mode_switch=True)
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                if self.preview(target, gear_name)["duration_s"] <= 0:
+                _, plan, _, _ = self._plan_target(target, gear_name, target_review_id)
+                if plan.duration <= 0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
         with self._select_mode(session, "jtc"):
             with self._lock:
                 self._require_lease(session)
-                if (
-                    target_review_id is not None
-                    and checked["model_sha256"] != self.model.source_sha256
-                ):
-                    raise ConsoleError("target_changed", "模型已变化，请重新预览目标")
                 if self._execution is not None:
                     raise ConsoleError("busy", "上一段运动尚未结束")
                 reason = self._motion_ready()
                 if reason:
                     raise ConsoleError("not_ready", reason)
-                gear = self.config.gear(gear_name)
-                goal = self._check_target(target)
-                start = self._measured()
-                plan = plan_move(start, goal, self._limits(gear, start, goal))
+                gear, plan, _, _ = self._plan_target(target, gear_name, target_review_id)
                 if plan.duration <= 0.0:
                     raise ConsoleError("no_motion", "目标与当前位置相同")
+                points = plan.bounded_points(self.config.sample_period, 32)
                 started = self._clock() + self.config.start_delay
                 execution = _Execution("move", plan, gear, started)
                 if CURRENT_OPERATION.get():
@@ -291,7 +306,7 @@ class ArmConsole(ArmLease):
                 self._last_result = ""
             # Preserve each cubic phase, without filling the startup lead with
             # thousands of redundant samples and ROS message conversions.
-            self._send(execution, plan.bounded_points(self.config.sample_period, 32))
+            self._send(execution, points)
             return {"duration_s": plan.duration}
 
     def stop(self) -> dict:
@@ -446,6 +461,7 @@ class ArmConsole(ArmLease):
         with self._lock:
             return {
                 "controller": self.controller,
+                "prismatic_hold_m": PRISMATIC_HOLD_M,
                 "joints": [
                     {
                         "name": j.name,
@@ -465,6 +481,12 @@ class ArmConsole(ArmLease):
                         "velocity_deg_s": math.degrees(g.limits.velocity),
                         "acceleration_deg_s2": math.degrees(g.limits.acceleration),
                         "jerk_deg_s3": math.degrees(g.limits.jerk),
+                        "prismatic_motion": g.prismatic_limits is not None,
+                        "velocity_m_s": g.prismatic_limits.velocity if g.prismatic_limits else None,
+                        "acceleration_m_s2": g.prismatic_limits.acceleration
+                        if g.prismatic_limits
+                        else None,
+                        "jerk_m_s3": g.prismatic_limits.jerk if g.prismatic_limits else None,
                     }
                     for g in self.config.gears
                 ],

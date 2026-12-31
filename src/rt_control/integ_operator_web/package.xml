@@ -7,6 +7,7 @@
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>ctrl_swerve</depend>
   <exec_depend>action_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>controller_manager_msgs</exec_depend>
@@ -19,6 +20,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>robot_interfaces_qos</exec_depend>
   <exec_depend>robot_rt_control_interfaces</exec_depend>
+  <exec_depend>robot_navigation_interfaces</exec_depend>
   <exec_depend>rt_control_interfaces</exec_depend>
   <exec_depend>robot_system_interfaces</exec_depend>
   <exec_depend>std_msgs</exec_depend>
@@ -27,6 +29,7 @@
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>python3-numpy</test_depend>
   <export>

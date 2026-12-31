@@ -89,6 +89,13 @@ async def command(ws, kind, **body):
             return message
 
 
+async def reviewed(ws, **request):
+    preview = await command(ws, "preview", **request)
+    assert preview["ok"] and preview["target_review_id"]
+    assert "collision" not in preview
+    return dict(request, target_review_id=preview["target_review_id"])
+
+
 def test_view_model_meshes_and_live_limits(setup, tmp_path):
     console, driver, _ = setup
     live_model = console.model
@@ -244,8 +251,8 @@ def test_removed_endpoints_and_commands_cannot_submit_motion(setup, tmp_path, mo
             reply = await command(ws, kind, name="old", **TARGET)
             assert not reply["ok"] and reply["error"] == "not_found", kind
         assert not driver.sent and not driver.cancelled
-        assert (await command(ws, "preview", **TARGET))["ok"]
-        assert (await command(ws, "execute", **TARGET))["ok"] and len(driver.sent) == 1
+        checked = await reviewed(ws, **TARGET)
+        assert (await command(ws, "execute", **checked))["ok"] and len(driver.sent) == 1
         assert (await command(ws, "stop"))["ok"]
 
     run(app, scenario)
@@ -263,13 +270,57 @@ def test_status_stream_lease_and_execute(setup):
         ws, status = await connect(client)
         assert status["positions"]["left_joint2"] == pytest.approx(0.2)
         # The fixture lease belongs to another holder: this connection must acquire first.
-        assert (await command(ws, "execute", **TARGET))["error"] == "lease_required"
+        checked = await reviewed(ws, **TARGET)
+        assert (await command(ws, "execute", **checked))["error"] == "lease_required"
         console.release("s1")
         assert (await command(ws, "acquire"))["ok"]
         assert (await next_of(ws, "status"))["lease"] == "you"
-        assert (await command(ws, "execute", **TARGET))["ok"]
+        assert (await command(ws, "execute", **checked))["ok"]
         assert len(driver.sent) == 1
         assert not (await command(ws, "enable", enabled=True))["ok"]  # moving
+
+    run(app, scenario)
+
+
+def test_only_confirmed_linear_target_can_move_lift_over_websocket(setup):
+    from dataclasses import replace
+
+    import yaml
+    from integ_operator_web.arm.console_types import config_from_mapping
+
+    console, driver, _ = setup
+    arm, lift = console.model.joints
+    console.model = replace(console.model, joints=(arm, replace(lift, kind="prismatic")))
+    policy = yaml.safe_load((WEB.parents[1] / "config/arm.yaml").read_text())
+    # This two-joint fixture has no head sensor shells to hide in the browser model.
+    console.config = replace(config_from_mapping(policy), hidden_view_links=())
+    console.release("s1")
+    app, _ = build(console)
+
+    async def scenario(client):
+        await login(client)
+        response = await client.get("/api/arm/info")
+        assert response.status == 200
+        info = await response.json()
+        assert all(gear["prismatic_motion"] for gear in info["gears"])
+        assert len(info["gears"]) == 2
+        for gear in info["gears"]:
+            assert gear["velocity_m_s"] == 0.1666
+            assert gear["acceleration_m_s2"] == 0.4
+            assert gear["jerk_m_s3"] == 0.8
+        ws, _ = await connect(client)
+        assert (await command(ws, "acquire"))["ok"]
+        request = {"target": {arm.name: 0.0, lift.name: 0.35}, "gear": "leisure"}
+        preview = await command(ws, "preview", **request)
+        assert preview["held_joints"] == {} and preview["max_delta_mm"] == pytest.approx(150)
+        request["target_review_id"] = preview["target_review_id"]
+        changed = dict(request, target={arm.name: 0.0, lift.name: 0.34})
+        assert (await command(ws, "execute", **changed))["error"] == "target_changed"
+        assert not driver.sent
+        result = await command(ws, "execute", **request)
+        assert result["ok"] and driver.sent[0][1][-1].positions == (0.0, 0.35)
+        driver.sent[0][2](True, "done")
+        await ws.close()
 
     run(app, scenario)
 
@@ -283,7 +334,8 @@ def test_closing_socket_retains_resource_until_stop_completion(setup):
         ws, _ = await connect(client)
         console.release("s1")
         await command(ws, "acquire")
-        await command(ws, "execute", **TARGET)
+        checked = await reviewed(ws, **TARGET)
+        assert (await command(ws, "execute", **checked))["ok"]
         await ws.close()
         for _ in range(100):
             if len(driver.sent) == 2:
@@ -442,7 +494,8 @@ def test_vacuum_reads_need_login_and_writes_need_the_lease(setup):
         await command(ws, "acquire")
         assert (await command(ws, "vacuum", **pump))["vacuum"]["outputs"]["pump"]
         assert vacuum.writes == [("pump", True, False)] and not driver.sent
-        await command(ws, "execute", **TARGET)
+        checked = await reviewed(ws, **TARGET)
+        assert (await command(ws, "execute", **checked))["ok"]
         reply = await command(ws, "vacuum", output="left", enabled=True, expected=False)
         assert reply["error"] == "busy" and len(vacuum.writes) == 1
 
@@ -518,15 +571,12 @@ def test_mode_wait_does_not_block_stop_release_or_disconnect(setup, cancel, kind
         assert await login(client) == 200
         ws, _ = await connect(client)
         assert (await command(ws, "acquire"))["ok"]
-        await ws.send_json(
-            {
-                "type": kind,
-                "id": "waiting-mode",
-                "target": mode_target,
-                "gear": "leisure",
-                "mode": "jtc",
-            }
+        payload = (
+            await reviewed(ws, target=mode_target, gear="leisure")
+            if kind == "execute"
+            else {"mode": "jtc"}
         )
+        await ws.send_json({"type": kind, "id": "waiting-mode", **payload})
         assert await asyncio.to_thread(entered.wait, 2)
         try:
             assert not driver.sent
@@ -642,10 +692,8 @@ def test_joint_target_review_bound_to_values_and_model(setup):
     async def scenario(client):
         await login(client)
         ws, _ = await connect(client)
-        assert "collision" not in await command(ws, "preview", **TARGET)
-        review = await command(ws, "preview", check_collision=True, **TARGET)
-        assert review["collision"]["status"] == "unconfigured" and not driver.sent
-        checked = dict(TARGET, target_review_id=review["target_review_id"])
+        checked = await reviewed(ws, **TARGET)
+        assert not driver.sent
         assert (await command(ws, "execute", **checked))["error"] == "lease_required"
         console.release("s1")
         assert (await command(ws, "acquire"))["ok"]
@@ -654,17 +702,44 @@ def test_joint_target_review_bound_to_values_and_model(setup):
         console.set_model(replace(console.model, source_sha256="different"))
         assert (await command(ws, "execute", **checked))["error"] == "target_changed"
         assert not driver.sent
-        review = await command(ws, "preview", check_collision=True, **TARGET)
-        checked["target_review_id"] = review["target_review_id"]
+        checked = await reviewed(ws, **TARGET)
         assert (await command(ws, "execute", **checked))["ok"]
         assert len(driver.sent) == 1
 
     run(app, scenario)
 
 
-def test_joint_target_policy_rejects_unreviewed_legacy_execute(setup):
+def test_reviewed_hold_is_rechecked_on_execute_over_websocket(setup):
+    from dataclasses import replace
+
     console, driver, _ = setup
-    console.target_collision.settings = {"collision": {}}
+    arm, lift = console.model.joints
+    console.model = replace(console.model, joints=(arm, replace(lift, kind="prismatic")))
+    console.release("s1")
+    app, _ = build(console)
+
+    async def scenario(client):
+        await login(client)
+        ws, _ = await connect(client)
+        assert (await command(ws, "acquire"))["ok"]
+        review = await command(ws, "preview", **TARGET)
+        assert review["held_joints"] == {"left_joint2": 0.2}
+        checked = dict(TARGET, target_review_id=review["target_review_id"])
+        console.update(positions={"left_joint1": 0.0, "left_joint2": 0.2002})
+        result = await command(ws, "execute", **checked)
+        assert result["error"] == "missing_prismatic_limits" and "0.1 mm" in result["message"]
+        assert not driver.sent
+        console.update(positions={"left_joint1": 0.0, "left_joint2": 0.2001})
+        assert (await command(ws, "execute", **checked))["ok"]
+        assert all(p.positions[1] == 0.2001 for p in driver.sent[0][1])
+        driver.sent[0][2](True, "done")
+        await ws.close()
+
+    run(app, scenario)
+
+
+def test_execute_requires_a_preview_even_with_control(setup):
+    console, driver, _ = setup
     app, _ = build(console)
 
     async def scenario(client):

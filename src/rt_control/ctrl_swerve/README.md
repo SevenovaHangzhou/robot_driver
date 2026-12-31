@@ -97,7 +97,7 @@ Endpoints (N-04 and R-OUT-02 are public contract names):
 | Endpoint | Type | Meaning |
 | --- | --- | --- |
 | `/rt/base/cmd_vel` | `geometry_msgs/msg/Twist` | Planar chassis velocity (N-04) |
-| `/rt/base/odom` | `nav_msgs/msg/Odometry` | Measured motion, published at 50 Hz (R-OUT-02) |
+| `/rt/base/odom` | `nav_msgs/msg/Odometry` | Measured motion, published at 100 Hz (R-OUT-02) |
 | `/rt/base/terminal_rotation_request` | `std_msgs/msg/Bool` | Navigation intent with 300 ms local monotonic lease |
 | `/rt/base/terminal_rotation_active` | `std_msgs/msg/Bool` | Actual admitted rotation state, 50 Hz |
 | `/rt/base/execution_state` | `std_msgs/msg/Float64MultiArray` | Internal execution snapshot, v1 / 91 fields, 100 Hz |

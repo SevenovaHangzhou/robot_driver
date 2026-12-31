@@ -84,10 +84,12 @@ function status(message) {
   $('lease-chip').className='tag'+(state.lease==='you'?' ok':state.lease==='other'?' warn':'');
   const target=message.target||{};
   $('rd-target').textContent=`${fmt(target.vx)} · ${fmt(target.vy)} · ${fmt(target.wz)}`;
-  $('stop-reason').textContent=message.stop_reason||'—';
+  $('stop-reason').textContent=message.robot?.drive_note||message.stop_reason||'—';
   $('moving').textContent=message.stopping_fast?'正在减小输出指令':message.moving?'指令输出中':'指令已归零';
   $('moving').classList.toggle('on',Boolean(message.moving));
-  $('rd-vx').textContent=fmt(message.command.vx);$('rd-vy').textContent=fmt(message.command.vy);$('rd-wz').textContent=fmt(message.command.wz);
+  // A trajectory-mode chassis reports the reference it executes; the web sends no velocity there.
+  const [vx,vy,wz]=message.robot?.reference_twist||[message.command.vx,message.command.vy,message.command.wz];
+  $('rd-vx').textContent=fmt(vx);$('rd-vy').textContent=fmt(vy);$('rd-wz').textContent=fmt(wz);
   const gear=state.gears[state.gear];
   if(gear)$('gear-detail').textContent=`平移 ${gear.linear} m/s · 旋转 ${gear.angular} rad/s`;
   $('gear-tag').textContent=labels[state.gear]||state.gear;

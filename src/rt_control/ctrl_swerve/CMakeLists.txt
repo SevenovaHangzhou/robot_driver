@@ -6,9 +6,10 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 
 find_package(ament_cmake REQUIRED)
 find_package(ruckig REQUIRED)
+find_package(infra_triple_buffer REQUIRED)
 set(dependencies controller_interface hardware_interface diagnostic_msgs diagnostic_updater geometry_msgs
   nav_msgs sensor_msgs std_msgs pluginlib rclcpp realtime_tools robot_interfaces_qos
-  hw_semantic_components)
+  hw_semantic_components robot_navigation_interfaces robot_rt_control_interfaces)
 foreach(dependency IN LISTS dependencies)
   find_package(${dependency} REQUIRED)
 endforeach()
@@ -16,10 +17,16 @@ endforeach()
 option(SWERVE_ENABLE_COVERAGE "Instrument swerve targets for GCC coverage" OFF)
 add_library(swerve_math SHARED
   src/swerve_kinematics.cpp src/swerve_odometry.cpp src/swerve_setpoint.cpp
-  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp)
-target_link_libraries(swerve_math PUBLIC ruckig::ruckig)
+  src/odometry_covariance.cpp src/control_core.cpp src/body_velocity_shaper.cpp
+  src/coordinated_reference.cpp src/coordinated_stop.cpp src/path_stop.cpp
+  src/coordinated_trajectory.cpp src/twist_governor.cpp src/chassis_trajectory_executor.cpp
+  src/chassis_trajectory_admission.cpp)
+# CI builds without a build type; the planner is too slow there unoptimized.
+target_compile_options(swerve_math PRIVATE $<$<CONFIG:>:-O2>)
+target_link_libraries(swerve_math PUBLIC ruckig::ruckig infra_triple_buffer::infra_triple_buffer)
 add_library(swerve_controller SHARED src/swerve_controller.cpp src/swerve_controller_inputs.cpp src/navigation_feedback.cpp
-  src/steering_velocity_observer.cpp)
+  src/steering_velocity_observer.cpp src/chassis_trajectory_transport.cpp
+  src/swerve_controller_trajectory.cpp)
 target_link_libraries(swerve_controller PUBLIC swerve_math)
 ament_target_dependencies(swerve_controller PUBLIC ${dependencies})
 
@@ -39,15 +46,18 @@ pluginlib_export_plugin_description_file(controller_interface swerve_plugins.xml
 install(TARGETS swerve_math swerve_controller EXPORT export_swerve_driver
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
+# The composer confines YAML reads to the installed package share, even in symlink builds.
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME} FILES_MATCHING PATTERN "*.yaml")
 install(FILES LICENSE NOTICE.md README.md DESTINATION share/${PROJECT_NAME})
 ament_export_targets(export_swerve_driver HAS_LIBRARY_TARGET)
-ament_export_dependencies(${dependencies} ruckig)
+ament_export_dependencies(${dependencies} ruckig infra_triple_buffer)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(controller_manager REQUIRED)
-  foreach(test kinematics odometry odometry_covariance control_core)
+  foreach(test kinematics odometry odometry_covariance control_core
+    coordinated_reference coordinated_trajectory twist_governor chassis_trajectory_executor
+    chassis_trajectory_admission)
     ament_add_gtest(test_${test} test/test_${test}.cpp)
     target_link_libraries(test_${test} swerve_math)
   endforeach()

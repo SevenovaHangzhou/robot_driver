@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import threading
 import time
 from pathlib import Path
@@ -24,6 +25,17 @@ from .logstation import LogStation, evidence
 STATUS_PERIOD_S = 1.0
 CLOSE_LOGIN_REQUIRED = 4401
 MESH_CACHE = {"Cache-Control": "public, max-age=3600"}
+
+
+def _json_safe(value):
+    """Keep the rest of the snapshot usable even if a nested metric is non-finite."""
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 class StatusPage:
@@ -135,8 +147,9 @@ class StatusPage:
         document["camera_base"] = self._camera_base
         document["robot_label"] = self._robot_label
         document["model"] = self._model_file is not None and self._model_file.is_file()
-        self._snapshot_cache, self._snapshot_at = document, now
-        return document
+        # Sanitize once per period, without mutating shared CPU, log or geometry caches.
+        self._snapshot_cache, self._snapshot_at = _json_safe(document), now
+        return self._snapshot_cache
 
     async def _websocket(self, request: web.Request) -> web.WebSocketResponse:
         session = self._sessions.session_of(request)
@@ -147,7 +160,7 @@ class StatusPage:
         self._sockets.add(ws)
         try:
             while not ws.closed:
-                await ws.send_json(self._endpoint.snapshot())
+                await ws.send_str(json.dumps(self._endpoint.snapshot(), allow_nan=False))
                 try:
                     message = await asyncio.wait_for(ws.receive(), timeout=self._status_period)
                 except asyncio.TimeoutError:

@@ -54,6 +54,7 @@ optional_peripherals:
   config_file: bms_can0.yaml
   scopes:
   - advantech_full
+  - advantech_full_trajectory
 - name: lpms_nav3
   package: periph_imu_lpms
   executable: lpms_nav3_can_node
@@ -61,6 +62,7 @@ optional_peripherals:
   scopes:
   - chassis_only
   - advantech_full
+  - advantech_full_trajectory
 # Right battery slot BMS (can1 250k), same battery as can0 (user 2026-12-09, ELECTRI-271).
 - name: bms_can1
   package: periph_bms
@@ -68,6 +70,7 @@ optional_peripherals:
   config_file: bms_can1.yaml
   scopes:
   - advantech_full
+  - advantech_full_trajectory
 # Ultrasonic E08 x2 via RS485-ETH 192.168.1.14:504 (user 2026-12-09, ELECTRI-271).
 - name: ultrasonic
   package: periph_led_ultrasonic
@@ -75,6 +78,7 @@ optional_peripherals:
   config_file: ultrasonic_advantech.yaml
   scopes:
   - advantech_full
+  - advantech_full_trajectory
 # Vacuum pump/valves and pressure (ELECTRI-257); the field stack has run it since 2026-11-27.
 - name: plc_io_modbus
   package: periph_plc_io
@@ -82,3 +86,4 @@ optional_peripherals:
   config_file: plc_io_advantech.yaml
   scopes:
   - advantech_full
+  - advantech_full_trajectory

@@ -1,5 +1,6 @@
 """Load machine envelopes and select only explicitly referenced scope data."""
 
+from copy import deepcopy
 from pathlib import Path
 
 from .primitives import load_and_validate, load_yaml, resolve_share_path, validate_data
@@ -25,6 +26,29 @@ def read_with_parts(path):
                 document[key].update(value)
             else:
                 raise ValueError(f"{path.name} part {part} repeats {key}")
+    if "scope_variants" in document and "scopes" in document:
+        variants = document.pop("scope_variants")
+        scopes = document["scopes"]
+        if not isinstance(variants, dict) or not isinstance(scopes, dict):
+            raise ValueError("scope_variants and scopes must be mappings")
+        for name, spec in variants.items():
+            if not isinstance(spec, dict) or set(spec) != {"base", "replace", "with"}:
+                raise ValueError(f"Invalid scope variant: {name}")
+            base, old, new = spec["base"], spec["replace"], spec["with"]
+            if not all(isinstance(v, str) and v for v in (name, base, old, new)):
+                raise ValueError(f"Invalid scope variant names: {name}")
+            if name in scopes or base in variants or base not in scopes:
+                raise ValueError(f"Duplicate scope or invalid variant base: {name}")
+            scope = deepcopy(scopes[base])
+            order = scope["controller_order"]
+            inactive = order["inactive"]
+            bindings = scope["controller_parameter_bindings"]
+            if (inactive.count(old) != 1 or old not in bindings or new in bindings
+                    or new in inactive or new in order["active"]):
+                raise ValueError(f"Invalid inactive controller replacement: {name}")
+            inactive[inactive.index(old)] = new
+            bindings[new] = bindings.pop(old)
+            scopes[name] = scope
     return document
 
 

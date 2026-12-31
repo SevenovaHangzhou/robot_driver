@@ -28,7 +28,6 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
       libtool \
       pkg-config \
       python3-colcon-common-extensions \
-      python3-pip \
       python3-rosdep \
       python3-jsonschema \
       python3-vcstool \
@@ -90,9 +89,6 @@ ENV LD_LIBRARY_PATH="/usr/local/etherlab/lib"
 WORKDIR /opt/rt_control_ws
 COPY . src/robot
 
-RUN python3 -m pip install --no-cache-dir \
-      -r src/robot/src/rt_control/integ_operator_web/requirements-target.txt
-
 RUN git config --global http.version HTTP/1.1 \
     && vcs import --shallow --retry 5 --workers 1 /opt/rt_control_ws < src/robot/deps.repos \
     && test -d src/vendor/ecat_icube \
@@ -101,6 +97,7 @@ RUN git config --global http.version HTTP/1.1 \
     && test -d src/vendor/ros2_controllers \
     && test -d src/vendor/robot_interfaces/robot_rt_control_interfaces \
     && test -d src/vendor/robot_interfaces/robot_system_interfaces \
+    && test -d src/vendor/robot_interfaces/robot_navigation_interfaces \
     && test -d src/vendor/robot_interfaces/qos \
     && test -f src/vendor/robot_interfaces/contract/views/rt_control.md \
     && git -C src/vendor/ecat_icube apply --check \
@@ -239,6 +236,7 @@ RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy \
     && rt_control_packages=( \
       robot_rt_control_interfaces \
       robot_system_interfaces \
+      robot_navigation_interfaces \
       robot_interfaces_qos \
       periph_bms \
       periph_imu_lpms \

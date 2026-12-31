@@ -60,22 +60,16 @@ class ArmCommands:
                 raise ConsoleError("mode_unavailable", "未提供控制模式切换服务")
             return console.modes.switch_manual(connection, body["mode"])
         elif kind == "preview":
-            if body.get("check_collision") is True:
-                return console.preview_target(body["target"], body["gear"])
             return console.preview(body["target"], body["gear"])
         elif kind == "execute":
-            if console.target_collision.configured and not body.get("target_review_id"):
-                raise ConsoleError(
-                    "target_review_required", "未收到碰撞检查结果，请刷新关节目标页后重新预览"
-                )
-            if "target_review_id" in body:
-                return console.execute(
-                    connection,
-                    body["target"],
-                    body["gear"],
-                    target_review_id=body["target_review_id"],
-                )
-            return console.execute(connection, body["target"], body["gear"])
+            if not body.get("target_review_id"):
+                raise ConsoleError("target_review_required", "缺少目标预览，请重新预览后确认")
+            return console.execute(
+                connection,
+                body["target"],
+                body["gear"],
+                target_review_id=body["target_review_id"],
+            )
         elif kind == "stop":
             return console.stop()
         elif kind == "enable":

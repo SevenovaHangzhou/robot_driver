@@ -38,7 +38,6 @@
   <main class="arm-layout">
     <section class="glass card viewer-card" aria-label="整机模型">
       <div class="head viewer-head"><b>整机模型</b><span class="legend"><i class="sw measured"></i>实测<span class="joint-legend"><i class="sw ghost"></i>目标预览</span></span></div>
-      <div id="target-distance" role="alert" hidden></div>
       <div id="viewer" class="viewer"></div>
       <p id="model-msg" class="overlay-msg">等待机器人模型</p>
     </section>
@@ -46,7 +45,7 @@
     <div class="side" id="joint-side">
 
       <section class="glass card controls" aria-label="机械臂控制">
-        <div class="head"><b>机械臂</b><div id="gears" class="gears"></div></div>
+        <div class="head"><b>机械臂</b><div id="gears" class="gears" role="radiogroup" aria-label="机械臂速度档位"></div></div>
         <div class="row control-buttons">
           <button id="lease-btn" type="button">获取控制权</button>
           <span id="control-holders" role="status">控制权待查询</span>
@@ -91,9 +90,6 @@
         <p data-head="state" class="hint">等待头部运行栈</p>
         <div class="row">
           <button data-head="lease-op" type="button" disabled>获取头部控制权</button>
-          <button data-head="enable-op" type="button" class="go" disabled>使能</button>
-          <button data-head="disable-op" type="button" disabled>失能</button>
-          <button data-head="reset-op" type="button" class="warn" disabled>故障复位</button>
         </div>
         <div data-head="joints" class="joints"><p class="hint">等待头部控制器与机器人模型</p></div>
         <button data-head="sync-op" type="button" class="small" disabled>目标 = 当前实测</button>
@@ -160,11 +156,11 @@
     </form>
   </div>
 
-  <dialog id="confirm" class="glass" aria-labelledby="confirm-title" aria-describedby="confirm-collision confirm-body">
+  <dialog id="confirm" class="glass" aria-labelledby="confirm-title" aria-describedby="confirm-body confirm-area">
     <form method="dialog">
-      <b id="confirm-title">确认运动</b>
-      <p id="confirm-collision" role="alert"></p>
+      <h1 id="confirm-title">发送到目标</h1>
       <p id="confirm-body"></p>
+      <p id="confirm-area">请确认双臂运动范围内无人员或障碍物。</p>
       <table id="confirm-table" class="confirm-table"></table>
       <div class="row">
         <button value="cancel" type="submit" autofocus>取消</button>
@@ -172,7 +168,7 @@
       </div>
     </form>
   </dialog>
-  <p id="toast" class="toast" hidden></p>
+  <p id="toast" class="toast" role="status" hidden></p>
   <script type="module" src="/static/arm/app.js"></script>
 </body>
 </html>

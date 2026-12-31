@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Generate one deploy-time composition artifact; launch only reads and verifies it."""
+"""Generate deploy-time artifacts; launch only reads and verifies them."""
 
 import argparse
+from pathlib import Path
 import sys
 
 from integ_composer.artifact import write_artifact
+from integ_composer.parameter_sources import SPEED_PROFILES
 
 
 def main(argv=None):
@@ -20,23 +22,38 @@ def main(argv=None):
     parser.add_argument("--jtc-only", action="store_true")
     parser.add_argument("--gravity-feedforward", action="store_true")
     parser.add_argument("--sync-mode", default="", choices=["", "sm", "dc"])
+    parser.add_argument(
+        "--speed-profile",
+        choices=(*SPEED_PROFILES, "all"),
+        default="",
+        help="Rolling: 1 slow, 2 medium, 3 brisk, 4 full; all writes a fresh set of four directories.",
+    )
     args = parser.parse_args(argv)
+    batch = args.speed_profile == "all"
+    root = Path(args.output)
+    if batch and (root.exists() or root.is_symlink()):
+        parser.error("--speed-profile all requires a new output directory")
     try:
-        composed = write_artifact(
-            args.output,
-            robot_variant=args.robot_variant,
-            machine_unit=args.machine_unit,
-            physical_profile=args.physical_profile,
-            control_scope=args.control_scope,
-            use_mock_hardware=args.use_mock_hardware,
-            jtc_only=args.jtc_only,
-            gravity_feedforward=args.gravity_feedforward,
-            sync_mode=args.sync_mode,
-        )
-    except ValueError as error:
+        for profile in SPEED_PROFILES if batch else (args.speed_profile,):
+            output = root / profile if batch else root
+            composed = write_artifact(
+                output,
+                robot_variant=args.robot_variant,
+                machine_unit=args.machine_unit,
+                physical_profile=args.physical_profile,
+                control_scope=args.control_scope,
+                use_mock_hardware=args.use_mock_hardware,
+                jtc_only=args.jtc_only,
+                gravity_feedforward=args.gravity_feedforward,
+                sync_mode=args.sync_mode,
+                speed_profile=profile,
+            )
+            print(f"PASS: wrote {len(composed.files)} files to {output}")
+            if profile:
+                print(f"  generated_dir:={output} speed_profile:={profile}")
+    except (OSError, ValueError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print(f"PASS: wrote {len(composed.files)} files to {args.output}")
     return 0
 
 

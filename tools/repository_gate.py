@@ -39,6 +39,7 @@ ROBOT_INTERFACES_URL = "https://github.com/SevenovaHangzhou/robot_interfaces.git
 ROBOT_INTERFACES_PACKAGES = [
     "robot_rt_control_interfaces",
     "robot_system_interfaces",
+    "robot_navigation_interfaces",
     "robot_interfaces_qos",
 ]
 GENERATED_PARTS = {"build", "install", "log", ".colcon", "__pycache__"}

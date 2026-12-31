@@ -19,6 +19,9 @@ from std_msgs.msg import String
 from .teleop import TeleopError
 
 STALE_S = 2.5
+VELOCITY = "chassis_velocity"
+TRAJECTORY = "chassis_trajectory_command"
+TRAJECTORY_STATE = "chassis_trajectory_state"
 
 
 async def call_service(client, request, timeout):
@@ -89,6 +92,7 @@ class ChassisConnection:
         self.hardware_client = node.create_client(
             ListHardwareComponents, "/controller_manager/list_hardware_components"
         )
+        self.controller = controller
         self.swerve_client = node.create_client(GetParameters, controller + "/get_parameters")
         self.enable_params = node.create_client(GetParameters, "/enable_manager/get_parameters")
         node.create_subscription(
@@ -98,19 +102,42 @@ class ChassisConnection:
 
     # ------------------------------------------------------------------ inputs
     def capabilities(self, msg):
-        """The scope runtime declares what it offers; the console needs enable and velocity."""
+        """The scope runtime declares what it offers: enable, and one chassis command interface."""
         try:
             document = json.loads(msg.data)
             names = {item["name"]: item for item in document["capabilities"]}
             usable = (
                 document.get("schema_version") == 1
                 and "enable" in names
-                and "chassis_velocity" in names
+                and (VELOCITY in names or {TRAJECTORY, TRAJECTORY_STATE} <= names.keys())
             )
         except (ValueError, KeyError, TypeError):
             usable = False
         with self.lock:
             self.capability = (document, names) if usable else None
+            controller = self.node.config.controller_node
+            if usable and VELOCITY not in names:
+                # The velocity controller is configured by name; the trajectory one is declared.
+                controller = "/" + str(names[TRAJECTORY].get("controller", "")).strip("/")
+            if controller != self.controller:
+                self.node.destroy_client(self.swerve_client)
+                self.pending.pop("swerve", None)
+                self.controller = controller
+                self.swerve_client = self.node.create_client(
+                    GetParameters, controller + "/get_parameters"
+                )
+                self.parameters_at = -math.inf
+
+    def trajectory_mode(self):
+        """True when the running chassis accepts trajectories instead of velocities."""
+        with self.lock:
+            return self.capability is not None and VELOCITY not in self.capability[1]
+
+    def command_topic(self):
+        with self.lock:
+            if self.capability is not None and VELOCITY not in self.capability[1]:
+                return self.capability[1][TRAJECTORY]["topic"]
+        return self.node.config.command_topic
 
     def diagnostics(self, msg):
         for status in msg.status:
@@ -193,7 +220,9 @@ class ChassisConnection:
                 return
             self.steering = list(response.values[0].string_array_value)
             self.drive = list(response.values[1].string_array_value)
-            self.topic = self.capability[1]["chassis_velocity"]["topic"]
+            self.topic = self.capability[1][
+                VELOCITY if VELOCITY in self.capability[1] else TRAJECTORY
+            ]["topic"]
             self.parameters_at = time.monotonic()
 
     def received_managed(self, response):
@@ -213,7 +242,7 @@ class ChassisConnection:
             and len(set(axes)) == 8
             # A whole-machine manager also manages lift/arms; every chassis axis must be managed.
             and set(axes) <= set(self.managed)
-            and self.topic == self.node.config.command_topic
+            and self.topic == self.command_topic()
         )
 
     def status(self):
@@ -247,7 +276,7 @@ class ChassisConnection:
                 "stage": self.stage,
                 "message": reason,
                 "last_error": self.last_error,
-                "command_topic": self.node.config.command_topic,
+                "command_topic": self.command_topic(),
                 "enable_service": "/rt/enable",
                 "can_reset": diagnostic_fresh
                 and self.state == "FAILED"

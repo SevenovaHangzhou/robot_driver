@@ -2,8 +2,9 @@
 
 Public interfaces only: the scope runtime's ``/rt/capabilities`` declaration,
 ``/rt/enable``, ``/rt/disable``, ``/rt/reset_fault`` (FAILED only), controller-manager and
-controller parameter services, ``/diagnostics`` and the declared velocity topic. The
-console never starts hardware, writes drive words or enables on its own.
+controller parameter services, ``/diagnostics`` and the declared chassis command interface
+(velocity, or trajectory command with its state and configuration). The console
+never starts hardware, writes drive words or enables on its own.
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 import robot_interfaces_qos
 
-from .chassis_connection import ChassisConnection
+from .chassis_connection import TRAJECTORY_STATE, ChassisConnection
+from .chassis_teleop import Stop, TrajectoryTeleop
 from .config import build_config, load_token
 from .teleop import PUBLISH_RATE_HZ, DriveArbiter
 
@@ -68,19 +70,152 @@ class OperatorWebNode(Node):
         # allows no other publisher on that topic while the web is not in control (N-04).
         self.publisher = None
         self._publisher_lock = threading.Lock()
+        self.teleop = TrajectoryTeleop(self._send_trajectory)
+        self._trajectory_inputs = []
         self.backend = ChassisConnection(self, software_test_only)
         self.create_timer(1 / PUBLISH_RATE_HZ, self.publish_command)
 
     def command_subscribers(self):
-        return self.count_subscribers(self.config.command_topic)
+        return self.count_subscribers(self.backend.command_topic())
 
     def publish_zero(self):
         # Only a web that is commanding has a publisher, and only then is there motion to stop.
+        if self.backend.trajectory_mode():
+            if self._publisher_exists():
+                self.teleop.request_stop()
+            return
         with self._publisher_lock:
             if self.publisher is not None:
                 self.publisher.publish(Twist())
 
+    def _follow_mode(self):
+        """Match publisher and subscriptions to the command interface the chassis declares."""
+        trajectory = self.backend.trajectory_mode()
+        if trajectory == bool(self._trajectory_inputs):
+            return trajectory
+        self._drop_publisher()
+        for subscription in self._trajectory_inputs:
+            self.destroy_subscription(subscription)
+        self._trajectory_inputs = []
+        if trajectory:
+            from robot_rt_control_interfaces.msg import (
+                SwerveTrajectoryConfigurationSnapshot,
+                SwerveTrajectoryStateV2,
+            )
+
+            topic = self.backend.capability[1][TRAJECTORY_STATE]["topic"]
+            self._trajectory_inputs = [
+                self.create_subscription(
+                    SwerveTrajectoryStateV2,
+                    topic,
+                    lambda message: self.teleop.on_state(message, time.monotonic()),
+                    robot_interfaces_qos.rolling_state(),
+                ),
+                self.create_subscription(
+                    SwerveTrajectoryConfigurationSnapshot,
+                    topic.rsplit("/", 1)[0] + "/configuration",
+                    self.teleop.on_configuration,
+                    robot_interfaces_qos.latched(),
+                ),
+            ]
+        return trajectory
+
+    def _drive_trajectory(self):
+        allowed = self.backend.allowed()
+        if not allowed:
+            self.arbiter.reset_motion("chassis_not_enabled")
+        # The arbiter still owns the lease, input shaping and the 200 ms input watchdog.
+        active = allowed and self.arbiter.tick() is not None
+        if not active and not self.teleop.stopping:
+            if self._publisher_exists():
+                # Control ended: stop what this web started before leaving the topic.
+                if self.teleop.moving():
+                    self.teleop.request_stop()
+                else:
+                    self._drop_publisher()
+                    return
+            else:
+                return
+        snapshot = self.arbiter.snapshot()
+        leaving = snapshot.last_stop_reason in ("server_shutdown", "process_shutdown")
+        if leaving and not self._publisher_exists():
+            return  # leaving must not end a trajectory that another sender is running
+        self._ensure_trajectory_publisher()
+        target = snapshot.target if active else (0.0, 0.0, 0.0)
+        self.teleop.tick(target, time.monotonic(), self.get_clock().now().nanoseconds)
+
+    def _publisher_exists(self):
+        with self._publisher_lock:
+            return self.publisher is not None
+
+    def _ensure_trajectory_publisher(self):
+        from robot_navigation_interfaces.msg import SwerveTrajectoryCommand
+
+        with self._publisher_lock:
+            if self.publisher is None:
+                self.publisher = self.create_publisher(
+                    SwerveTrajectoryCommand,
+                    self.backend.command_topic(),
+                    robot_interfaces_qos.control(),
+                )
+
+    def _send_trajectory(self, command):
+        """Publish one command; False when nobody receives it.
+
+        Navigation keeps its publisher and yields while this one exists (user 2026-12-29); motion
+        it had installed is stopped by the teleop before the first command.
+        """
+        from robot_navigation_interfaces.msg import SwerveTrajectoryCommand
+        from robot_system_interfaces.msg import SwerveTrajectorySegment
+
+        with self._publisher_lock:
+            if self.publisher is None or self.publisher.get_subscription_count() == 0:
+                return False
+            message = SwerveTrajectoryCommand()
+            message.activation_session.uuid = list(command.session)
+            message.epoch, message.sequence = command.epoch, command.sequence
+            if isinstance(command, Stop):
+                message.operation = SwerveTrajectoryCommand.STOP
+                self.publisher.publish(message)
+                return True
+            message.operation = SwerveTrajectoryCommand.REPLACE
+            message.base_revision = command.base_revision
+            message.limits_version = command.limits_version
+            message.replace_from.sec, message.replace_from.nanosec = divmod(
+                command.replace_from_ns, 1_000_000_000
+            )
+            message.track_end_s = command.request.track_end_s
+            for source in command.request.segments[: command.request.count]:
+                segment = SwerveTrajectorySegment(kind=source.kind, duration_s=source.duration_s)
+                for name in (
+                    "vx",
+                    "vy",
+                    "omega",
+                    "steering_angle",
+                    "steering_rate",
+                    "steering_acceleration",
+                    "steering_coefficients",
+                ):
+                    setattr(segment, name, list(getattr(source, name)))
+                for name in (
+                    "steering_min_angle",
+                    "steering_max_angle",
+                    "steering_derivative_bounds",
+                    "wheel_derivative_bounds",
+                    "planar",
+                    "angular",
+                    "equivalent",
+                ):
+                    setattr(segment.bounds, name, list(getattr(source, name)))
+                segment.bounds.centripetal = source.centripetal
+                message.segments.append(segment)
+            self.publisher.publish(message)
+            return True
+
     def publish_command(self):
+        if self._follow_mode():
+            self._drive_trajectory()
+            return
         if not self.backend.allowed():
             self.arbiter.reset_motion("chassis_not_enabled")
             self._drop_publisher()
@@ -106,7 +241,10 @@ class OperatorWebNode(Node):
                 self.publisher = None
 
     def robot_status(self):
+        trajectory = self.backend.trajectory_mode()
         return {
+            "drive_note": self.teleop.note if trajectory else "",
+            "reference_twist": self.teleop.reference_twist(time.monotonic()) if trajectory else None,
             "chassis": self.backend.status(),
             "drive_available": self.backend.allowed(),
             "command_subscribers": self.command_subscribers(),
@@ -121,8 +259,6 @@ def arm_page(arm, sessions, operators, audit, static_dir):
     from .arm.console import ArmConsole
     from .arm.console_types import config_from_mapping
     from .arm.page import ArmPage
-    from .arm.model import resolve_mesh
-    from .arm.target_collision import TargetCollision
     from .arm.ros_bridge import RosBridge, spin_in_background
 
     config = config_from_mapping(yaml.safe_load(arm["config"].read_text(encoding="utf-8")))
@@ -149,9 +285,6 @@ def arm_page(arm, sessions, operators, audit, static_dir):
         view_meshes=arm.get("prepared_meshes"),
         vacuum=vacuum,
         battery_keys=bridge.battery_keys,
-    )
-    console.target_collision = TargetCollision(
-        arm.get("target_settings"), lambda path: resolve_mesh(path, page._view_lookup)
     )
     return page, bridge
 
@@ -332,6 +465,11 @@ def main(argv=None, *, software_test_only=False, audit_path=None, arm=None, head
         node.arbiter.reset_motion("process_shutdown")
         for _ in range(3):
             node.publish_zero()
+        # In trajectory mode the running timer sends STOP; the authorized window ends the motion
+        # in any case.
+        deadline = time.monotonic() + 0.5
+        while node.teleop.stopping and time.monotonic() < deadline:
+            time.sleep(0.02)
         executor.shutdown()
         thread.join(timeout=2)
         node.destroy_node()
