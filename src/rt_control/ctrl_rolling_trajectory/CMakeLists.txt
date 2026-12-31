@@ -196,8 +196,10 @@ if(BUILD_TESTING)
     rolling_trajectory_core
   )
 
+  # Own ROS domain: a latch must not reach the controllers under test in other packages.
   ament_add_gtest(test_soft_stop
     test/test_soft_stop.cpp
+    ENV "ROS_DOMAIN_ID=213"
   )
   target_compile_features(test_soft_stop PUBLIC cxx_std_17)
   target_compile_options(

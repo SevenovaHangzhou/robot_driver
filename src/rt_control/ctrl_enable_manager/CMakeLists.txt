@@ -130,7 +130,8 @@ if(BUILD_TESTING)
     control_msgs controller_manager_msgs hardware_interface rclcpp robot_rt_control_interfaces
     robot_system_interfaces)
 
-  ament_add_gmock(test_soft_stop test/test_soft_stop.cpp)
+  # Own ROS domain: a latch must not reach the controllers under test in other packages.
+  ament_add_gmock(test_soft_stop test/test_soft_stop.cpp ENV "ROS_DOMAIN_ID=211")
   target_compile_features(test_soft_stop PUBLIC cxx_std_17)
   target_link_libraries(test_soft_stop enable_manager_controller)
   ament_target_dependencies(test_soft_stop

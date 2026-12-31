@@ -29,7 +29,9 @@ ament_export_dependencies(rclcpp rclcpp_lifecycle rt_control_interfaces)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_soft_stop_follower test/test_soft_stop_follower.cpp)
+  # Own ROS domain: a latch must not reach the controllers under test in other packages.
+  ament_add_gtest(test_soft_stop_follower test/test_soft_stop_follower.cpp
+    ENV "ROS_DOMAIN_ID=214")
   target_link_libraries(test_soft_stop_follower ctrl_soft_stop)
 endif()
 
