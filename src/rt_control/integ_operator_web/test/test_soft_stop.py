@@ -82,7 +82,9 @@ def test_requests_are_forwarded_once_and_audited_with_the_refusal():
         assert (reply["ok"], reply["message"]) == (False, "base: joints moving")
         assert backend.requests == ["stop", "release"]
         log = json.dumps(audit.recent(), ensure_ascii=False)
-        assert "soft_stop_stop" in log and "soft_stop_release" in log and "base: joints moving" in log
+        assert (
+            "soft_stop_stop" in log and "soft_stop_release" in log and "base: joints moving" in log
+        )
 
     serve(scenario)
 
