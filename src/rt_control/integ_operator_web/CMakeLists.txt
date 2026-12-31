@@ -36,6 +36,9 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_status_feed_ros test/test_status_feed_ros.py TIMEOUT 60
     APPEND_ENV "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
     ENV "ROS_LOCALHOST_ONLY=1" "ROS_DOMAIN_ID=218")
+  ament_add_pytest_test(test_soft_stop test/test_soft_stop.py TIMEOUT 60
+    APPEND_ENV "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
+    ENV "ROS_LOCALHOST_ONLY=1" "ROS_DOMAIN_ID=219")
 endif()
 
 ament_package()

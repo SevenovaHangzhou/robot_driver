@@ -7,7 +7,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 find_package(ament_cmake REQUIRED)
 find_package(ruckig REQUIRED)
 find_package(infra_triple_buffer REQUIRED)
-set(dependencies controller_interface hardware_interface diagnostic_msgs diagnostic_updater geometry_msgs
+set(dependencies controller_interface ctrl_soft_stop hardware_interface diagnostic_msgs diagnostic_updater geometry_msgs
   nav_msgs sensor_msgs std_msgs pluginlib rclcpp realtime_tools robot_interfaces_qos
   hw_semantic_components robot_navigation_interfaces robot_rt_control_interfaces)
 foreach(dependency IN LISTS dependencies)
@@ -63,6 +63,9 @@ if(BUILD_TESTING)
   endforeach()
   ament_add_gtest(test_controller test/test_controller.cpp)
   target_link_libraries(test_controller swerve_controller)
+  # Own ROS domain: a latch must not reach the controllers under test in other packages.
+  ament_add_gtest(test_soft_stop test/test_soft_stop.cpp ENV "ROS_DOMAIN_ID=212")
+  target_link_libraries(test_soft_stop swerve_controller)
   ament_add_gtest(test_navigation_feedback test/test_navigation_feedback.cpp)
   target_link_libraries(test_navigation_feedback swerve_controller)
   # Offline cross-repository proof; the supplied source stays outside this repository.

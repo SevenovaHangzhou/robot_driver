@@ -1,0 +1,277 @@
+diff --git a/joint_trajectory_controller/CMakeLists.txt b/joint_trajectory_controller/CMakeLists.txt
+index dbe4852..4b3a843 100644
+--- a/joint_trajectory_controller/CMakeLists.txt
++++ b/joint_trajectory_controller/CMakeLists.txt
+@@ -18,6 +18,7 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
+     rclcpp_lifecycle
+     realtime_tools
+     robot_interfaces_qos
++    ctrl_soft_stop
+     rsl
+     trajectory_msgs
+ )
+@@ -90,8 +91,10 @@ if(BUILD_TESTING)
+     ros2_control_test_assets
+   )
+ 
++  # Own ROS domain: a soft-stop latch must not reach controllers under test in other packages.
+   ament_add_gmock(test_trajectory_actions
+     test/test_trajectory_actions.cpp
++    ENV "ROS_DOMAIN_ID=216"
+   )
+   set_tests_properties(test_trajectory_actions PROPERTIES TIMEOUT 300)
+   target_link_libraries(test_trajectory_actions
+diff --git a/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp b/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
+index 40d0bc7..20e522a 100644
+--- a/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
++++ b/joint_trajectory_controller/include/joint_trajectory_controller/joint_trajectory_controller.hpp
+@@ -28,6 +28,7 @@
+ #include "control_msgs/srv/query_trajectory_state.hpp"
+ #include "control_toolbox/pid.hpp"
+ #include "controller_interface/controller_interface.hpp"
++#include "ctrl_soft_stop/soft_stop_follower.hpp"
+ #include "hardware_interface/types/hardware_interface_type_values.hpp"
+ #include "joint_trajectory_controller/cancel_brake.hpp"
+ #include "joint_trajectory_controller/interpolation_methods.hpp"
+@@ -184,6 +185,12 @@ protected:
+   };
+   realtime_tools::RealtimeBuffer<IncomingTrajectory> traj_msg_external_point_ptr_;
+   std::shared_ptr<TrajMsg> cancel_marker_;
++  // RT-Control soft stop (parameter soft_stop); null when not followed.
++  std::unique_ptr<ctrl_soft_stop::SoftStopFollower> soft_stop_;
++  bool soft_stop_latched() const { return soft_stop_ && soft_stop_->latched(); }
++  // Stops the active motion the way an action cancel does.
++  void stop_motion();
++  void soft_stop_changed(bool latched);
+   std::shared_ptr<CancelBrakeCaps> active_brake_caps_;
+   std::vector<std::shared_ptr<CancelBrakeCaps>> retained_caps_;  // reclaimed by ROS callbacks
+   bool brake_running_{false};
+diff --git a/joint_trajectory_controller/package.xml b/joint_trajectory_controller/package.xml
+index 452c401..9094b63 100644
+--- a/joint_trajectory_controller/package.xml
++++ b/joint_trajectory_controller/package.xml
+@@ -31,6 +31,7 @@
+   <depend>rclcpp_lifecycle</depend>
+   <depend>realtime_tools</depend>
+   <depend>robot_interfaces_qos</depend>
++  <depend>ctrl_soft_stop</depend>
+   <depend>rsl</depend>
+   <depend>trajectory_msgs</depend>
+ 
+diff --git a/joint_trajectory_controller/src/joint_trajectory_controller.cpp b/joint_trajectory_controller/src/joint_trajectory_controller.cpp
+index c614a07..ecfeb65 100644
+--- a/joint_trajectory_controller/src/joint_trajectory_controller.cpp
++++ b/joint_trajectory_controller/src/joint_trajectory_controller.cpp
+@@ -1077,6 +1077,14 @@ controller_interface::CallbackReturn JointTrajectoryController::on_configure(
+       robot_interfaces_qos::control(),
+       std::bind(&JointTrajectoryController::topic_callback, this, std::placeholders::_1));
+ 
++  soft_stop_.reset();
++  if (params_.soft_stop)
++  {
++    // The node's default callback group: serialized with the goal and topic callbacks.
++    soft_stop_ = std::make_unique<ctrl_soft_stop::SoftStopFollower>(
++      get_node(), [this](bool latched) { soft_stop_changed(latched); });
++  }
++
+   // State publisher
+   RCLCPP_INFO(logger, "Controller state will be published at %.2f Hz.", params_.state_publish_rate);
+   if (params_.state_publish_rate > 0.0)
+@@ -1496,6 +1504,13 @@ void JointTrajectoryController::publish_state(
+ void JointTrajectoryController::topic_callback(
+   const std::shared_ptr<trajectory_msgs::msg::JointTrajectory> msg)
+ {
++  if (soft_stop_latched())
++  {
++    RCLCPP_WARN_THROTTLE(
++      get_node()->get_logger(), *get_node()->get_clock(), 1000,
++      "Trajectory rejected: soft stop latched");
++    return;
++  }
+   if (!validate_trajectory_msg(*msg) || !validate_trajectory_start(*msg))
+   {
+     return;
+@@ -1525,6 +1540,12 @@ rclcpp_action::GoalResponse JointTrajectoryController::goal_received_callback(
+ {
+   RCLCPP_INFO(get_node()->get_logger(), "Received new action goal");
+ 
++  if (soft_stop_latched())
++  {
++    RCLCPP_ERROR(get_node()->get_logger(), "Can't accept new action goals. Soft stop latched.");
++    return rclcpp_action::GoalResponse::REJECT;
++  }
++
+   // Precondition: Running controller
+   if (get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+   {
+@@ -1838,17 +1859,41 @@ rclcpp_action::CancelResponse JointTrajectoryController::goal_cancelled_callback
+     active_goal->setCanceled(action_res);
+     rt_active_goal_.writeFromNonRT(RealtimeGoalHandlePtr());
+ 
+-    // The stop and normal commands use the same mailbox: the newest admitted input wins.
+-    if (params_.bounded_path_cancel)
+-    {
+-      traj_msg_external_point_ptr_.writeFromNonRT(IncomingTrajectory(cancel_marker_));
+-    }
+-    else
++    stop_motion();
++  }
++  return rclcpp_action::CancelResponse::ACCEPT;
++}
++
++void JointTrajectoryController::stop_motion()
++{
++  // The stop and normal commands use the same mailbox: the newest admitted input wins.
++  if (params_.bounded_path_cancel)
++  {
++    traj_msg_external_point_ptr_.writeFromNonRT(IncomingTrajectory(cancel_marker_));
++  }
++  else
++  {
++    add_new_trajectory_msg(set_hold_position());
++  }
++}
++
++void JointTrajectoryController::soft_stop_changed(bool latched)
++{
++  // Inactive: nothing moves, and the latch keeps rejecting commands after an activation.
++  if (latched && subscriber_is_active_)
++  {
++    rt_has_pending_goal_ = false;
++    const auto active_goal = *rt_active_goal_.readFromNonRT();
++    if (active_goal)
+     {
+-      add_new_trajectory_msg(set_hold_position());
++      auto result = std::make_shared<FollowJTrajAction::Result>();
++      result->set__error_code(FollowJTrajAction::Result::INVALID_GOAL);
++      result->set__error_string("Aborted by the soft stop.");
++      active_goal->setAborted(result);
++      rt_active_goal_.writeFromNonRT(RealtimeGoalHandlePtr());
+     }
++    stop_motion();
+   }
+-  return rclcpp_action::CancelResponse::ACCEPT;
+ }
+ 
+ void JointTrajectoryController::goal_accepted_callback(
+diff --git a/joint_trajectory_controller/src/joint_trajectory_controller_parameters.yaml b/joint_trajectory_controller/src/joint_trajectory_controller_parameters.yaml
+index 89884c6..c60a482 100644
+--- a/joint_trajectory_controller/src/joint_trajectory_controller_parameters.yaml
++++ b/joint_trajectory_controller/src/joint_trajectory_controller_parameters.yaml
+@@ -106,6 +106,10 @@ joint_trajectory_controller:
+     type: bool, default_value: false, read_only: true,
+     description: "On action cancel, decelerate a common clock on the accepted position spline."
+   }
++  soft_stop: {
++    type: bool, default_value: false, read_only: true,
++    description: "Follow the RT-Control soft stop: stop like an action cancel, hold, reject commands."
++  }
+   joint_acceleration_limits: {
+     type: double_array,
+     default_value: [],
+diff --git a/joint_trajectory_controller/test/test_trajectory_actions.cpp b/joint_trajectory_controller/test/test_trajectory_actions.cpp
+index cd0a37b..05e2810 100644
+--- a/joint_trajectory_controller/test/test_trajectory_actions.cpp
++++ b/joint_trajectory_controller/test/test_trajectory_actions.cpp
+@@ -312,6 +312,101 @@ TEST_F(TestTrajectoryActions, bounded_cancel_15_position_axes_and_stream_takeove
+   ASSERT_TRUE(tick()); EXPECT_EQ(joint_pos_,stopped);
+ }
+ 
++// RT-Control soft stop: the same braking as a cancel, then a hold that rejects every command.
++TEST_F(TestTrajectoryActions, soft_stop_brakes_holds_and_rejects_until_released)
++{
++  using namespace std::chrono_literals;
++  const size_t axes = joint_names_.size();
++  state_interface_types_ = {"position"};
++  const std::vector<double> zero(axes, 0.0), accel(axes, 4.0), speed(axes, 2.0);
++  for (auto * values : {&joint_pos_, &joint_vel_, &joint_acc_, &joint_eff_,
++                        &joint_state_pos_, &joint_state_vel_, &joint_state_acc_}) values->assign(axes, 0.0);
++  std::vector<rclcpp::Parameter> params{
++    {"open_loop_control", true}, {"bounded_path_cancel", true}, {"soft_stop", true},
++    {"allow_nonzero_velocity_at_trajectory_end", false},
++    {"trajectory_start_consistency_check.enabled", true},
++    {"trajectory_start_consistency_check.feedback_age_state_interface", "ethercat_domain/process_data_age_ms"},
++    {"trajectory_start_consistency_check.max_feedback_age_ms", 500.0},
++    {"trajectory_start_consistency_check.position_tolerances", std::vector<double>(axes, 0.017)},
++    {"joint_position_limits_lower", std::vector<double>(axes, -3.)},
++    {"joint_position_limits_upper", std::vector<double>(axes, 3.)},
++    {"joint_acceleration_limits", accel}, {"joint_velocity_limits", speed}};
++  setup_executor_ = true;
++  SetUpAndActivateTrajectoryController(executor_, params, true, 0., 1., false, zero, zero, zero, zero);
++  ASSERT_EQ(traj_controller_->get_state().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
++  SetUpActionClient();
++  using Follower = ctrl_soft_stop::SoftStopFollower;
++  auto commander = node_->create_publisher<Follower::Command>(
++    ctrl_soft_stop::kCommandTopic, rclcpp::QoS(1).reliable().transient_local());
++  executor_.add_node(node_->get_node_base_interface());
++  executor_future_handle_ = std::async(std::launch::async, [&]() {executor_.spin();});
++  auto time = traj_controller_->get_node()->now();
++  const auto dt = rclcpp::Duration::from_seconds(0.001);
++  auto tick = [&]() {
++    joint_state_pos_ = joint_pos_;
++    time = time + dt;
++    return traj_controller_->update(time,dt) == controller_interface::return_type::OK;
++  };
++  auto latch = [&](uint64_t generation, bool latched) {
++    Follower::Command command;
++    command.generation = generation;
++    command.latched = latched;
++    commander->publish(command);
++    std::this_thread::sleep_for(100ms);
++  };
++  ASSERT_TRUE(tick());
++  JointTrajectoryPoint p, q;
++  p.positions = p.velocities = q.velocities = zero;
++  q.positions = std::vector<double>(axes, 0.6);
++  q.time_from_start = rclcpp::Duration::from_seconds(2.0);
++  auto goal = sendActionGoal({p,q}, 1.0, goal_options_);
++  ASSERT_EQ(goal.wait_for(3s), std::future_status::ready);
++  ASSERT_NE(goal.get(), nullptr);
++  for (int i=0;i<700;++i) ASSERT_TRUE(tick());
++
++  latch(2, true);
++  auto prev = traj_controller_->get_state_reference();
++  ASSERT_GT(prev.velocities[0], 0.2);
++  int cycles = 0;
++  while (prev.velocities[0] > 0. && cycles < 1000) {
++    ASSERT_TRUE(tick());
++    ++cycles;
++    const auto cur = traj_controller_->get_state_reference();
++    EXPECT_LE(std::abs(cur.velocities[0]-prev.velocities[0]), accel[0]*0.001+1e-7);
++    prev = cur;
++  }
++  EXPECT_GT(cycles, 10);
++  EXPECT_LT(cycles, 1000);
++  ASSERT_TRUE(tick());
++  EXPECT_EQ(common_resultcode_, rclcpp_action::ResultCode::ABORTED);
++
++  const auto stopped = joint_pos_;
++  q.positions = std::vector<double>(axes, 0.1);
++  auto rejected = sendActionGoal({q}, 1.0, goal_options_);
++  ASSERT_EQ(rejected.wait_for(3s), std::future_status::ready);
++  EXPECT_EQ(rejected.get(), nullptr);
++  trajectory_msgs::msg::JointTrajectory stream;
++  stream.joint_names = joint_names_;
++  stream.points = {q};
++  trajectory_publisher_ = node_->create_publisher<trajectory_msgs::msg::JointTrajectory>(
++    controller_name_ + "/joint_trajectory", robot_interfaces_qos::control());
++  std::this_thread::sleep_for(100ms);
++  trajectory_publisher_->publish(stream);
++  std::this_thread::sleep_for(50ms);
++  for (int i=0;i<200;++i) ASSERT_TRUE(tick());
++  EXPECT_EQ(joint_pos_, stopped);
++
++  // The release alone moves nothing; a new goal does.
++  latch(3, false);
++  for (int i=0;i<200;++i) ASSERT_TRUE(tick());
++  EXPECT_EQ(joint_pos_, stopped);
++  auto next = sendActionGoal({q}, 1.0, goal_options_);
++  ASSERT_EQ(next.wait_for(3s), std::future_status::ready);
++  ASSERT_NE(next.get(), nullptr);
++  for (int i=0;i<200;++i) ASSERT_TRUE(tick());
++  EXPECT_NE(joint_pos_, stopped);
++}
++
+ TEST_F(TestTrajectoryActions, topic_trajectory_aborts_the_active_goal)
+ {
+   SetUpExecutor();

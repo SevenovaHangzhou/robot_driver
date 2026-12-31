@@ -24,6 +24,7 @@ import robot_interfaces_qos
 from .chassis_connection import TRAJECTORY_STATE, ChassisConnection
 from .chassis_teleop import Stop, TrajectoryTeleop
 from .config import build_config, load_token
+from .soft_stop import SoftStop
 from .teleop import PUBLISH_RATE_HZ, DriveArbiter
 
 
@@ -73,6 +74,8 @@ class OperatorWebNode(Node):
         self.teleop = TrajectoryTeleop(self._send_trajectory)
         self._trajectory_inputs = []
         self.backend = ChassisConnection(self, software_test_only)
+        # A held stick must not drive on after the release: a soft stop ends the web's lease.
+        self.soft_stop = SoftStop(self, on_latched=self.arbiter.soft_stop)
         self.create_timer(1 / PUBLISH_RATE_HZ, self.publish_command)
 
     def command_subscribers(self):
@@ -371,6 +374,7 @@ def main(argv=None, *, software_test_only=False, audit_path=None, arm=None, head
     from .operators import Operators
     from .server import OperatorServer
     from .session import Sessions
+    from .soft_stop import SoftStopRoutes
 
     rclpy.init(args=argv, signal_handler_options=SignalHandlerOptions.NO)
     node = OperatorWebNode(software_test_only=software_test_only)
@@ -427,6 +431,7 @@ def main(argv=None, *, software_test_only=False, audit_path=None, arm=None, head
     if head is not None:
         page, head_bridge = head_page(head, sessions, operators, audit, static_dir, arm_control)
         pages = (*pages, page)
+    pages = (*pages, SoftStopRoutes(node.soft_stop, sessions, audit))
     # The status page pulls the read-only camera preview straight from the NX.
     camera_origin = (node.get_parameter("status_camera_base").value or "").rstrip("/")
     server = OperatorServer(

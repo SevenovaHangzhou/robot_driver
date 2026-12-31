@@ -29,6 +29,8 @@
 #include "robot_rt_control_interfaces/srv/set_joint_control_mode.hpp"
 #include "robot_system_interfaces/msg/error_info.hpp"
 #include "ctrl_enable_manager/handshake_device.hpp"
+#include "rt_control_interfaces/msg/soft_stop_command.hpp"
+#include "rt_control_interfaces/msg/soft_stop_state.hpp"
 #include "rt_control_interfaces/srv/rt_enable.hpp"
 #include "hw_semantic_components/cia402_axis.hpp"
 #include "infra_shm_ring/shm_ring.hpp"
@@ -131,7 +133,8 @@ private:
     kControllerUpdateTimeout,
     kRestartRequired,
     kDeviceOffline,
-    kEmergencyStop
+    kEmergencyStop,
+    kSoftStop
   };
 
   struct ResultSlot
@@ -176,7 +179,8 @@ private:
     kModeTakeoverMismatch,
     kModeSwitchRejected,
     kModeRestartRequired,
-    kModeDriveModeTimeout
+    kModeDriveModeTimeout,
+    kModeSoftStop
   };
 
   // One motion group: the controllers its mode service switches between, the joints whose
@@ -218,6 +222,10 @@ private:
     mutable std::mutex snapshot_mutex{};
     CommandSnapshot jtc_snapshot{};
     CommandSnapshot rolling_snapshot{};
+    // Soft stop, its callback group only: start of the current standstill window and the result
+    // of the last complete one.
+    ActualSample soft_stop_window{};
+    bool soft_stop_still{false};
 
     // Drives whose operation mode follows the controller set; enable checks their startup mode.
     std::vector<std::string> drive_joint_names;
@@ -356,6 +364,30 @@ private:
   std::atomic_bool emergency_stop_latched_{false};
   rclcpp::CallbackGroup::SharedPtr emergency_stop_group_;
   rclcpp::Subscription<EmergencyStopInput::Message>::SharedPtr emergency_stop_subscription_;
+
+  // Soft stop (enable_manager_soft_stop.cpp); its state belongs to soft_stop_group_.
+  using SoftStopCommand = rt_control_interfaces::msg::SoftStopCommand;
+  using SoftStopMessage = rt_control_interfaces::msg::SoftStopState;
+  void configureSoftStop();
+  // Starts a new generation: latch or release.
+  void setSoftStop(bool latched);
+  void handleSoftStop(std_srvs::srv::Trigger::Response & response);
+  void handleSoftStopRelease(std_srvs::srv::Trigger::Response & response);
+  // Why the group is not measured at rest, null when it is.
+  const char * softStopGroupMoving(MotionGroup & group);
+  void updateSoftStop();
+  void publishSoftStopState();
+  // Written by soft_stop_group_ only; the enable and mode services read it.
+  std::atomic_bool soft_stop_latched_{false};
+  SoftStopMessage soft_stop_message_;
+  std::uint32_t soft_stop_state_ticks_{0U};
+  rclcpp::CallbackGroup::SharedPtr soft_stop_group_;
+  rclcpp::Publisher<SoftStopCommand>::SharedPtr soft_stop_command_publisher_;
+  rclcpp::Publisher<SoftStopMessage>::SharedPtr soft_stop_state_publisher_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr soft_stop_service_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr soft_stop_release_service_;
+  rclcpp::TimerBase::SharedPtr soft_stop_timer_;
+
   void publishDiagnostics();
   void configureTrace();
   void writeTrace(std::int64_t now_ns, std::int64_t period_ns);

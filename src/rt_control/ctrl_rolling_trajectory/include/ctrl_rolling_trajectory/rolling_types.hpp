@@ -69,7 +69,8 @@ enum class StopReason : std::uint8_t {
   kClockAnomaly,
   kInternalInvariant,
   kControllerDeactivated,
-  kCompleted
+  kCompleted,
+  kSoftStop
 };
 
 struct JointPoint

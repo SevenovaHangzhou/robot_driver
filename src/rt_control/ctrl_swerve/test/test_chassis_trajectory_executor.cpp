@@ -300,6 +300,40 @@ TEST_F(ExecutorTest, StopCancelsPendingAndLateOldPublicationsCannotResurrect)
   EXPECT_EQ(step(end + 3'000'000).progress.active_sequence, 80U);
 }
 
+TEST_F(ExecutorTest, SoftStopBrakesAlongThePathAndInstallsNothingUntilANewEpoch)
+{
+  activate();
+  send(1U, 10U, 20U, 8'000'000, trajectory(0.4));
+  step(3'000'000);
+  const auto stopping = executor.step(4'000'000, true, true);
+  ASSERT_EQ(stopping.progress.state, ChassisTrajectoryState::stopping);
+  EXPECT_EQ(stopping.stop_reason, ChassisTrajectoryReason::stop);
+  EXPECT_EQ(stopping.progress.epoch, 2U);
+  EXPECT_FALSE(stopping.progress.has_pending);
+  EXPECT_DOUBLE_EQ(stopping.reference.velocity[0], 0.2);
+  EXPECT_GT(stopping.stop_duration_s, 0.0);
+
+  const auto end = 4'000'000 + static_cast<std::int64_t>(std::ceil(stopping.stop_duration_s * 1e9));
+  const auto held = executor.step(end, true, true);
+  EXPECT_EQ(held.progress.state, ChassisTrajectoryState::holding);
+  EXPECT_DOUBLE_EQ(held.reference.velocity[0], 0.0);
+  // Even a trajectory of the current epoch is refused while latched, and gone after the release.
+  send(2U, 0U, 30U, end + 3'000'000, original);
+  const auto refused = executor.step(end + 1'000'000, true, true);
+  EXPECT_EQ(refused.candidate_rejection, ChassisTrajectoryReason::not_ready);
+  EXPECT_FALSE(refused.progress.has_pending);
+  const auto released = executor.step(end + 2'000'000, true, false);
+  EXPECT_EQ(released.progress.state, ChassisTrajectoryState::holding);
+  EXPECT_EQ(released.progress.epoch, 3U);
+  send(2U, 0U, 40U, end + 5'000'000, original);
+  EXPECT_EQ(step(end + 3'000'000).candidate_rejection, ChassisTrajectoryReason::stale_epoch);
+  EXPECT_EQ(step(end + 5'000'000).progress.active_sequence, 0U);
+
+  send(3U, 0U, 50U, end + 8'000'000, original);
+  step(end + 6'000'000);
+  EXPECT_EQ(step(end + 8'000'000).progress.active_sequence, 50U);
+}
+
 TEST_F(ExecutorTest, TrackEndMarginStartsCoordinatedStop)
 {
   original.track_end_s = 0.01;

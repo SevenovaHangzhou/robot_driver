@@ -303,6 +303,7 @@ controller_interface::CallbackReturn EnableManagerController::on_configure(
   if (!configureEmergencyStop()) {
     return controller_interface::CallbackReturn::ERROR;
   }
+  configureSoftStop();
   topology_parameters_frozen_.store(true, std::memory_order_release);
   configureTrace();
   return controller_interface::CallbackReturn::SUCCESS;

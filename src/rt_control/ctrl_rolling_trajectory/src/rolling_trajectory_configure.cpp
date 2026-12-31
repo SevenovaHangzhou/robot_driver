@@ -276,6 +276,8 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_configure(
     [this]() { (void)publishPublicState(); }, callback_group_);
   rclcpp::SubscriptionOptions subscription_options;
   subscription_options.callback_group = callback_group_;
+  soft_stop_ = std::make_unique<ctrl_soft_stop::SoftStopFollower>(
+    get_node(), [this](bool latched) { softStopChanged(latched); }, callback_group_);
   batch_subscription_ = get_node()->create_subscription<BatchMessage>(
     "/rt/arms/rolling/target_batch", robot_interfaces_qos::rolling_command(),
     std::bind(&RollingTrajectoryController::handleBatch, this, std::placeholders::_1),

@@ -118,10 +118,7 @@ controller_interface::CallbackReturn RollingTrajectoryController::on_activate(
   {
     std::lock_guard<std::mutex> lock(callback_mutex_);
     buffer_.clear();
-    ++activation_epoch_;
-    epoch_sequence_ = 0U;
-    last_sequence_ = 0U;
-    last_result_ = StateMessage::ACCEPTED;
+    startEpoch();
     previous_stop_reason_ = StateMessage::STOP_NONE;
     session_origin_ns_ = 0;
     stop_requested_.store(false, std::memory_order_release);
@@ -223,7 +220,10 @@ controller_interface::return_type RollingTrajectoryController::update(
   }
 
   bool update_succeeded = true;
-  if (state == SessionState::kPriming) {
+  if (
+    soft_stop_->latched() && (state == SessionState::kPriming || state == SessionState::kRunning)) {
+    update_succeeded = beginRtStop(StopReason::kSoftStop);
+  } else if (state == SessionState::kPriming) {
     if (stop_requested_.load(std::memory_order_acquire)) {
       update_succeeded = beginRtStop(StopReason::kInternalInvariant);
     } else if (time.nanoseconds() >= prime_start_ns_.load(std::memory_order_acquire)) {

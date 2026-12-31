@@ -196,6 +196,8 @@ void ChassisTrajectoryTransport::accept(const Command & message)
   AdmissionResult accepted{};
   if (message.operation == Command::STOP) {
     accepted = admission_->stop(message.activation_session.uuid, message.epoch, message.sequence);
+  } else if (message.operation == Command::REPLACE && soft_stop_.load()) {
+    accepted.reason = AdmissionReason::not_ready;
   } else if (message.operation == Command::REPLACE) {
     request_ = {};
     request_.session = message.activation_session.uuid;
@@ -335,9 +337,10 @@ void ChassisTrajectoryTransport::fill_receipt(
 
 const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
   const rclcpp::Time & time, std::int64_t steady_now, bool healthy,
-  const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates)
+  const ModuleFeedbackArray & feedback, const std::array<double, 4> & rates, bool soft_stop)
 {
   (void)time;
+  soft_stop_.store(soft_stop);
   bool stopped = healthy;
   for (std::size_t i = 0; i < 4; ++i) {
     stopped = stopped && std::isfinite(rates[i]) &&
@@ -347,7 +350,7 @@ const ChassisTrajectoryStateView & ChassisTrajectoryTransport::step(
                 timing_.stopped_wheel_speed;
   }
   measured_stopped_.store(stopped);
-  return executor_.step(steady_now, healthy);
+  return executor_.step(steady_now, healthy, soft_stop);
 }
 void ChassisTrajectoryTransport::publish(
   const rclcpp::Time & time, const ChassisTrajectoryStateView & view,
@@ -370,7 +373,7 @@ void ChassisTrajectoryTransport::publish(
               : view.progress.state == ChassisTrajectoryState::stopping ? State::STOPPING
               : view.progress.state == ChassisTrajectoryState::holding  ? State::HOLDING
                                                                         : State::FAULT;
-    m.command_ready = active_.load() && clock_valid_.load() &&
+    m.command_ready = active_.load() && clock_valid_.load() && !soft_stop_.load() &&
                       (m.phase == State::HOLDING || m.phase == State::TRACK);
     m.active_sequence = view.progress.active_sequence;
     m.timeline_revision = view.progress.timeline_revision;

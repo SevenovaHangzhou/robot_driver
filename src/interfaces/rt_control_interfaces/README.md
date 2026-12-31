@@ -25,3 +25,8 @@ This package is owned and consumed only by RT-Control. Other domains use the pub
 ## 真空泵调速
 
 `SetVacuumSpeed` 是 RT-Control 域内手动调速服务。`periph_plc_io` 在配置了 `analog_speed` 输出寄存器时提供左、右泵服务，输入单位为伏特，当前研华台套范围为 0–5 V。驱动将请求换算为模拟量原始值并用 Modbus 回读确认。该服务不包含自动降速、恢复或泵阀策略。
+
+## 软急停
+
+`SoftStopCommand`（`/rt/soft_stop/command`）和 `SoftStopState`（`/rt/soft_stop/state`）是 RT-Control
+域内的软急停锁存和汇总状态，语义见 [ctrl_soft_stop](../../rt_control/ctrl_soft_stop/README.md)。不是公共跨域契约，也不是安全功能。

@@ -29,6 +29,7 @@ jtc:
   # New trajectories splice onto the last command (position and velocity), so a stream of
   # windows stays continuous; admission still checks the first point against the measurement.
   open_loop_control: true
+  soft_stop: true
   set_last_command_interface_value_as_state_on_activation: false
   trajectory_start_consistency_check:
     enabled: true

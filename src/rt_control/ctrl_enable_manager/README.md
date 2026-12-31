@@ -1,4 +1,12 @@
-# 急停接收与双臂停机
+# ctrl_enable_manager
+
+## 软急停
+
+本包持有软急停的锁存：`/rt/soft_stop` 让双臂和底盘受控停车并保持使能，`/rt/soft_stop/release`
+在确认停稳后解除。流程、恢复方法和未覆盖范围见 [ctrl_soft_stop](../ctrl_soft_stop/README.md)。
+它不经过下文的急停路径，也不替代物理急停。
+
+## 物理急停接收
 
 `ctrl_enable_manager` 统一订阅 `/plc/emergency_stop/state`（域内 `EmergencyStopState`，
 reliable / transient_local / depth 1），在自己的非实时 callback group 接收；实时状态机只读原子状态。

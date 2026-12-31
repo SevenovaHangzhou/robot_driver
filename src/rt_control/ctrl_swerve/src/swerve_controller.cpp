@@ -378,6 +378,7 @@ CallbackReturn SwerveController::on_configure(const rclcpp_lifecycle::State &)
     commands_.assign(command_names_.size(), nullptr);
     states_.assign(state_names_.size(), nullptr);
     core_ = std::move(candidate);
+    soft_stop_ = std::make_unique<ctrl_soft_stop::SoftStopFollower>(get_node());
     {
       std::lock_guard<std::mutex> lock(staging_mutex_);
       staged_config_ = config_;
@@ -519,6 +520,7 @@ CallbackReturn SwerveController::on_activate(const rclcpp_lifecycle::State &)
     slipping_mask_.store(0U);
     fault_latched_.store(false);
     fault_stop_ready_.store(false);
+    velocity_blocked_ = false;
     ready_.store(true);
     active_.store(true);
   } catch (const std::exception & error) {
@@ -641,6 +643,7 @@ CallbackReturn SwerveController::on_cleanup(const rclcpp_lifecycle::State & stat
   command_subscription_.reset();
   imu_subscription_.reset();
   rotation_subscription_.reset();
+  soft_stop_.reset();
   trajectory_transport_.reset();
   navigation_feedback_.reset();
   diagnostic_timer_.reset();
@@ -708,18 +711,26 @@ controller_interface::return_type SwerveController::update(
   }
   const auto command = *command_buffer_.readFromRT();
   // N-04 uses the local receive interval, never a fabricated Twist timestamp.
-  const bool command_fresh = command.valid && command.generation == generation_ &&
-                             command.received_ns > block_before_ns_ &&
-                             fresh(command.received_ns, now, 0.5);
+  const bool command_received = command.valid && command.generation == generation_ &&
+                                command.received_ns > block_before_ns_ &&
+                                fresh(command.received_ns, now, 0.5);
   const auto imu = *imu_buffer_.readFromRT();
   const auto yaw = imu_enabled_ && imu.valid && imu.generation == generation_ &&
                        fresh(imu.received_ns, now, imu_timeout_)
                      ? std::optional<YawSample>(imu.yaw)
                      : std::nullopt;
   const auto request = *rotation_buffer_.readFromRT();
-  const bool request_fresh = request.requested && request.generation == generation_ &&
-                             request.received_ns > block_before_ns_ &&
-                             fresh(request.received_ns, now, 0.3) && !fault_latched_.load();
+  const bool request_received = request.requested && request.generation == generation_ &&
+                                request.received_ns > block_before_ns_ &&
+                                fresh(request.received_ns, now, 0.3) && !fault_latched_.load();
+  velocity_blocked_ =
+    soft_stop_->latched() ||
+    (velocity_blocked_ &&
+     (request_received ||
+      (command_received && (command.speeds.vx_mps != 0.0 || command.speeds.vy_mps != 0.0 ||
+                            command.speeds.omega_radps != 0.0))));
+  const bool command_fresh = command_received && !velocity_blocked_;
+  const bool request_fresh = request_received && !velocity_blocked_;
   try {
     last_output_ = core_->update(feedback, command.speeds, command_fresh, dt, yaw, request_fresh);
   } catch (const std::exception &) {
@@ -765,7 +776,8 @@ controller_interface::return_type SwerveController::update(
   }
   observe_steering(feedback, time, now, ready_.load() && !fault_latched_.load());
   navigation_feedback_->publish(
-    core_->execution_snapshot(), time, dt, true, ready_.load() && !fault_latched_.load(),
+    core_->execution_snapshot(), time, dt, true,
+    ready_.load() && !fault_latched_.load() && !velocity_blocked_,
     request_fresh && !fault_latched_.load(), last_output_.status, observed_steering_rates_);
   unsigned int slipping_mask{0U};
   for (size_t i = 0; i < last_output_.slipping_modules.size(); ++i) {
